@@ -461,10 +461,10 @@ TODO: this cases a lot of boiler plate
         assert (ι
  ↦ inl
      (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      VLit 0%Z], mailboxPush mb v, links, flag) ∥ prs = ι
+      VLit 0%Z], mailboxPush (scanned, remaining) v, links, flag) ∥ prs = ι
  ↦ inl
      (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      VLit 0%Z], mailboxPush mb v, links, flag) ∥ Π). {
+      VLit 0%Z], mailboxPush (scanned, remaining) v, links, flag) ∥ Π). {
                apply map_eq. intros.
                clear -H1.
                put (lookup i : ProcessPool -> _) on H1 as HH.
@@ -474,7 +474,8 @@ TODO: this cases a lot of boiler plate
                  setoid_rewrite lookup_insert_ne in HH; auto.
              }
              setoid_rewrite H0.
-             eapply n_other. by constructor. by left.
+             eapply n_other. 2: by left.
+             simpl. rewrite <-app_assoc. by constructor.
       (* recv_wait_timeout error *)
       + eexists. split.
         1: { constructor. eassumption. constructor. }
@@ -482,10 +483,10 @@ TODO: this cases a lot of boiler plate
         assert (ι
  ↦ inl
      (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      v0], mailboxPush mb v, links, flag) ∥ prs = ι
+      v0], mailboxPush (scanned, remaining) v, links, flag) ∥ prs = ι
  ↦ inl
      (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      v0], mailboxPush mb v, links, flag) ∥ Π). {
+      v0], mailboxPush (scanned, remaining) v, links, flag) ∥ Π). {
                apply map_eq. intros.
                clear -H1.
                put (lookup i : ProcessPool -> _) on H1 as HH.
@@ -495,7 +496,8 @@ TODO: this cases a lot of boiler plate
                  setoid_rewrite lookup_insert_ne in HH; auto.
              }
              setoid_rewrite H0.
-             eapply n_other. by constructor. by left.
+             eapply n_other. 2: by left.
+             simpl. rewrite <-app_assoc. by constructor.
       (* trap_exit exception *)
       + eexists. split.
         1: { constructor. eassumption. constructor. }
@@ -1322,12 +1324,12 @@ TODO: this cases a lot of boiler plate
  ↦ inl
      (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
       VLit 0%Z],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
+      mailboxPush (scanned, remaining) (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
       true) ∥ prs = ι
  ↦ inl
      (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
       VLit 0%Z],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
+      mailboxPush (scanned, remaining) (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
       true) ∥ Π). {
           apply map_eq. intros.
           clear -H1.
@@ -1338,7 +1340,8 @@ TODO: this cases a lot of boiler plate
             setoid_rewrite lookup_insert_ne in HH; auto.
         }
         setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
+        eapply n_other. 2: by left.
+        simpl. rewrite <-app_assoc. by constructor.
       (* recv_wait_timeout error *)
       + eexists. split.
         1: { constructor. eassumption. by apply p_exit_convert. }
@@ -1346,11 +1349,11 @@ TODO: this cases a lot of boiler plate
         assert (ι
  ↦ inl
      (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
+      mailboxPush (scanned, remaining) (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
       true) ∥ prs = ι
  ↦ inl
      (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
+      mailboxPush (scanned, remaining) (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
       true) ∥ Π). {
           apply map_eq. intros.
           clear -H1.
@@ -1361,7 +1364,8 @@ TODO: this cases a lot of boiler plate
             setoid_rewrite lookup_insert_ne in HH; auto.
         }
         setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
+        eapply n_other. 2: by left.
+        simpl. rewrite <-app_assoc. by constructor.
       (* trap_exit exception *)
       + eexists. split.
         1: { constructor. eassumption. by apply p_exit_convert. }
@@ -1751,10 +1755,10 @@ TODO: this cases a lot of boiler plate
         assert (ι
  ↦ inl
      (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      VLit 0%Z], mb, {[ιs]} ∪ links, flag) ∥ prs = ι
+      VLit 0%Z], (scanned, remaining), {[ιs]} ∪ links, flag) ∥ prs = ι
  ↦ inl
      (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      VLit 0%Z], mb, {[ιs]} ∪ links, flag) ∥ Π). {
+      VLit 0%Z], (scanned, remaining), {[ιs]} ∪ links, flag) ∥ Π). {
           apply map_eq. intros.
           clear -H1.
           put (lookup i : ProcessPool -> _) on H1 as HH.
@@ -1771,10 +1775,10 @@ TODO: this cases a lot of boiler plate
         right.
         assert (ι
  ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v], mb,
+     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v], (scanned, remaining),
       {[ιs]} ∪ links, flag) ∥ prs = ι
  ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v], mb,
+     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v], (scanned, remaining),
       {[ιs]} ∪ links, flag) ∥ Π). {
           apply map_eq. intros.
           clear -H1.
@@ -2171,10 +2175,10 @@ TODO: this cases a lot of boiler plate
         assert (ι
  ↦ inl
      (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      VLit 0%Z], mb, links ∖ {[ιs]}, flag) ∥ prs = ι
+      VLit 0%Z], (scanned, remaining), links ∖ {[ιs]}, flag) ∥ prs = ι
  ↦ inl
      (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      VLit 0%Z], mb, links ∖ {[ιs]}, flag) ∥ Π). {
+      VLit 0%Z], (scanned, remaining), links ∖ {[ιs]}, flag) ∥ Π). {
           apply map_eq. intros.
           clear -H1.
           put (lookup i : ProcessPool -> _) on H1 as HH.
@@ -2191,10 +2195,10 @@ TODO: this cases a lot of boiler plate
         right.
         assert (ι
  ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v], mb,
+     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v], (scanned, remaining),
       links ∖ {[ιs]}, flag) ∥ prs = ι
  ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v], mb,
+     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v], (scanned, remaining),
       links ∖ {[ιs]}, flag) ∥ Π). {
           apply map_eq. intros.
           clear -H1.

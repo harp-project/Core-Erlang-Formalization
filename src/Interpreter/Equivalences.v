@@ -489,24 +489,24 @@ Proof.
         apply String.eqb_eq in Hrwt. subst f.
         destruct r; try discriminate. destruct vs; try discriminate. destruct vs; try discriminate.
         destruct v; try discriminate.
-        ** inv H. apply p_recv_wait_timeout_invalid. congruence. congruence.
+        ** inv H. destruct m. apply p_recv_wait_timeout_invalid. congruence. congruence.
         ** destruct l; try discriminate.
            ++ destruct (s =? "infinity")%string eqn:Hs.
               -- apply String.eqb_eq in Hs. subst s.
                  destruct m. destruct l0; try discriminate. inv H. apply p_recv_wait_timeout_new_message.
-              -- inv H. apply p_recv_wait_timeout_invalid. congruence.
+              -- inv H. destruct m. apply p_recv_wait_timeout_invalid. congruence.
                  apply String.eqb_neq in Hs. congruence.
            ++ destruct x eqn:Hx.
-              -- inv H. apply p_recv_wait_timeout_0.
-              -- inv H. apply p_recv_wait_timeout_invalid. congruence. congruence.
-              -- inv H. apply p_recv_wait_timeout_invalid. congruence. congruence.
-        ** inv H. apply p_recv_wait_timeout_invalid. congruence. congruence.
-        ** inv H. apply p_recv_wait_timeout_invalid. congruence. congruence.
-        ** inv H. apply p_recv_wait_timeout_invalid. congruence. congruence.
-        ** inv H. apply p_recv_wait_timeout_invalid. congruence. congruence.
-        ** inv H. apply p_recv_wait_timeout_invalid. congruence. congruence.
-        ** inv H. apply p_recv_wait_timeout_invalid. congruence. congruence.
-        ** inv H. apply p_recv_wait_timeout_invalid. congruence. congruence.
+              -- inv H. destruct m. apply p_recv_wait_timeout_0.
+              -- inv H. destruct m. apply p_recv_wait_timeout_invalid. congruence. congruence.
+              -- inv H. destruct m. apply p_recv_wait_timeout_invalid. congruence. congruence.
+        ** inv H. destruct m. apply p_recv_wait_timeout_invalid. congruence. congruence.
+        ** inv H. destruct m. apply p_recv_wait_timeout_invalid. congruence. congruence.
+        ** inv H. destruct m. apply p_recv_wait_timeout_invalid. congruence. congruence.
+        ** inv H. destruct m. apply p_recv_wait_timeout_invalid. congruence. congruence.
+        ** inv H. destruct m. apply p_recv_wait_timeout_invalid. congruence. congruence.
+        ** inv H. destruct m. apply p_recv_wait_timeout_invalid. congruence. congruence.
+        ** inv H. destruct m. apply p_recv_wait_timeout_invalid. congruence. congruence.
         ** congruence.
     + unfold processLocalStepEps in H. destruct p; try discriminate. destruct l, p, p, p.
       destruct f.
