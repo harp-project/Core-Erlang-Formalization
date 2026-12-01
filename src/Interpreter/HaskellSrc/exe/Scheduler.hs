@@ -38,7 +38,7 @@ class (Show a, Eq a) => Scheduler a where
 -- was taken, the new process' PID gets put into the cycle. If an ASend action was taken,
 -- the (src, dst) pair is remembered.
 
--- The first Int is the original K, the secong Int is the amount of steps left from K,
+-- The first Int is the original K, the second Int is the amount of steps left from K,
 -- [PID] is the list of PIDs to be scheduled, [(PID, PID)] is the source-destination
 -- pair list of signals floating in the Ether, and the last Int is a pointer to the
 -- list of PIDs in the scheduler.
@@ -49,7 +49,7 @@ rrInit :: Int -> RoundRobin
 rrInit k = RoundRobin k k [] [] 0
 
 rrIsEmpty :: RoundRobin -> Bool
-rrIsEmpty (RoundRobin _ _ l _ _) = null l
+rrIsEmpty (RoundRobin _ _ l _ _) = Data.List.null l
 
 rrAddPID :: RoundRobin -> PID -> RoundRobin
 rrAddPID (RoundRobin k i l s ind) pid =

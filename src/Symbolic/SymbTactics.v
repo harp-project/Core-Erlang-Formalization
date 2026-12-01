@@ -27,8 +27,8 @@ Import ListNotations.
       introduced in the exists. By the nature of the RTC, REnd (o1 o2 ...) is either
       an "RValSeq" or "RExc".
     - PostCond (i1 i2 ... o1 o2 ...) is of type Prop, and it's the conjunction
-      of all postconditions. These postcondicions depend on the symbolic variables
-      and the end configuration subterms. If no postconditions needs to be given,
+      of all postconditions. These postconditions depend on the symbolic variables
+      and the end configuration subterms. If no postconditions need to be given,
       PostCond (i1 i2 ... o1 o2 ...) should be "True".
 
     If the solve_symbolically tactic receives a goal in the above form, the forms
@@ -49,7 +49,7 @@ Import ListNotations.
     - prog (i1) : Redex := RExp (fact_frameStack (˝VLit z))
                            (see SymbExamples for fact_frameStack)
     - REnd (o1) : Redex := RValSeq [VLit y]
-    - PostCons (i1 o1) : Prop := (y = Z.of_nat (Factorial.fact (Z.to_nat z))%Z)
+    - PostCond (i1 o1) : Prop := (y = Z.of_nat (Factorial.fact (Z.to_nat z))%Z)
 
     The "solve_symbolically" tactic needs to be given all symbolic variables (i1, i2, ...)
     The tactic evaluates the program symbolically. If branching is needed, the branch
@@ -61,25 +61,25 @@ Import ListNotations.
     postcondition could not be solved, the user needs to do that manually.
  *)
 
-(* Guard tactic to see if case separation is needed. *)
+(** Guard tactic to see if case separation is needed. *)
 Ltac contains_match :=
   lazymatch goal with
   | |- context[match _ with _ => _ end] => idtac
   | |- _ => fail
   end.
 
-(* Guard tactic to see if the configuration is potentially recursive. *)
+(** Guard tactic to see if the configuration is potentially recursive. *)
 Ltac possibly_recursive :=
   lazymatch goal with
   | |- context[FParams (IApp (VClos (_ :: _) _ _ _)) _ [] :: _] => idtac
   | |- _ => fail
   end.
 
-(* The "case_innermost" tactic is for performing destruct on the innermost match expression.
+(** The "case_innermost" tactic is for performing destruct on the innermost match expression.
    This is used during case separation, where the cases manifest as deeply-nested pattern
    matches. *)
 
-(* This subtactic does the actual case separation. In case "=?" is used, it's also
+(** This subtactic does the actual case separation. In case "=?" is used, it's also
    converted into "=" or "<>", because lia and nia work better with the latter.
    Heq will be the name of the introduced hypothesis. *)
 Ltac case_innermost_term t Heq :=
@@ -93,51 +93,51 @@ Ltac case_innermost_term t Heq :=
   | _ => fail "No match subterm found"
   end.
 
-(* Performing "case_innermost" in the goal. *)
+(** Performing "case_innermost" in the goal. *)
 Ltac case_innermost Heq :=
   match goal with
   | |- ?g => case_innermost_term g Heq
   end.
 
-(* Performing "case_innermost" in a Hypo. *)
+(** Performing "case_innermost" in a hypothesis. *)
 Ltac case_innermost_in H Heq :=
   let T := type of H in
   case_innermost_term T Heq.
 
-(* Notations for the last 2 tactics. *)
+(** Notations for the last 2 tactics. *)
 Tactic Notation "case_innermost" ident(Heq) :=
   case_innermost Heq.
 
 Tactic Notation "case_innermost" ident(H) ident(Heq) :=
   case_innermost_in H Heq.
 
-(* This tactic tries to get to a potentially recursive configuration. At most 1000
-   steps are performed (see SymbTheorems/maxKInsertCanRec). *)
+(** This tactic tries to get to a potentially recursive configuration. At most 1000
+   steps are performed (see SymbTheorems/step_max_k_insert_can_rec). *)
 Ltac toRec :=
 match goal with
-| |- context[exists n : nat, sequentialStepMaxK _ _ n = _] => 
-        try (setoid_rewrite <- maxKInsertCanRec;[|constructor]);simpl;
-        try (setoid_rewrite <- maxKDone;[|constructor])
+| |- context[exists n : nat, sequentialStepMaxK _ _ n = _] =>
+        try (setoid_rewrite <- step_max_k_insert_can_rec;[|constructor]);simpl;
+        try (setoid_rewrite <- step_max_k_done;[|constructor])
 | _ => idtac
 end.
 
-(* Performing at most 1 reduction step. *)
+(** Performing at most 1 reduction step. *)
 Ltac stepOne :=
 match goal with
 | |- context[exists n : nat, sequentialStepMaxK _ _ n = _] =>
-        try (setoid_rewrite <- maxKForwardOne;[|constructor]);simpl
+        try (setoid_rewrite <- step_max_k_forward_one;[|constructor]);simpl
 | _ => idtac
 end.
 
-(* Performing at most 1000 reduction steps *)
+(** Performing at most 1000 reduction steps. *)
 Ltac stepThousand :=
 match goal with
 | |- context[exists n : nat, sequentialStepMaxK _ _ n = _] =>
-        try (setoid_rewrite <- maxKForwardThousand;[|constructor]);simpl
+        try (setoid_rewrite <- step_max_k_forward_thousand;[|constructor]);simpl
 | _ => idtac
 end.
 
-(* Guard tactic to see if we can start the inductive reasoning algorithm. *)
+(** Guard tactic to see if we can start the inductive reasoning algorithm. *)
 Ltac able_to_ind :=
   lazymatch goal with
   | |- context[sequentialStepMaxK ?fs ?r] => 
@@ -149,15 +149,15 @@ Ltac able_to_ind :=
   | |- _ => fail
   end.
 
-(* Guard tactic to see if we have not yet terminated. *)
+(** Guard tactic to see if we have not yet terminated. *)
 Ltac is_not_terminated :=
   lazymatch goal with
   | |- context[sequentialStepMaxK _ _ _] => idtac
   | |- _ => fail
   end.
 
-(* Tactic for solving
-      exists _, ([], r) = ([], ?r) 
+(** Tactic for solving
+      exists _, ([], r) = ([], ?r)
    The unexpected end state part should never be able to run, because "solve_symbolically"
    makes sure to only call this subtactic in the case above. *)
 Ltac solve_final_state := 
@@ -170,7 +170,7 @@ Ltac solve_final_state :=
                      an impossible precondition that was not ruled out)"
            ].
 
-(* Tactic to solve the final postcondition, or impossible branch. If extra SMT solvers
+(** Tactic to solve the final postcondition, or impossible branch. If extra SMT solvers
    are added to the project, they should be put here. *)
 Ltac solve_final_postcond :=
   first [ nia
@@ -178,7 +178,7 @@ Ltac solve_final_postcond :=
         | idtac "Could not solve postcondition"
         ].
 
-(* Solving a terminated goal. This requires the max K function to not be in the goal. *)
+(** Solving a terminated goal. This requires the max K function to not be in the goal. *)
 Ltac solve_terminated :=
   lazymatch goal with
   | |- context[sequentialStepMaxK] => fail "The program has not yet terminated"
@@ -190,8 +190,7 @@ Ltac solve_terminated :=
     end
   end.
 
-Ltac strip_IH_precond IH :=
-  (* By this point, the induction hypothesis is an implication chain, similar to this:
+(** By this point, the induction hypothesis is an implication chain, similar to this:
 
             IH : C1 -> C2 -> ... -> Cn -> forall s1 s2 ... , PreCond -> ...
 
@@ -204,12 +203,13 @@ Ltac strip_IH_precond IH :=
      The trick is to first get the condition C1, use lia to prove it, then specialize IH
      with it. C1 can then be cleared.
 
-     The problem with tha lazymatch is that (| ?p -> _) will also match on
+     The problem with the lazymatch is that (| ?p -> _) will also match on
      (forall _ : ?p, _). However, asserting (_ : ?p) cannot be solved by lia. So after this
      tactic, we've simplified IH to:
 
             IH : forall s1 s2 ... , PreCond -> ...
   *)
+Ltac strip_IH_precond IH :=
   let TIH := type of IH in
   lazymatch TIH with
   | ?p -> _ => 
@@ -220,13 +220,13 @@ Ltac strip_IH_precond IH :=
   | _ => idtac
   end.
 
-Ltac destruct_until_conj IH :=
-  (* By this point, IH will be in the form:
+(** By this point, IH will be in the form:
 
             IH : exists t1 t2 ... , (Term /\ PostCond)
 
-     Since IH is a hypothesis, destruct can be used to 'give values to' t1, t2, etc.
-   *)
+    Since IH is a hypothesis, destruct can be used to 'give values to' t1, t2, etc.
+ *)
+Ltac destruct_until_conj IH :=
   lazymatch (type of IH) with
   | _ /\ _ => idtac
   | ex _ => 
@@ -235,13 +235,13 @@ Ltac destruct_until_conj IH :=
   | _ => idtac
   end.
 
-Ltac eexists_until_conj :=
-  (* By this point, the goal will be in the form:
+(** By this point, the goal will be in the form:
 
             |- exists t1 t2 ... , (Term /\ PostCond)
 
-     eexists can be used to 'give values to' t1, t2, etc.
-   *)
+    eexists can be used to 'give values to' t1, t2, etc.
+ *)
+Ltac eexists_until_conj :=
   lazymatch goal with
   | |- _ /\ _ => idtac
   | |- ex _ => eexists; eexists_until_conj
@@ -256,7 +256,7 @@ Ltac separate_cases_mult h t :=
   (* Separate the cases, using the hypothesis name Heq... *)
   case_innermost heq; simpl;
   (* ...and eliminate sequentialStepCanRec from all branches, if it exists. *)
-  try (setoid_rewrite maxKInsertCanRecGeneral;try auto);
+  try (setoid_rewrite step_max_k_insert_can_rec_general;try auto);
   (* A branch might not be reachable based on PreCond and Heq, try solving using nia *)
   try nia;
   (* The branch condition is merged with the precondition. *)
@@ -283,13 +283,13 @@ Ltac base_case_mult_inner h t :=
         | idtac "Unexpected error: could not solve terminated goal"
         ].
 
-Ltac base_case_mult precond heq' h t := 
-  (* This tactic is for the base case of the induction. Since "solve_symbolically" can
-     only be used for structurally recursive functions, this case will definitely
-     terminate. We need to get back to the standard form where symbolic variables are
-     universally quantified. The precondition is unified with the branch condition,
-     and everything is reverted in order. Symbolic evaluation is done in 
-     "base_case_mult_inner". *)
+(** This tactic is for the base case of the induction. Since "solve_symbolically" can
+    only be used for structurally recursive functions, this case will definitely
+    terminate. We need to get back to the standard form where symbolic variables are
+    universally quantified. The precondition is unified with the branch condition,
+    and everything is reverted in order. Symbolic evaluation is done in
+    "base_case_mult_inner". *)
+Ltac base_case_mult precond heq' h t :=
   let precond' := fresh "PreCond" in
   let Tp := type of precond in
   let Th := type of heq' in
@@ -342,7 +342,7 @@ Ltac rec_case_mult_inner IH h t :=
               spec_rest_of_terms IH vl
             | _ => fail "Unexpected error during induction: unsupported argument type"
             end;
-            (* IH is specialzed by the precondition. *)
+            (* IH is specialized by the precondition. *)
             strip_IH_precond IH;
             (* Terminal subterms are existential, they can be separated from IH by destruct. IH is
                then separated to the termination of the recursion, and the postcondition of said
@@ -357,7 +357,7 @@ Ltac rec_case_mult_inner IH h t :=
             (* Existential variables are created using eexists. *)
             eexists_until_conj;
             (* The transitivity property of the frame stack semantics is used. *)
-            eapply maxKTransitive';[apply IHExp_fic|];
+            eapply step_max_k_trans';[apply IHExp_fic|];
             clear IHExp IHExp_fic;
             (* The postcondition from the recursive step can be seen as a precondition
                for the rest of the evaluation. Thus, they are merged together. *)
@@ -374,7 +374,7 @@ Ltac rec_case_mult_inner IH h t :=
           | |- _ => fail "Could not get parameter list."
           end
         | (* If we did not reach a pattern match, or a point of recursion, but the function has
-             not terminated yet, then toRec (1000 steps) was not enought, so we continue. *)
+             not terminated yet, then toRec (1000 steps) was not enough, so we continue. *)
           is_not_terminated;
           rec_case_mult_inner IH h t
         | (* However, if we did terminate, then solve_terminated can solve the goal. *)
@@ -468,8 +468,8 @@ solve_symbolically_internal_mult h t :=
 
 Tactic Notation "solve_symbolically" ident(h) ne_ident_list(t) := 
   (* To start, rewrite the goal from inductive to functional *)
-  setoid_rewrite RTCEquiv;[|auto];
-  (* This is separate, because the loop does not need to rewrite with RTCEquiv *)
+  setoid_rewrite rtc_equiv;[|auto];
+  (* This is separate, because the loop does not need to rewrite with rtc_equiv *)
   solve_symbolically_internal_mult h t.
 
 Ltac separate_cases_0 h :=
@@ -480,7 +480,7 @@ Ltac separate_cases_0 h :=
   (* Separate the cases, using the hypothesis name Heq... *)
   case_innermost heq; simpl;
   (* ...and eliminate sequentialStepCanRec from all branches, if it exists. *)
-  try (setoid_rewrite maxKInsertCanRecGeneral;try auto);
+  try (setoid_rewrite step_max_k_insert_can_rec_general;try auto);
   (* A branch might not be reachable based on PreCond and Heq, try solving using nia *)
   try nia;
   (* The branch condition is merged with the precondition. *)
@@ -507,13 +507,13 @@ Ltac base_case_0_inner h :=
         | idtac "Unexpected error: could not solve terminated goal"
         ].
 
-Ltac base_case_0 precond heq' h := 
-  (* This tactic is for the base case of the induction. Since "solve_symbolically" can
-     only be used for structurally recursive functions, this case will definitely
-     terminate. We need to get back to the standard form where symbolic variables are
-     universally quantified. The precondition is unified with the branch condition,
-     and everything is reverted in order. Symbolic evaluation is done in 
-     "base_case_mult_inner". *)
+(** This tactic is for the base case of the induction. Since "solve_symbolically" can
+    only be used for structurally recursive functions, this case will definitely
+    terminate. We need to get back to the standard form where symbolic variables are
+    universally quantified. The precondition is unified with the branch condition,
+    and everything is reverted in order. Symbolic evaluation is done in
+    "base_case_0_inner". *)
+Ltac base_case_0 precond heq' h :=
   let precond' := fresh "PreCond" in
   let Tp := type of precond in
   let Th := type of heq' in
@@ -547,7 +547,7 @@ Ltac rec_case_0_inner IH h :=
             | _ :: _ => fail "Too many function parameters"
             | _ => fail "Unexpected error during induction"
             end;
-            (* IH is specialzed by the condition introduced by the induction itself, and the
+            (* IH is specialized by the condition introduced by the induction itself, and the
                precondition. Since this version of the tactic only takes a single symbolic variable, no
                more specialization is needed. *)
             strip_IH_precond IH;
@@ -564,7 +564,7 @@ Ltac rec_case_0_inner IH h :=
             (* Existential variables are created using eexists. *)
             eexists_until_conj;
             (* The transitivity property of the frame stack semantics is used. *)
-            eapply maxKTransitive';[apply IHExp_fic|];
+            eapply step_max_k_trans';[apply IHExp_fic|];
             clear IHExp IHExp_fic;
             (* The postcondition from the recursive step can be seen as a precondition
                for the rest of the evaluation. Thus, they are merged together. *)
@@ -581,7 +581,7 @@ Ltac rec_case_0_inner IH h :=
           | |- _ => fail "Could not get parameter list."
           end
         | (* If we did not reach a pattern match, or a point of recursion, but the function has
-             not terminated yet, then toRec (1000 steps) was not enought, so we continue. *)
+             not terminated yet, then toRec (1000 steps) was not enough, so we continue. *)
           is_not_terminated;
           rec_case_0_inner IH h
         | (* However, if we did terminate, then solve_terminated can solve the goal. *)
@@ -662,7 +662,7 @@ solve_symbolically_internal_0 h :=
         ].
 
 Tactic Notation "solve_symbolically" ident(h) :=
-  setoid_rewrite RTCEquiv; [|auto];
+  setoid_rewrite rtc_equiv; [|auto];
   solve_symbolically_internal_0 h.
 
 (* TODO

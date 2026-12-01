@@ -2,461 +2,37 @@ From CoreErlang.Concurrent  Require Export NodeSemanticsLemmas.
 From CoreErlang.Interpreter Require Export InterpreterAux.
 
 (** This file contains equivalence lemmas about the wrapper functions and
-    swapped functions found in "InterpreterAux.v". For more information
+    swapped functions found in `InterpreterAux.v`: each `_Interp` variant is
+    equal to the original function of the semantics. For more information
     about why these were swapped in the interpreter, see the comments in
-    the "InterpreterAux.v" file.
+    `InterpreterAux.v`. The lemmas are used in `Equivalences.v`.
 *)
 
-Lemma convert_primop_to_code_equiv: forall s, convert_primop_to_code s = convert_primop_to_code_Interp s.
-Proof.
-  intros. unfold convert_primop_to_code_Interp.
-  destruct (s =? "match_fail")%string eqn:H1.
-  rewrite String.eqb_eq in H1. rewrite H1. reflexivity.
-  destruct (s =? "raise")%string eqn:H2.
-  rewrite String.eqb_eq in H2. rewrite H2. reflexivity.
-  destruct (s =? "recv_next")%string eqn:H3.
-  rewrite String.eqb_eq in H3. rewrite H3. reflexivity.
-  destruct (s =? "recv_peek_message")%string eqn:H4.
-  rewrite String.eqb_eq in H4. rewrite H4. reflexivity.
-  destruct (s =? "remove_message")%string eqn:H5.
-  rewrite String.eqb_eq in H5. rewrite H5. reflexivity.
-  destruct (s =? "recv_wait_timeout")%string eqn:H6.
-  rewrite String.eqb_eq in H6. rewrite H6. reflexivity.
+(** * Simulated built-in functions *)
 
-  rewrite String.eqb_neq in *.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-  all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-    destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-    destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-  all:destruct s; try reflexivity; try congruence.
-Qed.
-
-Lemma eval_primop_error_equiv: forall (fname : string) (params : list Val), 
-  eval_primop_error fname params = eval_primop_error_Interp fname params.
-Proof.
-  intros.
-  unfold eval_primop_error_Interp. rewrite <- convert_primop_to_code_equiv. reflexivity.
-Qed.
-
-Lemma primop_eval_equiv: forall (fname : string) (params : list Val),
-  primop_eval fname params = primop_eval_Interp fname params.
-Proof.
-  intros.
-  unfold primop_eval_Interp.
-  rewrite <- convert_primop_to_code_equiv.
-  rewrite <- eval_primop_error_equiv.
-  reflexivity.
-Qed.
-
-Lemma convert_string_to_code_equiv: forall (s1 s2 : string),
-  convert_string_to_code (s1, s2) = convert_string_to_code_Interp (s1, s2).
-Proof.
-  intros. unfold convert_string_to_code_Interp.
-  destruct (s1 =? "erlang")%string eqn:H1.
-  * rewrite String.eqb_eq in H1. rewrite H1.
-    destruct (s2 =? "+")%string eqn:H2.
-    rewrite String.eqb_eq in H2. rewrite H2. reflexivity.
-    destruct (s2 =? "-")%string eqn:H3.
-    rewrite String.eqb_eq in H3. rewrite H3. reflexivity.
-    destruct (s2 =? "*")%string eqn:H4.
-    rewrite String.eqb_eq in H4. rewrite H4 . reflexivity.
-    destruct (s2 =? "/")%string eqn:H5.
-    rewrite String.eqb_eq in H5. rewrite H5. reflexivity.
-    destruct (s2 =? "bsl")%string eqn:H6.
-    rewrite String.eqb_eq in H6. rewrite H6. reflexivity.
-    destruct (s2 =? "bsr")%string eqn:H7.
-    rewrite String.eqb_eq in H7. rewrite H7. reflexivity.
-    destruct (s2 =? "rem")%string eqn:H8.
-    rewrite String.eqb_eq in H8. rewrite H8. reflexivity.
-    destruct (s2 =? "div")%string eqn:H9.
-    rewrite String.eqb_eq in H9. rewrite H9. reflexivity.
-    destruct (s2 =? "abs")%string eqn:H10.
-    rewrite String.eqb_eq in H10. rewrite H10. reflexivity.
-    destruct (s2 =? "and")%string eqn:H11.
-    rewrite String.eqb_eq in H11. rewrite H11. reflexivity.
-    destruct (s2 =? "or")%string eqn:H12.
-    rewrite String.eqb_eq in H12. rewrite H12. reflexivity.
-    destruct (s2 =? "not")%string eqn:H13.
-    rewrite String.eqb_eq in H13. rewrite H13. reflexivity.
-    destruct (s2 =? "==")%string eqn:H14.
-    rewrite String.eqb_eq in H14. rewrite H14. reflexivity.
-    destruct (s2 =? "=:=")%string eqn:H15.
-    rewrite String.eqb_eq in H15. rewrite H15. reflexivity.
-    destruct (s2 =? "/=")%string eqn:H16.
-    rewrite String.eqb_eq in H16. rewrite H16. reflexivity.
-    destruct (s2 =? "=/=")%string eqn:H17.
-    rewrite String.eqb_eq in H17. rewrite H17. reflexivity.
-    destruct (s2 =? "++")%string eqn:H18.
-    rewrite String.eqb_eq in H18. rewrite H18. reflexivity.
-    destruct (s2 =? "--")%string eqn:H19.
-    rewrite String.eqb_eq in H19. rewrite H19. reflexivity.
-    destruct (s2 =? "tuple_to_list")%string eqn:H20.
-    rewrite String.eqb_eq in H20. rewrite H20. reflexivity.
-    destruct (s2 =? "list_to_tuple")%string eqn:H21.
-    rewrite String.eqb_eq in H21. rewrite H21. reflexivity.
-    destruct (s2 =? "list_to_atom")%string eqn:H21'.
-    rewrite String.eqb_eq in H21'. rewrite H21'. reflexivity.
-    destruct (s2 =? "integer_to_list")%string eqn:H21''.
-    rewrite String.eqb_eq in H21''. rewrite H21''. reflexivity.
-    destruct (s2 =? "<")%string eqn:H22.
-    rewrite String.eqb_eq in H22. rewrite H22. reflexivity.
-    destruct (s2 =? ">")%string eqn:H23.
-    rewrite String.eqb_eq in H23. rewrite H23. reflexivity.
-    destruct (s2 =? "=<")%string eqn:H24.
-    rewrite String.eqb_eq in H24. rewrite H24. reflexivity.
-    destruct (s2 =? "length")%string eqn:H26.
-    rewrite String.eqb_eq in H26. rewrite H26. reflexivity.
-    destruct (s2 =? "tuple_size")%string eqn:H27.
-    rewrite String.eqb_eq in H27. rewrite H27. reflexivity.
-    destruct (s2 =? ">=")%string eqn:H28.
-    rewrite String.eqb_eq in H28. rewrite H28. reflexivity.
-    destruct (s2 =? "hd")%string eqn:H29.
-    rewrite String.eqb_eq in H29. rewrite H29. reflexivity.
-    destruct (s2 =? "tl")%string eqn:H30.
-    rewrite String.eqb_eq in H30. rewrite H30. reflexivity.
-    destruct (s2 =? "element")%string eqn:H31.
-    rewrite String.eqb_eq in H31. rewrite H31. reflexivity.
-    destruct (s2 =? "setelement")%string eqn:H32.
-    rewrite String.eqb_eq in H32. rewrite H32. reflexivity.
-    destruct (s2 =? "is_number")%string eqn:H33.
-    rewrite String.eqb_eq in H33. rewrite H33. reflexivity.
-    destruct (s2 =? "is_integer")%string eqn:H34.
-    rewrite String.eqb_eq in H34. rewrite H34. reflexivity.
-    destruct (s2 =? "is_atom")%string eqn:H35.
-    rewrite String.eqb_eq in H35. rewrite H35. reflexivity.
-    destruct (s2 =? "is_boolean")%string eqn:H36.
-    rewrite String.eqb_eq in H36. rewrite H36. reflexivity.
-    destruct (s2 =? "fun_info")%string eqn:H37.
-    rewrite String.eqb_eq in H37. rewrite H37. reflexivity.
-    destruct (s2 =? "error")%string eqn:H38.
-    rewrite String.eqb_eq in H38. rewrite H38. reflexivity.
-    destruct (s2 =? "exit")%string eqn:H39.
-    rewrite String.eqb_eq in H39. rewrite H39. reflexivity.
-    destruct (s2 =? "throw")%string eqn:H40.
-    rewrite String.eqb_eq in H40. rewrite H40. reflexivity.
-    destruct (s2 =? "!")%string eqn:H41.
-    rewrite String.eqb_eq in H41. rewrite H41. reflexivity.
-    destruct (s2 =? "spawn")%string eqn:H42.
-    rewrite String.eqb_eq in H42. rewrite H42. reflexivity.
-    destruct (s2 =? "process_flag")%string eqn:H43.
-    rewrite String.eqb_eq in H43. rewrite H43. reflexivity.
-    destruct (s2 =? "spawn_link")%string eqn:H44.
-    rewrite String.eqb_eq in H44. rewrite H44. reflexivity.
-    destruct (s2 =? "self")%string eqn:H45.
-    rewrite String.eqb_eq in H45. rewrite H45. reflexivity.
-    destruct (s2 =? "link")%string eqn:H46.
-    rewrite String.eqb_eq in H46. rewrite H46. reflexivity.
-    destruct (s2 =? "unlink")%string eqn:H47.
-    rewrite String.eqb_eq in H47. rewrite H47. reflexivity.
-    
-    rewrite String.eqb_neq in *.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-    all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-      destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-      destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-    all:destruct s2; try reflexivity; try congruence.
-  
-  * destruct (s1 =? "io")%string eqn:H2.
-    rewrite String.eqb_eq in H2. rewrite H2.
-    + destruct (s2 =? "fwrite")%string eqn:H3.
-      rewrite String.eqb_eq in H3. rewrite H3. reflexivity.
-      destruct (s2 =? "fread")%string eqn:H4.
-      rewrite String.eqb_eq in H4. rewrite H4. reflexivity.
-      rewrite String.eqb_neq in *.
-      all:destruct s2; try reflexivity; try congruence.
-      all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-        destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-        destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-      all:destruct s2; try reflexivity; try congruence.
-      all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-        destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-        destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-      all:destruct s2; try reflexivity; try congruence.
-      all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-        destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-        destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-      all:destruct s2; try reflexivity; try congruence.
-      all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-        destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-        destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-      all:destruct s2; try reflexivity; try congruence.
-      all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-        destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-        destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-      all:destruct s2; try reflexivity; try congruence.
-      all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-        destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-        destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-      all:destruct s2; try reflexivity; try congruence.
-    + destruct (s1 =? "lists")%string eqn:H3.
-      rewrite String.eqb_eq in H3. rewrite H3.
-      - destruct (s2 =? "split")%string eqn:H4.
-        rewrite String.eqb_eq in H4. rewrite H4. reflexivity.
-        rewrite String.eqb_neq in *.
-        all:destruct s2; try reflexivity; try congruence.
-        all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-          destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-          destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-        all:destruct s2; try reflexivity; try congruence.
-        all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-          destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-          destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-        all:destruct s2; try reflexivity; try congruence.
-        all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-          destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-          destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-        all:destruct s2; try reflexivity; try congruence.
-        all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-          destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-          destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-        all:destruct s2; try reflexivity; try congruence.
-        all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-          destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-          destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-        all:destruct s2; try reflexivity; try congruence.
-      - rewrite String.eqb_neq in *.
-        all:destruct s1; try reflexivity; try congruence.
-        all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-          destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-          destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-        all:destruct s1; try reflexivity; try congruence.
-        all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-          destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-          destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-        all:destruct s1; try reflexivity; try congruence.
-        all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-          destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-          destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-        all:destruct s1; try reflexivity; try congruence.
-        all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-          destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-          destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-        all:destruct s1; try reflexivity; try congruence.
-        all:try destruct s1; try reflexivity; try congruence.
-        all:destruct s2; try reflexivity; try congruence.
-        all:destruct a; try reflexivity; destruct b; try reflexivity; destruct b0; try reflexivity;
-          destruct b1; try reflexivity; destruct b2; try reflexivity; destruct b3; try reflexivity;
-          destruct b4; try reflexivity; destruct b5; try reflexivity; destruct b6; try reflexivity.
-        all:try destruct s2; try reflexivity; try congruence.
-        all:try destruct s2; try reflexivity; try congruence.
-        all: cbn.
-        all: do 9 (case_match; try reflexivity; try congruence).
-        all: do 9 (case_match; try reflexivity; try congruence).
-        all: do 9 (case_match; try reflexivity; try congruence).
-Qed.
-
-Lemma eval_arith_equiv: forall (mname : string) (fname : string) (params : list Val),
-  eval_arith mname fname params = eval_arith_Interp mname fname params.
-Proof.
-  intros. unfold eval_arith_Interp.
-  rewrite <- convert_string_to_code_equiv. reflexivity.
-Qed.
-
-Lemma eval_io_equiv: forall (mname : string) (fname : string) (params : list Val),
-  eval_io mname fname params = eval_io_Interp mname fname params.
-Proof.
-  intros. unfold eval_io_Interp.
-  rewrite <- convert_string_to_code_equiv. reflexivity.
-Qed.
-
+(** `eval_logical_Interp` is equal to `eval_logical`. *)
 Lemma eval_logical_equiv: forall (mname fname : string) (params : list Val),
   eval_logical mname fname params = eval_logical_Interp mname fname params.
 Proof.
   intros. unfold eval_logical_Interp.
-  rewrite <- convert_string_to_code_equiv.
   unfold eval_logical.
   destruct (convert_string_to_code (mname, fname)) eqn:Hcstc; try reflexivity.
   all: try destruct params; try reflexivity; try destruct params; try reflexivity; try destruct params; 
        try reflexivity; repeat setoid_rewrite Val_eqb_strict_lit_eqb; reflexivity.
 Qed.
 
-Lemma eval_equality_equiv: forall (mname : string) (fname : string) (params : list Val),
-  eval_equality mname fname params = eval_equality_Interp mname fname params.
-Proof.
-  intros. unfold eval_equality_Interp.
-  rewrite <- convert_string_to_code_equiv. reflexivity.
-Qed.
-
-Lemma eval_transform_list_equiv: forall (mname : string) (fname : string) (params : list Val),
-  eval_transform_list mname fname params = eval_transform_list_Interp mname fname params.
-Proof.
-  intros. unfold eval_transform_list_Interp.
-  rewrite <- convert_string_to_code_equiv. reflexivity.
-Qed.
-
-Lemma eval_list_tuple_equiv: forall (mname : string) (fname : string) (params : list Val),
-  eval_list_tuple mname fname params = eval_list_tuple_Interp mname fname params.
-Proof.
-  intros. unfold eval_list_tuple_Interp.
-  rewrite <- convert_string_to_code_equiv. reflexivity.
-Qed.
-
-Lemma eval_convert_equiv: forall (mname : string) (fname : string) (params : list Val),
-  eval_convert mname fname params = eval_convert_Interp mname fname params.
-Proof.
-  intros. unfold eval_convert_Interp.
-  rewrite <- convert_string_to_code_equiv. reflexivity.
-Qed.
-
-Lemma eval_cmp_equiv: forall (mname : string) (fname : string) (params : list Val),
-  eval_cmp mname fname params = eval_cmp_Interp mname fname params.
-Proof.
-  intros. unfold eval_cmp_Interp.
-  rewrite <- convert_string_to_code_equiv. reflexivity.
-Qed.
-
-Lemma eval_hd_tl_equiv: forall (mname : string) (fname : string) (params : list Val),
-  eval_hd_tl mname fname params = eval_hd_tl_Interp mname fname params.
-Proof.
-  intros. unfold eval_hd_tl_Interp.
-  rewrite <- convert_string_to_code_equiv. reflexivity.
-Qed.
-
-Lemma eval_elem_tuple_equiv: forall (mname : string) (fname : string) (params : list Val),
-  eval_elem_tuple mname fname params = eval_elem_tuple_Interp mname fname params.
-Proof.
-  intros. unfold eval_elem_tuple_Interp.
-  rewrite <- convert_string_to_code_equiv. reflexivity.
-Qed.
-
+(** `eval_check_Interp` is equal to `eval_check`. *)
 Lemma eval_check_equiv: forall (mname fname : string) (params : list Val),
   eval_check mname fname params = eval_check_Interp mname fname params.
 Proof.
   intros. unfold eval_check_Interp.
-  rewrite <- convert_string_to_code_equiv.
   unfold eval_check.
   destruct (convert_string_to_code (mname, fname)) eqn:Hcstc; try reflexivity.
   destruct params; try reflexivity; destruct params; try reflexivity;
   repeat setoid_rewrite Val_eqb_strict_lit_eqb; reflexivity.
 Qed.
 
-Lemma eval_error_equiv: forall (mname : string) (fname : string) (params : list Val),
-  eval_error mname fname params = eval_error_Interp mname fname params.
-Proof.
-  intros. unfold eval_error_Interp.
-  rewrite <- convert_string_to_code_equiv. reflexivity.
-Qed.
-
+(** `eval_funinfo_Interp` is equal to `eval_funinfo`. *)
 Lemma eval_funinfo_equiv: forall (params : list Val),
   eval_funinfo params = eval_funinfo_Interp params.
 Proof.
@@ -466,280 +42,180 @@ Proof.
   setoid_rewrite Val_eqb_strict_lit_eqb. reflexivity.
 Qed.
 
-Lemma eval_concurrent_equiv: forall (mname : string) (fname : string) (params : list Val),
-  eval_concurrent mname fname params = eval_concurrent_Interp mname fname params.
-Proof.
-  intros. unfold eval_concurrent_Interp.
-  rewrite <- convert_string_to_code_equiv. reflexivity.
-Qed.
-
-Lemma eval_map_bifs_equiv: forall (mname : string) (fname : string) (params : list Val),
-  eval_map_bifs mname fname params = eval_map_bifs_Interp mname fname params.
-Proof.
-  intros. unfold eval_map_bifs_Interp.
-  rewrite <- convert_string_to_code_equiv. reflexivity.
-Qed.
-
+(** `eval_Interp` is equal to `eval`. *)
 Lemma eval_equiv: forall (mname : string) (fname : string) (params : list Val),
   eval mname fname params = eval_Interp mname fname params.
 Proof.
   intros. unfold eval_Interp.
-  rewrite <- convert_string_to_code_equiv.
-  rewrite <- eval_io_equiv.
   rewrite <- eval_logical_equiv.
-  rewrite <- eval_equality_equiv.
-  rewrite <- eval_transform_list_equiv.
-  rewrite <- eval_list_tuple_equiv.
-  rewrite <- eval_convert_equiv.
-  rewrite <- eval_cmp_equiv.
-  rewrite <- eval_hd_tl_equiv.
-  rewrite <- eval_elem_tuple_equiv.
-  rewrite <- eval_check_equiv.
-  rewrite <- eval_error_equiv.
   rewrite <- eval_funinfo_equiv.
-  rewrite <- eval_concurrent_equiv.
-  rewrite <- eval_arith_equiv.
-  rewrite <- eval_map_bifs_equiv.
+  rewrite <- eval_check_equiv.
   reflexivity.
 Qed.
 
+(** `create_result_Interp` is equal to `create_result`. *)
 Lemma create_result_equiv: forall (ident : FrameIdent) (vl : list Val),
   create_result ident vl = create_result_Interp ident vl.
 Proof.
   intros. unfold create_result_Interp.
   destruct ident; try reflexivity.
-  * destruct m; try reflexivity. destruct l; try reflexivity. destruct f; try reflexivity.
-    destruct l; try reflexivity. rewrite <- eval_equiv. reflexivity.
-  * rewrite <- primop_eval_equiv. reflexivity.
+  destruct m; try reflexivity. destruct l; try reflexivity. destruct f; try reflexivity.
+  destruct l; try reflexivity. rewrite <- eval_equiv. reflexivity.
 Qed.
 
-Lemma usedPIDsExp_equiv: forall (e : Exp), usedPIDsExp e = usedPIDsExp_Interp e.
+(** * Used PIDs *)
+
+(** `flat_union_Interp` is equal to `flat_union`, if the united functions are
+    equal on the elements of the list. *)
+Lemma flat_union_Interp_equiv {A} (f g : A -> gset PID) (l : list A) :
+  Forall (fun x => f x = g x) l -> flat_union f l = flat_union_Interp g l.
 Proof.
-  intros. unfold usedPIDsExp_Interp.
-  induction e using Exp_ind2 with
-  (PV := fun v => usedPIDsVal v = usedPIDsVal_Interp v)
-  (PE := fun e => usedPIDsExp e = usedPIDsExp_Interp e)
-  (Q  := Forall (fun e => usedPIDsExp e = usedPIDsExp_Interp e))
-  (QV := Forall (fun v => usedPIDsVal v = usedPIDsVal_Interp v))
-  (R  := Forall (PBoth (fun e => usedPIDsExp e = usedPIDsExp_Interp e)))
-  (RV := Forall (PBoth (fun v => usedPIDsVal v = usedPIDsVal_Interp v)))
-  (VV := Forall (fun e => usedPIDsExp e.2 = usedPIDsExp_Interp e.2))
-  (W  := Forall (fun '(e1, e2, e3) => usedPIDsExp e2 = usedPIDsExp_Interp e2
-                                      /\ usedPIDsExp e3 = usedPIDsExp_Interp e3))
-  (Z  := Forall (fun e => usedPIDsExp e.2 = usedPIDsExp_Interp e.2)); auto.
-  * simpl. unfold pids_union. rewrite IHe. rewrite IHe0. reflexivity.
-  * simpl. unfold flat_union. unfold flat_union_Interp. unfold pids_union. unfold pids_empty.
-    induction l.
-    + simpl. reflexivity.
-    + simpl. inv IHe. rewrite H1. apply IHl in H2. rewrite H2. reflexivity.
-  * simpl. unfold flat_union. unfold flat_union_Interp. unfold pids_union. unfold pids_empty.
-    induction l.
-    + simpl. reflexivity.
-    + simpl. inv IHe. inv H1. rewrite H. rewrite H0.
-      apply IHl in H2. rewrite H2. reflexivity.
-  * fold usedPIDsExp_Interp in IHe0. simpl.
-    unfold pids_union. unfold flat_union. unfold flat_union_Interp. unfold pids_empty.
-    rewrite IHe0.
-    induction ext.
-    + simpl. reflexivity.
-    + simpl. inv IHe. rewrite H1.
-      apply IHext in H2. unfold pids_union.
-      assert (usedPIDsExp_Interp e ∪ (usedPIDsExp_Interp a.2
-       ∪ foldr (λ (x : nat * nat * Exp) (acc : gset PID), usedPIDsExp x.2 ∪ acc) ∅ ext) =
-       usedPIDsExp_Interp a.2 ∪ (usedPIDsExp_Interp e
-       ∪ foldr (λ (x : nat * nat * Exp) (acc : gset PID), usedPIDsExp x.2 ∪ acc) ∅ ext) ) as Hhelp1.
-       { set_solver. }
-      rewrite Hhelp1. rewrite H2. set_solver.
-  * simpl. unfold flat_union. unfold flat_union_Interp. unfold pids_union. unfold pids_empty.
-    induction el.
-    + simpl. reflexivity.
-    + simpl. inv IHe. rewrite H1. apply IHel in H2. rewrite H2. reflexivity.
-  * fold usedPIDsExp_Interp in IHe1, IHe2. simpl. rewrite IHe1. rewrite IHe2. unfold pids_union. reflexivity.
-  * simpl. unfold flat_union. unfold flat_union_Interp. unfold pids_union. unfold pids_empty.
-    induction l.
-    + simpl. reflexivity.
-    + simpl. inv IHe. rewrite H1. apply IHl in H2. rewrite H2. reflexivity.
-  * simpl. unfold flat_union. unfold flat_union_Interp. unfold pids_union. unfold pids_empty.
-    induction l.
-    + simpl. reflexivity.
-    + simpl. inv IHe. inv H1. rewrite H, H0. apply IHl in H2. rewrite H2. reflexivity.
-  * fold usedPIDsExp_Interp in IHe1, IHe2. simpl. unfold pids_union. rewrite IHe1, IHe2.
-    assert 
-      (usedPIDsExp_Interp e1 ∪ (usedPIDsExp_Interp e2 ∪ flat_union_Interp usedPIDsExp_Interp l) =
-       usedPIDsExp_Interp e1 ∪ usedPIDsExp_Interp e2 ∪ flat_union_Interp usedPIDsExp_Interp l) 
-       as Hhelp.
-    { set_solver. }
-    rewrite Hhelp. clear Hhelp.
-    unfold flat_union. unfold flat_union_Interp. unfold pids_empty. unfold pids_union.
-    induction l.
-    + simpl. reflexivity.
-    + simpl. inv IHe3. rewrite H1. apply IHl in H2.
-      assert 
-        (usedPIDsExp_Interp e1 ∪ usedPIDsExp_Interp e2
-         ∪ (usedPIDsExp_Interp a ∪ foldr (λ (x : Exp) (acc : gset PID), usedPIDsExp x ∪ acc) ∅ l) =
-         usedPIDsExp_Interp a ∪ (usedPIDsExp_Interp e1
-         ∪ usedPIDsExp_Interp e2 ∪ foldr (λ (x : Exp) (acc : gset PID), usedPIDsExp x ∪ acc) ∅ l)) 
-         as Hhelp.
-      { set_solver. } rewrite Hhelp.
-      rewrite H2. set_solver.
-  * simpl. unfold flat_union. unfold flat_union_Interp. unfold pids_union. unfold pids_empty.
-    induction l.
-    + simpl. reflexivity.
-    + simpl. inv IHe. rewrite H1. apply IHl in H2. rewrite H2. reflexivity.
-  * fold usedPIDsExp_Interp in IHe. simpl. 
-    unfold flat_union, flat_union_Interp, pids_union, pids_empty.
-    rewrite IHe. f_equal.
-    induction l.
-    + simpl. reflexivity.
-    + simpl. inv IHe0. rewrite H1. apply IHl in H2. rewrite H2. reflexivity.
-  * fold usedPIDsExp_Interp in IHe. simpl.
-    unfold flat_union, flat_union_Interp, pids_union, pids_empty.
-    rewrite IHe. f_equal.
-    induction l.
-    + simpl. reflexivity.
-    + simpl. inv IHe0. destruct a, p. simpl. destruct H1. rewrite H, H0. f_equal.
-      apply IHl in H2. rewrite H2. reflexivity.
-  * fold usedPIDsExp_Interp in IHe1, IHe2. simpl. rewrite IHe1, IHe2. reflexivity.
-  * fold usedPIDsExp_Interp in IHe1, IHe2. simpl. rewrite IHe1, IHe2. reflexivity.
-  * fold usedPIDsExp_Interp in IHe. simpl.
-    unfold flat_union, flat_union_Interp, pids_union, pids_empty.
-    rewrite IHe. f_equal.
-    induction l.
-    + simpl. reflexivity.
-    + simpl. inv IHe0. rewrite H1. apply IHl in H2. rewrite H2. reflexivity.
-  * fold usedPIDsExp_Interp in IHe1, IHe2, IHe3. simpl.
-    unfold pids_union. rewrite IHe1, IHe2, IHe3. set_solver.
+  induction 1; simpl; [reflexivity|].
+  unfold pids_union. by rewrite H, IHForall.
 Qed.
 
+(** The `_Interp` variants of `usedPIDsExp`, `usedPIDsNVal`, `usedPIDsVal` and
+    `usedPIDsPat` are equal to the originals. The list motives are stated
+    in the form expected by `flat_union_Interp_equiv`. *)
+Theorem usedPIDs_equiv :
+     (forall e, usedPIDsExp e = usedPIDsExp_Interp e)
+  /\ (forall e, usedPIDsNVal e = usedPIDsNVal_Interp e)
+  /\ (forall v, usedPIDsVal v = usedPIDsVal_Interp v)
+  /\ (forall p, usedPIDsPat p = usedPIDsPat_Interp p).
+Proof.
+  apply Exp_ind with
+    (Q  := Forall (fun e => usedPIDsExp e = usedPIDsExp_Interp e))
+    (QV := Forall (fun v => usedPIDsVal v = usedPIDsVal_Interp v))
+    (R  := Forall (fun x => usedPIDsExp x.1 ∪ usedPIDsExp x.2 =
+                            pids_union (usedPIDsExp_Interp x.1) (usedPIDsExp_Interp x.2)))
+    (RV := Forall (fun x => usedPIDsVal x.1 ∪ usedPIDsVal x.2 =
+                            pids_union (usedPIDsVal_Interp x.1) (usedPIDsVal_Interp x.2)))
+    (VV := Forall (fun x => usedPIDsExp x.2 = usedPIDsExp_Interp x.2))
+    (W  := Forall (fun x =>
+             flat_union usedPIDsPat x.1.1 ∪ usedPIDsExp x.1.2 ∪ usedPIDsExp x.2 =
+             pids_union (pids_union (flat_union_Interp usedPIDsPat_Interp x.1.1)
+                                    (usedPIDsExp_Interp x.1.2))
+                        (usedPIDsExp_Interp x.2)))
+    (Z  := Forall (fun x => usedPIDsExp x.2 = usedPIDsExp_Interp x.2))
+    (PQ := Forall (fun p => usedPIDsPat p = usedPIDsPat_Interp p))
+    (PR := Forall (fun x => usedPIDsPat x.1 ∪ usedPIDsPat x.2 =
+                            pids_union (usedPIDsPat_Interp x.1) (usedPIDsPat_Interp x.2)))
+    (PT := Forall (fun x => usedPIDsPat (seg_val x) ∪ usedPIDsVal (seg_size x) =
+                            pids_union (usedPIDsPat_Interp (seg_val x))
+                                       (usedPIDsVal_Interp (seg_size x))));
+  intros; simpl.
+  (* the cons cases of the list motives *)
+  all: try (constructor; [|assumption]; simpl; unfold pids_union).
+  (* the flat unions are handled by `flat_union_Interp_equiv` *)
+  all: try (erewrite flat_union_Interp_equiv by eassumption).
+  all: unfold pids_union, pids_empty, pids_singleton.
+  all: try (apply flat_union_Interp_equiv; assumption).
+  all: try (f_equal; [assumption|apply flat_union_Interp_equiv; assumption]).
+  all: try set_solver.
+Qed.
+
+(** `usedPIDsExp_Interp` is equal to `usedPIDsExp`. *)
+Corollary usedPIDsExp_equiv : forall (e : Exp), usedPIDsExp e = usedPIDsExp_Interp e.
+Proof.
+  apply usedPIDs_equiv.
+Qed.
+
+(** `usedPIDsPat_Interp` is equal to `usedPIDsPat`. *)
+Corollary usedPIDsPat_equiv : forall (p : Pat), usedPIDsPat p = usedPIDsPat_Interp p.
+Proof.
+  apply usedPIDs_equiv.
+Qed.
+
+(** `usedPIDsVal_Interp` is equal to `usedPIDsVal`. *)
+Corollary usedPIDsVal_equiv : forall (v : Val), usedPIDsVal v = usedPIDsVal_Interp v.
+Proof.
+  apply usedPIDs_equiv.
+Qed.
+
+(** `usedPIDsRed_Interp` is equal to `usedPIDsRed`. *)
 Lemma usedPIDsRed_equiv : forall (r : Redex), usedPIDsRed r = usedPIDsRed_Interp r.
 Proof.
-  intros. destruct r.
-  * cbn. apply usedPIDsExp_equiv.
-  * cbn. unfold flat_union, flat_union_Interp, pids_union, pids_empty.
-    induction vs.
-    + simpl. reflexivity.
-    + simpl. rewrite IHvs.
-      assert (usedPIDsVal a = usedPIDsVal_Interp a) by (apply (usedPIDsExp_equiv (VVal a))).
-      rewrite H. reflexivity.
-  * cbn. unfold pids_union.
-    assert (usedPIDsVal e.1.2 = usedPIDsVal_Interp e.1.2) by (apply (usedPIDsExp_equiv (VVal e.1.2))).
-    assert (usedPIDsVal e.2   = usedPIDsVal_Interp e.2  ) by (apply (usedPIDsExp_equiv (VVal e.2  ))).
-    rewrite H, H0. reflexivity.
+  intros. destruct r; simpl.
+  * apply usedPIDsExp_equiv.
+  * apply flat_union_Interp_equiv, Forall_true, usedPIDsVal_equiv.
+  * unfold pids_union. by rewrite !usedPIDsVal_equiv.
   * reflexivity.
 Qed.
 
-Lemma usedPIDsFrameId_equiv : forall (i : FrameIdent), 
+(** `usedPIDsFrameId_Interp` is equal to `usedPIDsFrameId`. *)
+Lemma usedPIDsFrameId_equiv : forall (i : FrameIdent),
   usedPIDsFrameId i = usedPIDsFrameId_Interp i.
 Proof.
-  intros. destruct i; auto.
-  * simpl. unfold pids_union.
-    assert (usedPIDsVal m = usedPIDsVal_Interp m) by (apply (usedPIDsExp_equiv (VVal m))).
-    assert (usedPIDsVal f = usedPIDsVal_Interp f) by (apply (usedPIDsExp_equiv (VVal f))).
-    rewrite H, H0. reflexivity.
-  * simpl.
-    exact (usedPIDsExp_equiv (VVal v)).
+  intros. destruct i; simpl; try reflexivity.
+  * unfold pids_union. by rewrite !usedPIDsVal_equiv.
+  * apply usedPIDsVal_equiv.
 Qed.
 
+(** `flat_union_Interp usedPIDsPat_Interp` is equal to
+    `flat_union usedPIDsPat`. *)
+Lemma usedPIDsPats_equiv : forall (l : list Pat),
+  flat_union usedPIDsPat l = flat_union_Interp usedPIDsPat_Interp l.
+Proof.
+  intros. apply flat_union_Interp_equiv, Forall_true, usedPIDsPat_equiv.
+Qed.
+
+(** The PIDs of a clause of a case expression (or frame) are computed the
+    same way by the original and the `_Interp` functions. *)
+Lemma usedPIDsClause_equiv : forall (x : list Pat * Exp * Exp),
+  flat_union usedPIDsPat x.1.1 ∪ usedPIDsExp x.1.2 ∪ usedPIDsExp x.2 =
+  pids_union (pids_union (flat_union_Interp usedPIDsPat_Interp x.1.1)
+                         (usedPIDsExp_Interp x.1.2))
+             (usedPIDsExp_Interp x.2).
+Proof.
+  intros. unfold pids_union. by rewrite usedPIDsPats_equiv, !usedPIDsExp_equiv.
+Qed.
+
+(** `usedPIDsFrame_Interp` is equal to `usedPIDsFrame`. *)
 Lemma usedPIDsFrame_equiv : forall (f : Frame), usedPIDsFrame f = usedPIDsFrame_Interp f.
 Proof.
-  intros. destruct f; simpl.
-  * exact (usedPIDsExp_equiv hd).
-  * exact (usedPIDsExp_equiv (VVal tl)).
-  * unfold flat_union, flat_union_Interp, pids_union, pids_empty.
-    rewrite (usedPIDsFrameId_equiv ident).
-    assert (usedPIDsFrameId_Interp ident ∪ foldr (λ (x : Val) (acc : gset PID), usedPIDsVal x ∪ acc) ∅ vl
-            ∪ foldr (λ (x : Exp) (acc : gset PID), usedPIDsExp x ∪ acc) ∅ el =
-            usedPIDsFrameId_Interp ident ∪ (foldr (λ (x : Val) (acc : gset PID), usedPIDsVal x ∪ acc) ∅ vl
-            ∪ foldr (λ (x : Exp) (acc : gset PID), usedPIDsExp x ∪ acc) ∅ el)).
-    { set_solver. }
-    rewrite H. f_equal. clear H.
-    induction vl.
-    + simpl. f_equal.
-      induction el.
-      - simpl. reflexivity.
-      - simpl.
-        rewrite (usedPIDsExp_equiv a), IHel. reflexivity.
-    + simpl.
-      assert (usedPIDsVal a = usedPIDsVal_Interp a) by (apply (usedPIDsExp_equiv (VVal a))).
-      rewrite H.
-      assert (usedPIDsVal_Interp a ∪ foldr (λ (x : Val) (acc : gset PID), usedPIDsVal x ∪ acc) ∅ vl
-              ∪ foldr (λ (x : Exp) (acc : gset PID), usedPIDsExp x ∪ acc) ∅ el =
-              usedPIDsVal_Interp a ∪ (foldr (λ (x : Val) (acc : gset PID), usedPIDsVal x ∪ acc) ∅ vl
-              ∪ foldr (λ (x : Exp) (acc : gset PID), usedPIDsExp x ∪ acc) ∅ el)).
-      { set_solver. } rewrite H0. rewrite IHvl. set_solver.
-  * unfold flat_union, flat_union_Interp, pids_union, pids_empty.
-    induction l.
-    + simpl. reflexivity.
-    + simpl. rewrite (usedPIDsExp_equiv a), IHl. reflexivity.
-  * unfold flat_union, flat_union_Interp, pids_union, pids_empty. induction l.
-    + simpl. rewrite (usedPIDsExp_equiv f). reflexivity.
-    + simpl.
-      assert (usedPIDsExp f ∪ 
-              (usedPIDsExp a ∪ foldr (λ (x : Exp) (acc : gset PID), usedPIDsExp x ∪ acc) ∅ l) =
-              usedPIDsExp a ∪ 
-              (usedPIDsExp f ∪ foldr (λ (x : Exp) (acc : gset PID), usedPIDsExp x ∪ acc) ∅ l)) by set_solver.
-      rewrite H. rewrite IHl, (usedPIDsExp_equiv a). set_solver.
-  * unfold flat_union, flat_union_Interp, pids_union, pids_empty.
-    assert (usedPIDsVal m = usedPIDsVal_Interp m) by (apply (usedPIDsExp_equiv (VVal m))).
-    rewrite H. f_equal.
-    induction l.
-    + reflexivity.
-    + simpl. rewrite (usedPIDsExp_equiv a), IHl. reflexivity.
-  * unfold flat_union, flat_union_Interp, pids_union, pids_empty.
-    induction l.
-    + reflexivity.
-    + simpl. rewrite (usedPIDsExp_equiv a.1.2), (usedPIDsExp_equiv a.2), IHl. reflexivity.
-  * unfold flat_union, flat_union_Interp, pids_union, pids_empty.
-    rewrite (usedPIDsExp_equiv ex).
-    assert (usedPIDsExp_Interp ex ∪ foldr (λ (x : Val) (acc : gset PID), usedPIDsVal x ∪ acc) ∅ lv
-            ∪ foldr (λ (x : list Pat * Exp * Exp) (acc : gset PID), 
-              usedPIDsExp x.1.2 ∪ usedPIDsExp x.2 ∪ acc) ∅ le =
-            usedPIDsExp_Interp ex ∪ (foldr (λ (x : Val) (acc : gset PID), usedPIDsVal x ∪ acc) ∅ lv
-            ∪ foldr (λ (x : list Pat * Exp * Exp) (acc : gset PID), 
-              usedPIDsExp x.1.2 ∪ usedPIDsExp x.2 ∪ acc) ∅ le)) by set_solver.
-    rewrite H. f_equal. clear H. f_equal.
-    + induction lv.
-      - reflexivity.
-      - simpl. rewrite IHlv.
-        assert (usedPIDsVal a = usedPIDsVal_Interp a) by (apply (usedPIDsExp_equiv (VVal a))).
-        rewrite H. reflexivity.
-    + induction le.
-      - reflexivity.
-      - simpl. rewrite (usedPIDsExp_equiv a.1.2), (usedPIDsExp_equiv a.2), IHle. reflexivity.
-  * exact (usedPIDsExp_equiv e).
-  * exact (usedPIDsExp_equiv e).
-  * unfold pids_union. rewrite (usedPIDsExp_equiv e2), (usedPIDsExp_equiv e3). reflexivity.
+  intros. destruct f; simpl; unfold pids_union.
+  * apply usedPIDsExp_equiv.
+  * apply usedPIDsVal_equiv.
+  * rewrite usedPIDsFrameId_equiv,
+      (flat_union_Interp_equiv _ usedPIDsVal_Interp),
+      (flat_union_Interp_equiv _ usedPIDsExp_Interp).
+    1: set_solver.
+    all: apply Forall_true; intros; apply usedPIDs_equiv.
+  * apply flat_union_Interp_equiv, Forall_true, usedPIDsExp_equiv.
+  * rewrite usedPIDsExp_equiv. f_equal.
+    apply flat_union_Interp_equiv, Forall_true, usedPIDsExp_equiv.
+  * rewrite usedPIDsVal_equiv. f_equal.
+    apply flat_union_Interp_equiv, Forall_true, usedPIDsExp_equiv.
+  * apply flat_union_Interp_equiv, Forall_true, usedPIDsClause_equiv.
+  * rewrite usedPIDsExp_equiv,
+      (flat_union_Interp_equiv _ usedPIDsVal_Interp),
+      (flat_union_Interp_equiv _ _ _ (Forall_true _ _ usedPIDsClause_equiv)).
+    1: set_solver.
+    apply Forall_true, usedPIDsVal_equiv.
+  * apply usedPIDsExp_equiv.
+  * apply usedPIDsExp_equiv.
+  * by rewrite !usedPIDsExp_equiv.
+  * (* FSeg1 *)
+    apply usedPIDsExp_equiv.
+  * (* FSeg2 *)
+    apply usedPIDsVal_equiv.
 Qed.
 
+(** `usedPIDsStack_Interp` is equal to `usedPIDsStack`. *)
 Lemma usedPIDsStack_equiv : forall (fs : FrameStack), usedPIDsStack fs = usedPIDsStack_Interp fs.
 Proof.
-  intros. induction fs.
-  + reflexivity.
-  + simpl. rewrite (usedPIDsFrame_equiv a), IHfs. reflexivity.
+  intros. apply flat_union_Interp_equiv, Forall_true, usedPIDsFrame_equiv.
 Qed.
 
-Instance LeibnizEquiv_gset_pid : LeibnizEquiv (gset (gset PID)) := _.
-
+(** `usedPIDsProc_Interp` is equal to `usedPIDsProc`. *)
 Lemma usedPIDsProc_equiv : forall (p : Process), usedPIDsProc p = usedPIDsProc_Interp p.
 Proof.
   intros. destruct p; simpl.
-  * destruct l, p, p, p. unfold flat_union, flat_union_Interp, pids_union, pids_empty.
-    assert (usedPIDsStack f ∪ usedPIDsRed r ∪ g
-            ∪ foldr (λ (x : Val) (acc : gset PID), usedPIDsVal x ∪ acc) ∅ m.1
-            ∪ foldr (λ (x : Val) (acc : gset PID), usedPIDsVal x ∪ acc) ∅ m.2 =
-            usedPIDsStack f ∪ (usedPIDsRed r ∪ (g
-            ∪ (foldr (λ (x : Val) (acc : gset PID), usedPIDsVal x ∪ acc) ∅ m.1
-            ∪ foldr (λ (x : Val) (acc : gset PID), usedPIDsVal x ∪ acc) ∅ m.2)))) by set_solver.
-    rewrite H. clear H.
-    rewrite (usedPIDsStack_equiv f), (usedPIDsRed_equiv r). do 4 f_equal.
-    + destruct m. simpl. induction l.
-      - reflexivity.
-      - simpl. assert (usedPIDsVal a = usedPIDsVal_Interp a) by (apply (usedPIDsExp_equiv (VVal a))).
-        rewrite H, IHl. reflexivity.
-    + destruct m. simpl. induction l0.
-      - reflexivity.
-      - simpl. assert (usedPIDsVal a = usedPIDsVal_Interp a) by (apply (usedPIDsExp_equiv (VVal a))).
-        rewrite H, IHl0. reflexivity.
+  * destruct l as [[[[fs r] [mb1 mb2]] links] flag]. simpl. unfold pids_union.
+    rewrite usedPIDsStack_equiv, usedPIDsRed_equiv,
+      !(flat_union_Interp_equiv _ usedPIDsVal_Interp).
+    1: set_solver.
+    all: apply Forall_true, usedPIDsVal_equiv.
   * unfold pids_map_set_union, pids_insert. f_equal.
     induction d using map_first_key_ind.
     + unfold map_to_set. setoid_rewrite map_to_list_empty. simpl. reflexivity.
@@ -747,51 +223,36 @@ Proof.
       assert ((map_to_list (<[i:=x]> m) = ((i, x) ::map_to_list m))).
       { apply map_to_list_insert_first_key; assumption. }
       setoid_rewrite H1. clear H1. simpl. f_equal.
-      - assert (usedPIDsVal x = usedPIDsVal_Interp x) by (apply (usedPIDsExp_equiv (VVal x))).
-        rewrite H1. f_equal. set_solver.
+      - rewrite usedPIDsVal_equiv. f_equal. set_solver.
       - exact IHd.
 Qed.
 
+(** `allPIDsPool_Interp` is equal to `allPIDsPool`. *)
 Lemma allPIDsPool_equiv: forall (p : ProcessPool), allPIDsPool p = allPIDsPool_Interp p.
 Proof.
-  intros. unfold allPIDsPool. unfold allPIDsPool_Interp.
-  unfold flat_union, flat_union_Interp, pids_union, pids_empty, pool_toList, pids_insert.
-  induction p using map_first_key_ind.
-  * setoid_rewrite map_to_list_empty. simpl. reflexivity.
-  * assert ((map_to_list (<[i:=x]> m) = ((i, x) ::map_to_list m))).
-    { apply map_to_list_insert_first_key; assumption. }
-    setoid_rewrite H1. clear H1. simpl.
-    assert ({[i]} ∪ usedPIDsProc x = usedPIDsProc_Interp x ∪ {[i]}).
-    { assert (usedPIDsProc x = usedPIDsProc_Interp x) by (apply (usedPIDsProc_equiv x)). 
-      rewrite H1. set_solver. }
-    rewrite H1. f_equal. exact IHp.
+  intros. apply flat_union_Interp_equiv, Forall_true. intros [ι proc].
+  unfold pids_insert. rewrite usedPIDsProc_equiv. set_solver.
 Qed.
 
+(** `usedPIDsSignal_Interp` is equal to `usedPIDsSignal`. *)
 Lemma usedPIDsSignal_equiv: forall (s : Signal), usedPIDsSignal s = usedPIDsSignal_Interp s.
 Proof.
   intros.
   destruct s; auto; simpl.
-  * exact (usedPIDsExp_equiv (VVal e)).
-  * exact (usedPIDsExp_equiv (VVal r)).
+  all: apply usedPIDsVal_equiv.
 Qed.
 
+(** `allPIDsEther_Interp` is equal to `allPIDsEther`. *)
 Lemma allPIDsEther_equiv : forall (eth : Ether), allPIDsEther eth = allPIDsEther_Interp eth.
 Proof.
-  intros. unfold allPIDsEther, allPIDsEther_Interp.
-  unfold flat_union, flat_union_Interp, pids_insert, pids_union, pids_empty, pids_singleton, ether_toList.
-  induction eth using map_first_key_ind.
-  * setoid_rewrite map_to_list_empty. simpl. reflexivity.
-  * assert ((map_to_list (<[i:=x]> m) = ((i, x) ::map_to_list m))).
-    { apply map_to_list_insert_first_key; assumption. }
-    setoid_rewrite H1. clear H1. simpl. f_equal.
-    + destruct i. f_equal.
-      - set_solver.
-      - clear. induction x.
-        ** simpl. reflexivity.
-        ** simpl. rewrite (usedPIDsSignal_equiv a), IHx. reflexivity.
-    + exact IHeth.
+  intros. apply flat_union_Interp_equiv, Forall_true. intros [[ιs ιd] sigs].
+  unfold pids_union, pids_insert, pids_singleton.
+  rewrite (flat_union_Interp_equiv _ usedPIDsSignal_Interp).
+  1: set_solver.
+  apply Forall_true, usedPIDsSignal_equiv.
 Qed.
 
+(** `usedInPool_Interp` is equal to `usedInPool`. *)
 Lemma usedInPool_equiv: forall (pid : PID) (p : ProcessPool), usedInPool pid p = usedInPool_Interp pid p.
 Proof.
   intros. unfold usedInPool, usedInPool_Interp, pids_member.
@@ -799,6 +260,7 @@ Proof.
   destruct (gset_elem_of_dec _ _); reflexivity.
 Qed.
 
+(** `usedInEther_Interp` is equal to `usedInEther`. *)
 Lemma usedInEther_equiv: forall (pid : PID) (eth : Ether), usedInEther pid eth = usedInEther_Interp pid eth.
 Proof.
   intros. unfold usedInEther, usedInEther_Interp, pids_member.
@@ -806,14 +268,18 @@ Proof.
   destruct (gset_elem_of_dec _ _); reflexivity.
 Qed.
 
+(** * Adding and removing signals *)
+
+(** `etherAdd_Interp` is equal to `etherAdd`. *)
 Lemma etherAdd_equiv: forall (source dest : PID) (m : Signal) (n : Ether),
   etherAdd source dest m n = etherAdd_Interp source dest m n.
 Proof.
-  intros. unfold etherAdd_Interp, etherAdd, ether_lookup, ether_insert. reflexivity.
+  reflexivity.
 Qed.
 
+(** `etherPop_Interp` is equal to `etherPop`. *)
 Lemma etherPop_equiv: forall (source dest : PID) (n : Ether),
   etherPop source dest n = etherPop_Interp source dest n.
 Proof.
-  intros. unfold etherPop, etherPop_Interp, ether_lookup, ether_insert. reflexivity.
+  reflexivity.
 Qed.

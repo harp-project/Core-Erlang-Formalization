@@ -3,6 +3,7 @@ From CoreErlang.Concurrent Require Export NodeSemantics.
 From CoreErlang.Concurrent Require Export ProcessSemantics.
 From CoreErlang.Interpreter Require Export InterpreterAux.
 From CoreErlang Require Export StrictEqualities.
+Import Notations.
 
 (** This file contains the functional definitions equivalent to the three
     layers of semantics, found in "FrameStack/SubstSemantics.v",
@@ -30,15 +31,22 @@ From CoreErlang Require Export StrictEqualities.
          Val_eqb_strict, so these were replaced so they could also be swapped
          with "Prelude.==" during the extraction process for a tiny efficiency gain.
       6) These functions are equivalent to their inductive counterparts, with one
-         exception. Closedness criteria are ignored for performance reasons. These
-         were only in the inductive definitions for proving a few key lemmas.
-         It can be proven that if a Node starts out closed, then the node after
-         the reduction step is still closed (see "Concurrent/ClosednessLemmas.v").
+         exception. The set of observable PIDs (the parameter `O` of the
+         inter-process semantics) is not modelled: spawning is only restricted
+         by the freshness checks, thus the node-level equivalence holds for
+         `O = ∅`. Closedness is not checked by these functions either: if a
+         node starts out closed, then the node after a reduction step is
+         still closed (see "Concurrent/ClosednessLemmas.v").
       7) The main thing hindering interpreter performance are the substitution
          functions found in "sequentialStepFunc". For more details, see the
          Interpreter paper.
 *)
 
+(** * Sequential semantics *)
+
+(** The functional counterpart of the frame-stack semantics `step`
+    (`FrameStack/SubstSemantics.v`): the comments name the rule implemented
+    by each branch. *)
 Definition sequentialStepFunc : FrameStack -> Redex -> option (FrameStack * Redex) :=
   fun fs r =>
     match r with
@@ -56,10 +64,11 @@ Definition sequentialStepFunc : FrameStack -> Redex -> option (FrameStack * Rede
           (* eval_step_case_match and eval_step_case_not_match *)
           | (FCase1 ((lp,e1,e2)::l))::xs => 
             match match_pattern_list lp vs with
-            | Some vs' => 
-                Some ((FCase2 vs e2.[list_subst vs' idsubst] l)::xs, 
+            | Matches vs' =>
+                Some ((FCase2 vs e2.[list_subst vs' idsubst] l)::xs,
                 RExp (e1.[list_subst vs' idsubst]) )
-            | None => Some ( (FCase1 l)::xs, RValSeq vs )
+            | NotMatches => Some ( (FCase1 l)::xs, RValSeq vs )
+            | NotSupported => None
             end
           
           (* eval_cool_case_empty *)
@@ -70,8 +79,7 @@ Definition sequentialStepFunc : FrameStack -> Redex -> option (FrameStack * Rede
                                       | true => Some ( xs, RExp e2.[ list_subst vs idsubst ] )
                                       | _ => None
                                       end
-      
-      (* | RValSeq [v] => *)
+
           (* eval_step_params *)
           | FParams ident vl (e :: el) :: xs => 
               match vs with
@@ -131,13 +139,31 @@ Definition sequentialStepFunc : FrameStack -> Redex -> option (FrameStack * Rede
               | _ => None
               end
           
-          (* eval_step_case_true and eval_step_case_false *)
-          | (FCase2 vs' e' l)::xs => 
+          (* eval_cool_seg_val *)
+          | (FSeg1 size unit type sign endian)::xs =>
               match vs with
-              | [VLit (Atom str)] => 
+              | [v] => Some ( (FSeg2 v unit type sign endian)::xs, RExp size )
+              | _ => None
+              end
+
+          (* eval_cool_seg_size *)
+          | (FSeg2 v unit type sign endian)::xs =>
+              match vs with
+              | [vsize] => match segment_to_bitstring v vsize unit type endian with
+                           | Some r => Some ( xs, r )
+                           | None => None
+                           end
+              | _ => None
+              end
+
+          (* eval_step_case_true and eval_step_case_false *)
+          | (FCase2 vs' e' l)::xs =>
+              match vs with
+              | [VLit (Atom str)] =>
                   if String.eqb str "true" then Some ( xs, RExp e' )
-                  else if String.eqb str "false" then Some ((FCase1 l)::xs, RValSeq vs' )
-                  else None
+                  else Some ((FCase1 l)::xs, RValSeq vs' )
+              (* guards evaluating to non-true values fail *)
+              | [_] => Some ((FCase1 l)::xs, RValSeq vs' )
               | _ => None
               end
           
@@ -149,7 +175,14 @@ Definition sequentialStepFunc : FrameStack -> Redex -> option (FrameStack * Rede
       
       (* eval_heat_tuple *)
       | ETuple el => Some ((FParams ITuple [] el)::fs, RBox )
-    
+
+      (* eval_heat_bin *)
+      | EBin el => Some ((FParams IBin [] el)::fs, RBox )
+
+      (* eval_heat_seg *)
+      | ESeg seg => Some ((FSeg1 (seg_size seg) (seg_unit seg) (seg_type seg) (seg_sign seg) (seg_endian seg))::fs,
+                          RExp (seg_val seg))
+
       (* eval_heat_map_0 *)
       | EMap [] => Some (fs, RValSeq [VMap []] )
       
@@ -222,8 +255,12 @@ Definition sequentialStepFunc : FrameStack -> Redex -> option (FrameStack * Rede
           end
     end.
 
+(** * Process-local semantics *)
+
 (* ------------------------------------------------------------- *)
 
+(** Sending an exit signal (`p_dead` for dead, `p_exit` for live processes,
+    selected by `is_dead`). *)
 Definition plsASendSExit :
   PID -> Val -> bool ->
   Process -> option Process :=
@@ -255,6 +292,8 @@ Definition plsASendSExit :
       | _ => None
       end.
 
+(** Sending a signal to the process `ι` (`p_send`, `p_link`, `p_unlink`, and
+    the rules of `plsASendSExit`). *)
 Definition processLocalStepASend : PID -> Signal -> Process ->
   option Process :=
 
@@ -281,7 +320,7 @@ Definition processLocalStepASend : PID -> Signal -> Process ->
                 if String.eqb str_erlang "erlang" && String.eqb str_link "link"
                 then
                   if (ι' =? ι)
-                  then Some (inl (fs, RValSeq [ok], mb, pids_insert ι links, flag))
+                  then Some (inl (fs, RValSeq [ttrue], mb, pids_insert ι links, flag))
                   else None
                 else None
       | _ => None
@@ -294,7 +333,7 @@ Definition processLocalStepASend : PID -> Signal -> Process ->
                 if String.eqb str_erlang "erlang" && String.eqb str_unlink "unlink"
                 then
                   if (ι' =? ι)
-                  then Some (inl (fs, RValSeq [ok], mb, pids_delete ι links, flag))
+                  then Some (inl (fs, RValSeq [ttrue], mb, pids_delete ι links, flag))
                   else None
                 else None
       | _ => None
@@ -305,6 +344,8 @@ Definition processLocalStepASend : PID -> Signal -> Process ->
 
 (* ------------------------------------------------------------- *)
 
+(** The arrival of an exit signal from `source` (`p_exit_drop`,
+    `p_exit_terminate` and `p_exit_convert`). *)
 Definition plsAArriveSExit :
   PID -> PID -> Val -> bool ->
   Process -> option Process :=
@@ -360,6 +401,9 @@ Definition plsAArriveSExit :
     | _ => None
     end.
 
+(** The arrival of a signal from `source` to `dest` (`p_arrive`,
+    `p_link_arrived`, `p_unlink_arrived`, and the rules of
+    `plsAArriveSExit`). *)
 Definition processLocalStepAArrive : PID -> PID -> Signal -> Process -> 
   option Process :=
 
@@ -389,6 +433,7 @@ Definition processLocalStepAArrive : PID -> PID -> Signal -> Process ->
 
 (* ------------------------------------------------------------- *)
 
+(** Evaluating `self()` in the process `ι` (`p_self`). *)
 Definition processLocalStepASelf : PID -> Process -> option Process :=
   fun ι p =>
     match p with
@@ -403,6 +448,8 @@ Definition processLocalStepASelf : PID -> Process -> option Process :=
 
 (* ------------------------------------------------------------- *)
 
+(** Spawning the process `ι` with `spawn` (`p_spawn`, without the arity
+    check). *)
 Definition plsASpawnSpawn :
   PID -> list (nat * nat * Exp) -> nat -> nat -> Exp -> Val ->
   Process -> option Process :=
@@ -420,6 +467,8 @@ Definition plsASpawnSpawn :
     | _ => None
     end.
 
+(** Spawning the process `ι` with `spawn_link` (`p_spawn_link`, without the
+    arity check). *)
 Definition plsASpawnSpawnLink :
   PID -> list (nat * nat * Exp) -> nat -> nat -> Exp -> Val ->
   Process -> option Process :=
@@ -437,6 +486,8 @@ Definition plsASpawnSpawnLink :
     | _ => None
     end.
 
+(** Spawning the process `ι` (`p_spawn` and `p_spawn_link`): the length of
+    the argument list `l` has to be the arity of the closure. *)
 Definition processLocalStepASpawn :
   PID -> list (nat * nat * Exp) -> nat -> nat -> Exp -> Val -> bool ->
   Process -> option Process :=
@@ -458,6 +509,10 @@ Definition processLocalStepASpawn :
 
 (* ------------------------------------------------------------- *)
 
+(** Silent steps: sequential steps (`p_local`), the receive primops
+    (`p_recv_peek_message_ok`, `p_recv_next`, `p_remove_message` and the
+    `p_recv_wait_timeout_*` rules), and invalid `process_flag` calls
+    (`p_set_flag_exc`). *)
 Definition processLocalStepTau : Process -> option Process :=
   fun p =>
     match p with
@@ -548,6 +603,8 @@ Definition processLocalStepTau : Process -> option Process :=
 
 (* ------------------------------------------------------------- *)
 
+(** Steps that are not confluent with signal arrivals (`p_terminate`,
+    `p_terminate_exc`, `p_set_flag` and `p_recv_peek_message_no_message`). *)
 Definition processLocalStepEps : Process -> option Process :=
   fun p =>
     match p with
@@ -556,7 +613,7 @@ Definition processLocalStepEps : Process -> option Process :=
         Some (inr (pids_set_to_map normal links))
     (* p_terminate_exc *)
     | inl ([], RExc exc, _, links, _) =>
-        Some (inr (pids_set_to_map exc.1.2 links))
+        Some (inr (pids_set_to_map (make_exit_signal exc) links))
     | inl (FParams ident vl [] :: fs, e, mb, links, flag) =>
       (* p_set_flag *)
       match ident with
@@ -604,6 +661,8 @@ Definition processLocalStepEps : Process -> option Process :=
 
 (* ------------------------------------------------------------- *)
 
+(** The functional counterpart of the process-local semantics
+    `processLocalStep` (`Concurrent/ProcessSemantics.v`). *)
 Definition processLocalStepFunc : Process -> Action -> option Process :=
   fun p a =>
     match a with
@@ -618,8 +677,11 @@ Definition processLocalStepFunc : Process -> Action -> option Process :=
     end.
 
 (* ------------------------------------------------------------- *)
-(* NODE SEMANTICS *)
 
+(** * Inter-process (node) semantics *)
+
+(** A silent step of the process `pid` of the node (a special case of
+    `interProcessStepFunc` with `τ`). *)
 Definition interProcessTauStepFunc : Node -> PID -> option Node :=
   fun '(eth, prs) pid =>
     match pool_lookup pid prs with
@@ -631,6 +693,10 @@ Definition interProcessTauStepFunc : Node -> PID -> option Node :=
     | _ => None
     end.
 
+(** The functional counterpart of the inter-process semantics
+    `interProcessStep` (`Concurrent/NodeSemantics.v`) with `O = ∅`: the
+    branches implement `n_send`, `n_arrive`, `n_spawn` and `n_other`
+    (`τ`, `ε` and `ASelf`). *)
 Definition interProcessStepFunc : Node -> Action -> PID -> option Node :=
   fun '(eth, prs) a pid =>
     match pool_lookup pid prs with

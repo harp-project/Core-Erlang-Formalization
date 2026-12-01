@@ -3,12 +3,16 @@ From CoreErlang.Interpreter Require Import StepFunctions Equivalences.
 
 Import ListNotations.
 
-(** This file contains definitions theorems that are used in the tactics defined
-    in SymbTactics.v. 
+(** This file contains the definitions and theorems used in the tactics of
+    `SymbTactics.v`. The executable step function `sequentialStepFunc` is
+    iterated a bounded number of times, and the results are connected to the
+    reflexive-transitive closure of the frame stack semantics.
  *)
 
-(* This function performs at most "k" reduction steps. If we cannot perform a
-   reduction, the last config is returned. *)
+(** * Iterated step functions *)
+
+(** This function performs at most `k` reduction steps. If we cannot perform a
+    reduction, the last configuration is returned. *)
 Fixpoint sequentialStepMaxK (fs : FrameStack) (r : Redex) (k : nat) : FrameStack * Redex :=
   match sequentialStepFunc fs r with
   | None => (fs, r)
@@ -19,7 +23,7 @@ Fixpoint sequentialStepMaxK (fs : FrameStack) (r : Redex) (k : nat) : FrameStack
     end
   end.
 
-(* Partial function performing "k" reduction steps *)
+(** Partial function performing exactly `k` reduction steps. *)
 Fixpoint sequentialStepK (fs : FrameStack) (r : Redex) (k : nat) : option (FrameStack * Redex) :=
   match k with
   | 0 => Some (fs, r)
@@ -30,12 +34,12 @@ Fixpoint sequentialStepK (fs : FrameStack) (r : Redex) (k : nat) : option (Frame
     end
   end.
 
-(* A configuration can be said to be potentially recursive, if the top frame is
-   a function application with a non-empty closure and no more parameters need to
-   be evaluated. *)
+(** A configuration is potentially recursive, if the top frame is a function
+    application with a non-empty closure, and no more parameters need to be
+    evaluated. *)
 Definition canRec (fs : FrameStack) (r : Redex) : bool :=
   match fs with
-  | FParams (IApp (VClos (_ :: _) _ _ _)) _ [] :: _ => 
+  | FParams (IApp (VClos (_ :: _) _ _ _)) _ [] :: _ =>
     match r with
     | RValSeq _ => true
     | RBox => true
@@ -44,10 +48,10 @@ Definition canRec (fs : FrameStack) (r : Redex) : bool :=
   | _ => false
   end.
 
-(* In the semantics, eval_cool_params and eval_cool_params_0 are responsible
-   for the final step of function evaluation. For symbolic execution, it is
-   better to split eval_cool_params in two steps, so the redex becomes an RBox
-   and we only need to care about the frame stack. *)
+(** In the semantics, `eval_cool_params` and `eval_cool_params_0` are
+    responsible for the final step of function evaluation. For symbolic
+    execution, it is better to split `eval_cool_params` in two steps, so the
+    redex becomes an `RBox`, and we only need to care about the frame stack. *)
 Definition lastParamRBox (fs : FrameStack) (r : Redex) : (FrameStack * Redex) :=
   match fs, r with
   | FParams ident vl ex :: fs', RValSeq [v] => (FParams ident (vl ++ [v]) ex :: fs', RBox)
@@ -55,9 +59,9 @@ Definition lastParamRBox (fs : FrameStack) (r : Redex) : (FrameStack * Redex) :=
   | fs', r' => (fs', r')
   end.
 
-(* This function performs at most "k" reduction steps, unless a potentially recursive
-   configuration is found. If it is found, lastParamRBox is used to convert it to the
-   eval_cool_params_0 form. *)
+(** This function performs at most `k` reduction steps, unless a potentially
+    recursive configuration is found. If it is found, `lastParamRBox` is used to
+    convert it to the `eval_cool_params_0` form. *)
 Fixpoint sequentialStepCanRec (fs : FrameStack) (r : Redex) (k : nat) : FrameStack * Redex :=
   match canRec fs r with
   | true => lastParamRBox fs r
@@ -77,10 +81,10 @@ Arguments sequentialStepMaxK !_ !_ !_ /.
 Arguments sequentialStepK !_ !_ !_ /.
 Arguments sequentialStepCanRec !_ !_ !_ /.
 
-(* ----- LEMMAS ----- *)
+(** * Properties of the iterated step functions *)
 
-(* Max 0 steps is reflexive *)
-Lemma maxKZeroRefl:
+(** At most 0 steps do not change the configuration. *)
+Lemma step_max_k_zero:
   forall (fs : FrameStack) (r : Redex),
   sequentialStepMaxK fs r 0 = (fs, r).
 Proof.
@@ -89,9 +93,9 @@ Proof.
   1:destruct p. all:reflexivity.
 Qed.
 
-(* If a step count exists to reach an end configuration with at max that number of
-   steps, one more step also works. *)
-Lemma maxKForwardOne:
+(** If a step count exists to reach a final configuration with at most that
+    many steps, one more step also works. *)
+Lemma step_max_k_forward_one:
   forall (fs : FrameStack) (r r' : Redex),
   is_result r' ->
   (exists n, sequentialStepMaxK fs r (S n) = ([], r')) <->
@@ -101,14 +105,14 @@ Proof.
   * destruct H0. exists (S x). auto.
   * destruct H0. destruct x.
     + exists 0.
-      rewrite maxKZeroRefl in H0. inv H0.
+      rewrite step_max_k_zero in H0. inv H0.
       inv H. all:auto.
     + exists x. auto.
 Qed.
 
-(* If a step count exists to reach an end configuration with at max that number of
-   steps, more steps also work in general. *)
-Lemma maxKOverflow:
+(** If a step count exists to reach a final configuration with at most that
+    many steps, more steps also work in general. *)
+Lemma step_max_k_overflow:
   forall (fs : FrameStack) (r r' : Redex) (n m : nat),
   is_result r' ->
   n <= m ->
@@ -119,7 +123,7 @@ Proof.
   induction n; intros.
   * destruct m.
     + auto.
-    + rewrite maxKZeroRefl in H1. inv H1.
+    + rewrite step_max_k_zero in H1. inv H1.
       inv H. all:auto.
   * destruct m.
     + inv H0.
@@ -131,8 +135,8 @@ Proof.
       - auto.
 Qed.
 
-(* A specialized version of maxKOverflow, using 1000 extra steps. *)
-Lemma maxKForwardThousand:
+(** A specialised version of `step_max_k_overflow`, using 1000 extra steps. *)
+Lemma step_max_k_forward_thousand:
   forall (fs : FrameStack) (r r' : Redex),
   is_result r' ->
   (exists n, sequentialStepMaxK fs r (1000 + n) = ([], r')) <->
@@ -140,14 +144,14 @@ Lemma maxKForwardThousand:
 Proof.
   intros. split; intro.
   * destruct H0. exists (1000 + x). auto.
-  * destruct H0. 
+  * destruct H0.
     exists x.
-    apply (maxKOverflow _ _ _ x); auto. lia.
+    apply (step_max_k_overflow _ _ _ x); auto. lia.
 Qed.
 
-(* The max k step function is equivalent to the k step function, but importantly
-   the step count needs to be existential. *)
-Lemma maxKEquivK:
+(** The "at most `k` steps" function is equivalent to the "exactly `k` steps"
+    function, but importantly, the step count needs to be existential. *)
+Lemma step_max_k_equiv_k:
   forall (fs fs' : FrameStack) (r r' : Redex),
   (exists n, sequentialStepK fs r n = Some (fs', r')) <->
   (exists n, sequentialStepMaxK fs r n = (fs', r')).
@@ -157,7 +161,7 @@ Proof.
     revert H. revert fs r.
     induction x; intros.
     + unfold sequentialStepK in *. inv H.
-      rewrite maxKZeroRefl. auto.
+      rewrite step_max_k_zero. auto.
     + unfold sequentialStepMaxK.
       unfold sequentialStepK in H.
       destruct (sequentialStepFunc fs r).
@@ -166,7 +170,7 @@ Proof.
       all:auto. inv H.
   * destruct H. revert H. revert fs r.
     induction x; intros.
-    + rewrite maxKZeroRefl in H. inv H. exists 0.
+    + rewrite step_max_k_zero in H. inv H. exists 0.
       unfold sequentialStepK. reflexivity.
     + unfold sequentialStepMaxK in H.
       destruct (sequentialStepFunc fs r) eqn:Hssf; fold sequentialStepMaxK in H.
@@ -177,8 +181,9 @@ Proof.
       - inv H. exists 0. unfold sequentialStepK. reflexivity.
 Qed.
 
-(* The k step function is equivalent to the inductive definition. *)
-Lemma kEquiv:
+(** The "exactly `k` steps" function is equivalent to the inductive definition
+    of `k`-step reductions. *)
+Lemma step_k_equiv:
   forall (fs fs' : FrameStack) (r r' : Redex) (k : nat),
   ⟨ fs, r ⟩ -[k]-> ⟨ fs', r' ⟩ <-> sequentialStepK fs r k = Some (fs', r').
 Proof.
@@ -186,41 +191,42 @@ Proof.
   * induction k; intros.
     + inv H. unfold sequentialStepK. auto.
     + inv H. unfold sequentialStepK.
-      apply sequentialStepEquiv in H1. rewrite H1.
+      apply sequential_step_equiv in H1. rewrite H1.
       fold sequentialStepK. auto.
   * induction k; intros.
     + unfold sequentialStepK in H. inv H. constructor.
     + unfold sequentialStepK in H.
       destruct (sequentialStepFunc fs r) eqn:Hssf.
       - destruct p. fold sequentialStepK in H.
-        apply sequentialStepEquiv in Hssf.
+        apply sequential_step_equiv in Hssf.
         econstructor; eauto.
       - inv H.
 Qed.
 
-(* The k step function with existential step count is equivalent to the RTC. *)
-Theorem RTCEquiv:
+(** The "at most `k` steps" function with an existential step count is
+    equivalent to the reflexive-transitive closure of the semantics. *)
+Theorem rtc_equiv:
   forall (fs : FrameStack) (r r' : Redex),
   is_result r' ->
   ⟨ fs, r ⟩ -->* r' <-> exists n, sequentialStepMaxK fs r n = ([], r').
 Proof.
   intros fs r r' Hres. split; intros.
   * inv H. destruct H0.
-    apply kEquiv in H0.
-    apply maxKEquivK.
+    apply step_k_equiv in H0.
+    apply step_max_k_equiv_k.
     exists x. auto.
-  * apply maxKEquivK in H.
+  * apply step_max_k_equiv_k in H.
     destruct H. econstructor. split;[auto|].
-    apply kEquiv. eauto.
+    apply step_k_equiv. eauto.
 Qed.
 
-(* If the canRec function gives true for a config, the top frame will be potentially
-   recursive, and the redex will be either an RValSeq or an RBox. *)
-Lemma canRecUnfold:
+(** If `canRec` gives `true` for a configuration, then the top frame is
+    potentially recursive, and the redex is either an `RValSeq` or an `RBox`. *)
+Lemma can_rec_unfold:
   forall (fs : FrameStack) (r : Redex),
-  canRec fs r = true -> 
+  canRec fs r = true ->
     exists ext_top ext' id params e vl fs',
-    (fs = FParams (IApp (VClos (ext_top :: ext') id params e)) vl [] :: fs') /\ 
+    (fs = FParams (IApp (VClos (ext_top :: ext') id params e)) vl [] :: fs') /\
     ((exists vseq, r = RValSeq vseq) \/ (r = RBox)).
 Proof.
   intros. unfold canRec in H.
@@ -231,9 +237,10 @@ Proof.
   * do 8 eexists. 1:reflexivity. right. reflexivity.
 Qed.
 
-(* If sequentialStepMaxK gets to an end config, then 
-   sequentialStepCanRec ∘ sequentialStepMaxK gets to the same end config. *)
-Lemma maxKTransCanRec:
+(** If `sequentialStepMaxK` reaches a final configuration from the result of
+    `sequentialStepCanRec`, then it reaches the same final configuration from
+    the original configuration. *)
+Lemma step_max_k_trans_can_rec:
   forall (fs fs': FrameStack) (r r' r'': Redex) (k : nat),
   is_result r'' ->
   sequentialStepCanRec fs r k = (fs', r') ->
@@ -241,37 +248,37 @@ Lemma maxKTransCanRec:
   (exists n, sequentialStepMaxK fs r n = ([], r'')).
 Proof.
   intros.
+  (* The potentially recursive case does not depend on the step count *)
+  assert (Hrec : forall x fs fs' r r',
+    canRec fs r = true ->
+    lastParamRBox fs r = (fs', r') ->
+    sequentialStepMaxK fs' r' x = ([], r'') ->
+    exists n, sequentialStepMaxK fs r n = ([], r'')).
+  {
+    clear. intros x fs fs' r r' HCanRec H0 H1.
+    apply can_rec_unfold in HCanRec.
+    destruct HCanRec as [ext_top [ext' [id [params [e [vl [fs'' [Hcr1 [[vs Hcr2] | Hcr2]]]]]]]]].
+    * subst. simpl in H0. destruct vs.
+      + inv H0. exists x. auto.
+      + destruct vs.
+        - inv H0. destruct x.
+          ** rewrite step_max_k_zero in H1. inv H1.
+          ** exists (S x).
+             simpl in H1. simpl.
+             destruct (params =? length (vl ++ [v]));auto.
+        - inv H0. exists x. auto.
+    * subst. simpl in H0. inv H0. exists x. auto.
+  }
   destruct H1. revert H0 H1. revert x fs fs' r r'.
   induction k; intros.
   + unfold sequentialStepCanRec in H0.
     destruct (canRec fs r) eqn:HCanRec.
-    - apply canRecUnfold in HCanRec. 
-      destruct HCanRec as [ext_top [ext' [id [params [e [vl [fs'' [Hcr1 [[vs Hcr2] | Hcr2]]]]]]]]].
-      * subst. simpl in H0. destruct vs.
-        ++ inv H0. exists x. auto.
-        ++ destruct vs.
-           -- inv H0. destruct x.
-              ** rewrite maxKZeroRefl in H1. inv H1.
-              ** exists (S x).
-                 simpl in H1. simpl.
-                 destruct (params =? length (vl ++ [v]));auto.
-           -- inv H0. exists x. auto.
-      * subst. simpl in H0. inv H0. exists x. auto.
+    - eapply Hrec; eassumption.
     - destruct (sequentialStepFunc fs r) eqn:Hssf. 1:destruct p. all:inv H0. all:eexists;eauto.
   + simpl in H0.
     destruct (canRec fs r) eqn:HCanRec.
-    - apply canRecUnfold in HCanRec.
-      destruct HCanRec as [ext_top [ext' [id [params [e [vl [fs'' [Hcr1 [[vs Hcr2] | Hcr2]]]]]]]]].
-      * subst. simpl in H0. destruct vs.
-        ++ inv H0. exists x. auto.
-        ++ destruct vs.
-           -- inv H0. destruct x.
-               ** rewrite maxKZeroRefl in H1. inv H1.
-               ** exists (S x).
-                  simpl in H1. simpl.
-                  destruct (params =? length (vl ++ [v]));auto.
-            -- inv H0. exists x. auto.
-      * subst. simpl in H0. inv H0. exists x. auto.
+    - unfold sequentialStepCanRec in H0. rewrite HCanRec in H0.
+      eapply Hrec; eassumption.
     - destruct (sequentialStepFunc fs r) eqn:Hssf.
       ** destruct p.
          unfold sequentialStepCanRec in H0. rewrite HCanRec in H0. rewrite Hssf in H0.
@@ -281,19 +288,21 @@ Proof.
          fold sequentialStepMaxK. auto.
       ** inv H0.
          destruct x.
-         ++ rewrite maxKZeroRefl in H1. inv H1. exists 0.
+         ++ rewrite step_max_k_zero in H1. inv H1. exists 0.
             unfold sequentialStepCanRec in H3. rewrite HCanRec in H3. rewrite Hssf in H3. inv H3.
-            apply maxKZeroRefl.
+            apply step_max_k_zero.
          ++ unfold sequentialStepMaxK in H1.
             unfold sequentialStepCanRec in H3.
             rewrite HCanRec in H3. rewrite Hssf in H3.  inv H3.
             rewrite Hssf in H1. inv H1.
-            exists 0. apply maxKZeroRefl.
+            exists 0. apply step_max_k_zero.
 Qed.
 
-(* One of the directions of this lemma is essentially the same as the previous lemma.
-   In this lemma, "let" is used instead of separating things with implications. *)
-Lemma maxKInsertCanRecGeneral:
+(** Inserting `sequentialStepCanRec` before `sequentialStepMaxK` does not change
+    the final configuration. One of the directions is essentially
+    `step_max_k_trans_can_rec`; here, `let` is used instead of separating things
+    with implications. *)
+Lemma step_max_k_insert_can_rec_general:
   forall (fs : FrameStack) (r r'' : Redex) (k : nat),
   is_result r'' ->
   (exists n, (let (fs', r') := sequentialStepCanRec fs r k in sequentialStepMaxK fs' r' n) = ([], r'')) <->
@@ -301,12 +310,12 @@ Lemma maxKInsertCanRecGeneral:
 Proof.
   intros. split; intros.
   * destruct (sequentialStepCanRec fs r k) eqn:Hsscr.
-    eapply maxKTransCanRec; eauto.
-  * destruct H0. 
+    eapply step_max_k_trans_can_rec; eauto.
+  * destruct H0.
     destruct (sequentialStepCanRec fs r k) eqn:Hsscr.
     revert H0 Hsscr. revert fs r f r0 k.
     induction x; intros.
-    + rewrite maxKZeroRefl in H0. inv H0. inv H.
+    + rewrite step_max_k_zero in H0. inv H0. inv H.
       all:destruct k.
       all:inv Hsscr. all:exists 0; auto.
     + unfold sequentialStepMaxK in H0.
@@ -315,7 +324,7 @@ Proof.
         destruct k.
         ** simpl in Hsscr.
            destruct (canRec fs r) eqn:HCanRec.
-           ++ apply canRecUnfold in HCanRec.
+           ++ apply can_rec_unfold in HCanRec.
               destruct HCanRec as [ext_top [ext' [id [params [e [vl [fs'' [Hcr1 [[vs Hcr2] | Hcr2]]]]]]]]].
               -- subst. simpl in Hsscr. destruct vs.
                  *** inv Hsscr.
@@ -333,7 +342,7 @@ Proof.
               unfold sequentialStepMaxK. rewrite Hssf. fold sequentialStepMaxK. auto.
         ** simpl in Hsscr.
            destruct (canRec fs r) eqn:HCanRec.
-           ++ apply canRecUnfold in HCanRec.
+           ++ apply can_rec_unfold in HCanRec.
               destruct HCanRec as [ext_top [ext' [id [params [e [vl [fs'' [Hcr1 [[vs Hcr2] | Hcr2]]]]]]]]].
               -- subst. simpl in Hsscr. destruct vs.
                  *** inv Hsscr.
@@ -352,81 +361,86 @@ Proof.
         ** unfold sequentialStepCanRec in Hsscr.
            destruct (canRec [] r'') eqn:HCanRec.
            ++ simpl in HCanRec. discriminate.
-           ++ rewrite Hssf in Hsscr. inv Hsscr. exists 0. apply maxKZeroRefl.
+           ++ rewrite Hssf in Hsscr. inv Hsscr. exists 0. apply step_max_k_zero.
         ** unfold sequentialStepCanRec in Hsscr. inv H; simpl in Hsscr; inv Hsscr.
            all:exists 0; auto.
 Qed.
 
-(* A specialization of the previous lemma with 1000 steps. *)
-Lemma maxKInsertCanRec:
+(** A specialisation of the previous lemma with 1000 steps. *)
+Lemma step_max_k_insert_can_rec:
   forall (fs : FrameStack) (r r'' : Redex),
   is_result r'' ->
   (exists n, (let (fs', r') := sequentialStepCanRec fs r 1000 in sequentialStepMaxK fs' r' n) = ([], r'')) <->
   (exists n, sequentialStepMaxK fs r n = ([], r'')).
 Proof.
   intros fs r r''.
-  exact (maxKInsertCanRecGeneral fs r r'' 1000).
+  exact (step_max_k_insert_can_rec_general fs r r'' 1000).
 Qed.
 
-(* The frame_indep_core lemma, but for the executable semantics. *)
+(** The `frame_indep_core` lemma, but for the executable semantics. *)
 Theorem frame_indep_core_func:
   forall (fs fs' : FrameStack) (r r' : Redex),
   (exists n, sequentialStepMaxK fs r n = (fs', r')) ->
   forall (fsapp : FrameStack), (exists n, sequentialStepMaxK (fs ++ fsapp) r n = (fs' ++ fsapp, r')).
 Proof.
   intros.
-  apply maxKEquivK. apply maxKEquivK in H.
-  destruct H. apply kEquiv in H.
-  exists x. apply kEquiv. apply frame_indep_core. auto.
+  apply step_max_k_equiv_k. apply step_max_k_equiv_k in H.
+  destruct H. apply step_k_equiv in H.
+  exists x. apply step_k_equiv. apply frame_indep_core. auto.
 Qed.
 
-(* The max k step function is transitive. *)
-Theorem maxKTransitive:
+(** The "at most `k` steps" function (with an existential step count) is
+    transitive. *)
+Theorem step_max_k_trans:
   forall (fs fs' fs'' : FrameStack) (r r' r'' : Redex),
   (exists n, sequentialStepMaxK fs r n = (fs', r')) ->
   (exists n, sequentialStepMaxK fs' r' n = (fs'', r'')) ->
   (exists n, sequentialStepMaxK fs r n = (fs'', r'')).
 Proof.
-  setoid_rewrite <- maxKEquivK. setoid_rewrite <- kEquiv. intros.
+  setoid_rewrite <- step_max_k_equiv_k. setoid_rewrite <- step_k_equiv. intros.
   destruct H, H0. exists (x + x0).
   eapply transitive_eval; eauto.
 Qed.
 
-(* The tactics require proving postconditions after termination. "P" is the
-   postcondition; it's much easier to use transitivity with "P" still being
-   present in the conjunction. *)
-Theorem maxKTransitive':
+(** The tactics require proving postconditions after termination. `P` is the
+    postcondition; it's much easier to use transitivity with `P` still being
+    present in the conjunction. *)
+Theorem step_max_k_trans':
   forall (fs fs' fs'' : FrameStack) (r r' r'' : Redex) (P : Prop),
   (exists n, sequentialStepMaxK fs r n = (fs', r')) ->
   ((exists n, sequentialStepMaxK fs' r' n = (fs'', r'')) /\ P) ->
   ((exists n, sequentialStepMaxK fs r n = (fs'', r'')) /\ P).
 Proof.
-  setoid_rewrite <- maxKEquivK. setoid_rewrite <- kEquiv. intros.
+  setoid_rewrite <- step_max_k_equiv_k. setoid_rewrite <- step_k_equiv. intros.
   destruct H, H0, H0.
   split;auto.
   exists (x + x0).
   eapply transitive_eval; eauto.
 Qed.
 
-(* If we've reached an end config, but don't have enough steps to evaluate sequentialStepMaxK
-   with simpl, we can rewrite. This is a very niche lemma for a very niche case in 1 tactic. *)
-Lemma maxKDone:
+(** If we've reached a final configuration, but don't have enough steps to
+    evaluate `sequentialStepMaxK` with `simpl`, we can rewrite with this lemma.
+    This is a very niche lemma for a very niche case in the tactic `toRec`.
+    The binder `n` on the left-hand side is unused on purpose: the tactic
+    `solve_final_state` (`SymbTactics.v`) expects a goal of the shape
+    `exists _, ([], r) = ([], ?r)`, and starts with `exists 0`. *)
+Lemma step_max_k_done:
   forall (r r' : Redex),
   is_result r' ->
   (exists n : nat, ([] : FrameStack, r') = ([], r)) <->
   (exists n, sequentialStepMaxK [] r' n = ([], r)).
 Proof.
   intros. split;intro.
-  * destruct H0. inv H0. setoid_rewrite <- RTCEquiv;[|auto].
+  * destruct H0. inv H0. setoid_rewrite <- rtc_equiv;[|auto].
     econstructor. split. auto. constructor.
   * destruct H0. destruct x.
-    + rewrite maxKZeroRefl in H0. exists 0. auto.
+    + rewrite step_max_k_zero in H0. exists 0. auto.
     + inv H; simpl in H0; exists 0; auto.
 Qed.
 
-(* The tactic "nia" works better with "=" and "<>" instead of "=?". These tactics are stated
-   here separately, because the standard library uses "<->", and we don't want to accidentally
-   rewrite backwards. *)
+(** The tactic `nia` works better with `=` and `<>` instead of `=?`. These
+    lemmas are stated here separately, because the standard library uses `<->`,
+    and we don't want to accidentally rewrite backwards. *)
 Lemma Z_eqb_eq_corr : forall (z1 z2 : Z), (z1 =? z2)%Z = true -> z1 = z2. Proof. lia. Qed.
 Lemma Z_eqb_neq_corr: forall (z1 z2 : Z), (z1 =? z2)%Z = false-> z1 <>z2. Proof. lia. Qed.
 

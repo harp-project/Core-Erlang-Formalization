@@ -3,6 +3,7 @@ Extraction Language Haskell.
 
 From CoreErlang.Interpreter Require Import StepFunctions.
 From CoreErlang.Interpreter Require Import Scheduler.
+From CoreErlang.Interpreter Require Import OptimisedSubst.
 
 (* Basics of extraction into Haskell *)
 Require Import ExtrHaskellBasic.
@@ -13,9 +14,14 @@ Extract Inductive comparison => "Prelude.Ordering" ["Prelude.EQ" "Prelude.LT" "P
 
 Extract Inlined Constant app => "(Prelude.++)".
 Extract Inlined Constant length => "(Data.List.genericLength)".
+(* otherwise the extracted [find] clashes with Data.List.find in the handwritten modules *)
+Extract Inlined Constant find => "Data.List.find".
 
 Extract Inlined Constant PosDef.Pos.succ => "(Prelude.+ 1)".
 Extract Inlined Constant PosDef.Pos.of_succ_nat => "(Prelude.+ 1)".
+(* Z.log2 would otherwise unfold to Pos.size, which depends on the removed Pos.succ *)
+Extract Inlined Constant Z.log2 =>
+  "(\z -> let go n acc = if n Prelude.<= 1 then acc else go (n `Prelude.div` 2) (acc Prelude.+ 1) in go z 0)".
 Extract Inlined Constant Pos.mul => "(Prelude.*)".
 Extract Inlined Constant Z.of_nat => "(Prelude.id)".
 Extract Inlined Constant Z.to_nat => "(Prelude.id)".
@@ -79,6 +85,11 @@ Extract Inlined Constant Signal_eqb_strict => "(Prelude.==)".
 Extract Constant Z.quot => "(\n m -> if m Prelude.== 0 then 0 else Prelude.quot n m)".
 Extract Constant Z.rem => "(\n m -> if m Prelude.== 0 then 0 else Prelude.rem n m)".
 
+(** NOTE: the following functions are needed for bitstring operations *)
+Extract Inlined Constant NatDef.N.sub => "(\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })".
+Extract Inlined Constant BinNat.N.sub => "(\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })".
+Extract Inlined Constant BinNatDef.N.sub => "(\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })".
+
 Extract Inlined Constant map => "(Prelude.map)".
 Extract Inlined Constant List.filter => "(Prelude.filter)".
 
@@ -118,7 +129,7 @@ Extract Inlined Constant Z.pred_double => "removed_Z_pred_double".
 Extract Inlined Constant Z.succ_double => "removed_Z_succ_double".
 Extract Inlined Constant Z.double => "removed_Z_double".
 Extract Inlined Constant NatDef.N.leb => "removed_NatDef_N_leb".
-Extract Inlined Constant NatDef.N.sub => "removed_NatDef_N_sub".
+
 Extract Inlined Constant NatDef.N.double => "removed_NatDef_N_double".
 Extract Inlined Constant NatDef.N.succ_double => "removed_NatDef_N_succ_double".
 Extract Inlined Constant NatDef.N.compare => "removed_NatDef_N_compare".
@@ -128,10 +139,12 @@ Extract Inlined Constant PosDef.Pos.double_pred_mask => "removed_PosDef_Pos_doub
 Extract Inlined Constant PosDef.Pos.double_mask => "removed_PosDef_Pos_double_mask".
 Extract Inlined Constant PosDef.Pos.succ_double_mask => "removed_PosDef_Pos_succ_double_mask".
 Extract Inlined Constant Pos.pred => "removed_Pos_pred".
-Extract Inlined Constant PosDef.Pos.pred_double => "removed_PosDef_Pos_pred_double".
 Extract Inlined Constant Pos.add_carry => "removed_Pos_add_carry".
 Extract Inlined Constant List.list_eq_dec => "removed_List_list_eq_dec".
 Extract Inlined Constant list_eq_dec => "removed_list_eq_dec".
+(* the stdpp variants of `Nat.eq_dec` and `list_eq_dec` above *)
+Extract Inlined Constant stdpp.numbers.Nat.eq_dec => "removed_stdpp_Nat_eq_dec".
+Extract Inlined Constant stdpp.list_basics.list.list_eq_dec => "removed_stdpp_list_eq_dec".
 Extract Inlined Constant PosDef.Pos.add => "removed_PosDef_Pos_add".
 Extract Inlined Constant PosDef.Pos.add_carry => "removed_PosDef_Pos_add_carry".
 Extract Inlined Constant PosDef.Pos.mul => "removed_PosDef_Pos_mul".
@@ -139,6 +152,7 @@ Extract Inlined Constant PosDef.Pos.iter_op => "removed_PosDef_Pos_iter_op".
 Extract Inlined Constant Pos.iter_op => "removed_Pos_iter_op".
 Extract Inlined Constant Pos.pred_double => "removed_Pos_pred_double".
 Extract Inlined Constant Pos.succ => "removed_Pos_succ".
+Extract Inlined Constant Pos.size => "removed_Pos_size".
 
 Extract Inlined Constant mapM => "removed_mapM".
 Extract Inlined Constant mret => "removed_mret".
@@ -152,25 +166,31 @@ Extract Inductive PosDef.Pos.mask => "" ["" "" ""].
 Extract Inductive gmap_dep => "" ["" ""].
 Extract Inductive gmap_dep_ne => "" ["" "" "" "" "" "" ""].
 
-(** NOTE: Because of Haskell's lazyness, substitutions need to be made
+(** NOTE: The semantics only applies list substitutions of the form
+          `e.[list_subst vs idsubst]`, where the values `vs` are closed (if
+          the evaluation starts from a closed configuration). For these,
+          `optimised_subst vs 0 e` computes the same result (`optimised_subst_list_subst`
+          in `OptimisedSubst.v`), but without shifting the substitution function
+          (and renaming the substituted values) below binders. Therefore,
+          `list_subst vs idsubst` is extracted as `vs`, and `subst` as
+          `optimised_subst`. The pattern `()` (the extraction of `idsubst`) makes
+          GHC reject any other kind of substitution, instead of silently
+          ignoring it.
+
+          Because of Haskell's lazyness, substitutions need to be made
           strict to prevent space leaks. For this purpose, the deepseq was
           used. This constant replacement is here so that `deepseq` does not
           need to be inserted manually. Also note that deepseq requires a few
           typeclass definitions, which are inserted by the preprocessing script. *)
-Extract Constant subst => 
-"
-  (\_UU03be_ base ->
-    case base of {
-     VVal v -> 
-        let v' = (substVal _UU03be_ v)
-        in v' `deepseq` VVal v';
-     EExp e -> 
-        let e' = (substNonVal _UU03be_ e)
-        in e' `deepseq` EExp e'})
-".
+Extract Inlined Constant idsubst => "()".
+Extract Inlined Constant list_subst => "(\vs () -> vs)".
+Extract Inlined Constant subst =>
+  "(\vs base -> let r = optimised_subst vs 0 base in r `deepseq` r)".
 
-Extraction "HaskellSrc/exe/RocqExtraction.hs"
-  substVal substNonVal
+(* relative to the project root: use "make extract" *)
+Set Extraction Output Directory "src/Interpreter/HaskellSrc/exe/".
+Extraction "RocqExtraction.hs"
+  optimised_subst
   nodeTauFirstStep makeInitialNode makeInitialConfig currentProcessList
   nodeSimpleStep interProcessStepFuncFast ex_Process 
   isDead isTotallyDead etherNonEmpty.
