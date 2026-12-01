@@ -23,8 +23,7 @@ make                    # builds everything listed in _CoqProject, in dependency
 ```
 
 `make` regenerates `CoqMakefile` from `_CoqProject` via `rocq makefile` and delegates to it, so any new
-file must be added to `_CoqProject` (and, for reference, `compilationorder.txt` lists the equivalent raw
-`coqc` invocations in build order).
+file must be added to `_CoqProject`.
 
 To compile/check a single file (and everything it transitively depends on that isn't already built):
 
@@ -51,15 +50,16 @@ a failure.
 `src/Syntax.v` defines the whole abstract syntax — `Exp`, `Val`, `NonVal`, and `Pat` — as a *single*
 mutually-recursive `Inductive ... with ...` block, using a nameless (de Bruijn-index) variable
 representation throughout (no `PVar name`, just position-based binding). `Pat` is mutually recursive
-with `Exp` because bitstring pattern segments (`PBin`) carry a `Segment Pat Exp` size field that is a
-real runtime expression, not a syntactic literal — so renaming/substitution genuinely has to walk into
-patterns, and patterns can't be defined independently of `Exp`. Don't try to "simplify" this by pulling
+with `Exp`/`Val` because bitstring pattern segments (`PBin`) are `Segment Pat Val`: their size field is
+a value that may be a variable (bound outside the pattern), not a syntactic literal — so
+renaming/substitution genuinely has to walk into patterns, and patterns can't be defined independently
+of `Val`. (Segments of binary construction, `ESeg`, are `Segment Exp Exp`.) Don't try to "simplify" this by pulling
 `Pat` out into its own non-mutual type; that was tried and reverted for exactly this reason.
 
 ### Why there's a whole file of hand-written induction schemes
 
 Because `Exp`/`Val`/`NonVal`/`Pat` are mutually recursive and parametric over nested lists (`list Exp`,
-`list (Pat * Pat)`, `list (Segment Pat Exp)`, ...), Rocq's auto-derived `Exp_ind` etc. are too weak (no
+`list (Pat * Pat)`, `list (Segment Pat Val)`, ...), Rocq's auto-derived `Exp_ind` etc. are too weak (no
 usable induction hypothesis for elements buried inside those lists). `src/Induction.v` hand-derives the
 real combined scheme (`Exp_ind` from `Exp_ind2`/`NVal_ind2`/`Val_ind2`/`Pat_ind2`, plus a
 `Pat`-only `Pat_ind_weakened` for proofs that don't need to touch `Exp` at all, e.g. `PatVars`

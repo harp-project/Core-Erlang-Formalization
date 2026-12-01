@@ -1,130 +1,184 @@
 From CoreErlang.Concurrent Require Export ProcessSemantics NodeSemantics.
 Import Notations.
 
-(** This file contains wrapper functions and auxiliary definitions
-    for the interpreter.
+(**
+  This file contains the auxiliary definitions of the interpreter:
+  - wrappers around the map and set operations of stdpp, which are replaced by
+    efficient Haskell implementations during extraction;
+  - variants (suffixed with `_Interp`) of the functions of the semantics that
+    use these wrappers;
+  - variants of the simulated built-in functions which use strict equality.
+
+  The variants are proved equivalent to the original functions in
+  `InterpreterAuxLemmas.v`.
 *)
 
-(**
-    WRAPPERS FOR MAP AND SET EXTRACTION
-    
-    Since using the default extracted version of std++-s "gsets" 
-    and "gmaps" does not result in efficient datatype implementations,
-    we chose to swap them out for Haskell's "Data.HashMap.Strict" and
-    "Data.HashSet" datatypes. However, since the interfaces of the
-    function are not trivially replacable, wrapper functions are
-    used to bridge the gap. For the replacements, see "HaskellExtraction.v".
-    
-    Note that replacing the toList functions don't preserve the order
-    behaviour. However, in both the interpreter and the evaluation-tree
-    builder, the order given is irrelevant (see the Interpreter paper
-    for details). Other functions were regression tested in Haskell
+(** * Wrappers for map and set extraction
+
+    Since using the default extracted version of stdpp's `gset`s
+    and `gmap`s does not result in efficient datatype implementations,
+    we chose to swap them out for Haskell's `Data.HashMap.Strict` and
+    `Data.HashSet` datatypes. However, since the interfaces of the
+    functions are not trivially replaceable, wrapper functions are
+    used to bridge the gap. For the replacements, see `HaskellExtraction.v`.
+
+    Note that replacing the `toList` functions does not preserve the order
+    of the elements. However, in both the interpreter and the evaluation-tree
+    builder, the order is irrelevant (see the Interpreter paper
+    for details). Similarly, `pids_fresh` can be replaced by any function that
+    returns an unused PID. Other functions were regression tested in Haskell
     and were found to be equivalent.
 *)
 
+(** ** Dead processes: the links with the exit reasons to be sent *)
+
+(** The exit reason to be sent to the given PID. *)
 Definition dead_lookup : PID -> gmap PID Val -> option Val :=
   fun pid links => links !! pid.
 
+(** Removes a link of a dead process. *)
 Definition dead_delete : PID -> gmap PID Val -> gmap PID Val :=
   fun pid links => delete pid links.
 
+(** The PIDs linked to a dead process. *)
 Definition dead_domain : gmap PID Val -> gset PID :=
   fun links => dom links.
 
+(** The number of the links of a dead process. *)
 Definition dead_size : gmap PID Val -> nat :=
   fun links => map_size links.
 
+(** ** Sets of PIDs *)
+
+(** Maps every PID of a set to the same exit reason: the links of a process
+    that has just terminated. *)
 Definition pids_set_to_map : Val -> gset PID -> gmap PID Val :=
   fun reason links => gset_to_gmap reason links.
 
+(** Inserts a PID into a set. *)
 Definition pids_insert : PID -> gset PID -> gset PID :=
   fun new links => links ∪ {[new]}.
 
+(** Deletes a PID from a set. *)
 Definition pids_delete : PID -> gset PID -> gset PID :=
   fun to_del links => links ∖ {[to_del]}.
 
+(** The empty set of PIDs. *)
 Definition pids_empty : gset PID := ∅.
 
+(** Decides whether a PID is in a set. *)
 Definition pids_member : PID -> gset PID -> bool :=
   fun pid pids =>
     if gset_elem_of_dec pid pids
     then true
     else false.
 
+(** The union of sets of PIDs. *)
 Definition pids_union : gset PID -> gset PID -> gset PID :=
   fun pids1 pids2 => pids1 ∪ pids2.
 
+(** The singleton set of a PID. *)
 Definition pids_singleton : PID -> gset PID :=
   fun pid => {[ pid ]}.
 
+(** The elements of a set of PIDs (in an unspecified order). *)
 Definition pids_toList : gset PID -> list PID :=
   fun pids => elements pids.
 
+(** A PID that is not in the given set. *)
 Definition pids_fresh : gset PID -> PID :=
   fun pids => fresh pids.
 
-Definition pids_foldWithKey : (PID -> Val -> gset PID -> gset PID) 
+(** Folds over the links of a dead process. This function is not used in the
+    Rocq development: it is only needed for the extraction to OCaml (see
+    `pids_map_set_union` in `OCamlExtraction.v`). *)
+Definition pids_foldWithKey : (PID -> Val -> gset PID -> gset PID)
                               -> gset PID -> gmap PID Val -> gset PID :=
   fun f acc linkmap => map_fold f acc linkmap.
 
+(** Maps the links of a dead process to sets of PIDs, and takes the union of
+    the results. *)
 Definition pids_map_set_union : (PID -> Val -> gset PID) -> gmap PID Val -> gset PID :=
   fun f m => @union_set _ _ _ gsetPID_elem_of _ (map_to_set f m).
 
+(** ** Process pools *)
+
+(** The process pool with a single process. *)
 Definition pool_singleton : PID -> Process -> ProcessPool :=
   fun pid proc => {[ pid := proc ]}.
 
+(** The process with the given PID. *)
 Definition pool_lookup : PID -> ProcessPool -> option Process :=
   fun pid prs => prs !! pid.
 
+(** Adds (or replaces) a process of a pool. *)
 Definition pool_insert : PID -> Process -> ProcessPool -> ProcessPool :=
   fun pid proc pool => pid ↦ proc ∥ pool.
 
+(** The processes of a pool with their PIDs (in an unspecified order). *)
 Definition pool_toList : ProcessPool -> list (PID * Process) :=
   fun pool => map_to_list pool.
 
+(** The PIDs of the processes of a pool. *)
 Definition pool_domain : gmap PID Process -> gset PID :=
   fun prs => dom prs.
 
+(** ** Ethers *)
+
+(** The ether without any signals. *)
 Definition ether_empty : Ether := ∅.
 
+(** The signals in transit between a source and a destination. *)
 Definition ether_lookup : (PID * PID) -> Ether -> option (list Signal) :=
   fun pids eth => eth !! pids.
 
+(** Replaces the signals in transit between a source and a destination. *)
 Definition ether_insert : (PID * PID) -> (list Signal) -> Ether -> Ether :=
   fun pids sigs eth => <[ pids := sigs ]> eth.
 
+(** The signals of the ether with their sources and destinations (in an
+    unspecified order). *)
 Definition ether_toList : Ether -> list ((PID * PID) * list Signal) :=
   fun eth => map_to_list eth.
 
+(** The source-destination pairs of the ether (in an unspecified order). *)
 Definition ether_domain_toList : Ether -> list (PID * PID) :=
   fun eth => elements (dom eth).
 
-(** 
-    WRAPPED DEFINITIONS FOR DETERMINING USED PIDS
-    
+(** * Variants of the functions of the semantics
+
     To not break all the theorems proven about the semantics, it was
     decided that the functions where wrappers were needed should not be
     redefined, but a parallel definition should be given. For the
-    equivalence proofs to work, equivalence lemmas were defined for
-    these functions in "InterpreterAuxLemmas.v".
+    equivalence proofs to work, equivalence lemmas were proved for
+    these functions in `InterpreterAuxLemmas.v`.
 *)
 
+(** ** Adding and removing signals *)
+
+(** The variant of `etherAdd` with wrappers. *)
 Definition etherAdd_Interp (source dest : PID) (m : Signal) (n : Ether) : Ether :=
   match ether_lookup (source, dest) n with
   | Some l => ether_insert (source, dest) (l ++ [m]) n
   | None   => ether_insert (source, dest) [m] n
   end.
 
+(** The variant of `etherPop` with wrappers. *)
 Definition etherPop_Interp (source dest : PID) (n : Ether) : option (Signal * Ether) :=
   match ether_lookup (source, dest) n with
   | None | Some [] => None
   | Some (x::xs) => Some (x, ether_insert (source, dest) xs n)
   end.
 
+(** ** Used PIDs *)
+
+(** The variant of `flat_union` with wrappers (for sets of PIDs). *)
 Definition flat_union_Interp {A}
   (f : A -> gset PID) (l : list A) : gset PID :=
     foldr (fun x acc => pids_union (f x) acc) pids_empty l.
 
+(** The variants of `usedPIDsExp`, `usedPIDsVal`, `usedPIDsNVal` and
+    `usedPIDsPat` with wrappers. *)
 Fixpoint usedPIDsExp_Interp (e : Exp) : gset PID :=
 match e with
  | VVal e => usedPIDsVal_Interp e
@@ -184,6 +238,7 @@ match p with
                                                            (usedPIDsVal_Interp (seg_size x))) segments
 end.
 
+(** The variant of `usedPIDsRed` with wrappers. *)
 Definition usedPIDsRed_Interp (r : Redex) : gset PID :=
 match r with
  | RExp e => usedPIDsExp_Interp e
@@ -192,6 +247,7 @@ match r with
  | RBox => pids_empty
 end.
 
+(** The variant of `usedPIDsFrameId` with wrappers. *)
 Definition usedPIDsFrameId_Interp (i : FrameIdent) : gset PID :=
 match i with
  | IBin => pids_empty
@@ -203,6 +259,7 @@ match i with
  | IApp v => usedPIDsVal_Interp v
 end.
 
+(** The variant of `usedPIDsFrame` with wrappers. *)
 Definition usedPIDsFrame_Interp (f : Frame) : gset PID :=
 match f with
  | FCons1 hd => usedPIDsExp_Interp hd
@@ -231,9 +288,11 @@ match f with
  | FSeg2 v _ _ _ _ => usedPIDsVal_Interp v
 end.
 
+(** The variant of `usedPIDsStack` with wrappers. *)
 Definition usedPIDsStack_Interp (fs : FrameStack) : gset PID :=
   flat_union_Interp usedPIDsFrame_Interp fs.
 
+(** The variant of `usedPIDsProc` with wrappers. *)
 Definition usedPIDsProc_Interp (p : Process) : gset PID :=
 match p with
 | inl (fs, r, mb, links, flag) => 
@@ -242,16 +301,18 @@ match p with
     pids_union links (
     pids_union (flat_union_Interp usedPIDsVal_Interp mb.1) (
     flat_union_Interp usedPIDsVal_Interp mb.2))))
-| inr links => (* should links should be considered? - Definitely *)
-     (*pids_foldWithKey (fun k x acc => pids_union (pids_insert k (usedPIDsVal_Interp x)) acc) 
+| inr links =>
+     (*pids_foldWithKey (fun k x acc => pids_union (pids_insert k (usedPIDsVal_Interp x)) acc)
                       pids_empty links*) (*<- simple, but no support with theorems *)
     pids_map_set_union (fun k x => pids_insert k (usedPIDsVal_Interp x)) links
-    (*@union_set _ _ _ gsetPID_elem_of _ (map_to_set (fun k x => pids_insert k (usedPIDsVal_Interp x)) links)*)
+    (* `pids_map_set_union` mirrors the definition of `usedPIDsProc` *)
 end.
 
+(** The variant of `allPIDsPool` with wrappers. *)
 Definition allPIDsPool_Interp (Π : ProcessPool) : gset PID :=
   flat_union_Interp (fun '(ι, proc) => pids_insert ι (usedPIDsProc_Interp proc)) (pool_toList Π).
 
+(** The variant of `usedPIDsSignal` with wrappers. *)
 Definition usedPIDsSignal_Interp (s : Signal) : gset PID :=
 match s with
  | SMessage e => usedPIDsVal_Interp e
@@ -260,33 +321,40 @@ match s with
  | SUnlink => pids_empty
 end.
 
+(** The variant of `allPIDsEther` with wrappers. *)
 Definition allPIDsEther_Interp (eth : Ether) : gset PID :=
   flat_union_Interp (fun '((ιs, ιd), sigs) => 
     pids_union (pids_insert ιs (pids_singleton ιd)) 
     (flat_union_Interp usedPIDsSignal_Interp sigs)) (ether_toList eth).
 
+(** The variant of `usedInPool` with wrappers. *)
 Definition usedInPool_Interp : PID -> ProcessPool -> bool :=
   fun pid prs =>
     if pids_member pid (allPIDsPool_Interp prs)
     then true
     else false.
 
+(** The variant of `usedInEther` with wrappers. *)
 Definition usedInEther_Interp : PID -> Ether -> bool :=
   fun pid eth =>
     if pids_member pid (allPIDsEther_Interp eth)
     then true
     else false.
 
-(**
-  Optimisation here: we define equality checking with Val_eqb_strict instead of
-  Val_eqb, which is optimised as Prelude.== during extraction. This is possible
-  because all uses of Val_eqb_strict in the following functions coincide with
-  the use of Val_eqb (while this is not true for arbitrary parameters).
+(** * Simulated built-in functions
+
+    Optimisation here: we define equality checking with `Val_eqb_strict`
+    instead of `Val_eqb`, which is optimised as `Prelude.==` during extraction.
+    This is possible because all uses of `Val_eqb_strict` in the following
+    functions coincide with the use of `Val_eqb` (while this is not true for
+    arbitrary parameters).
 *)
+
+(** The variant of `eval_logical` with strict equality. *)
 Definition eval_logical_Interp (mname fname : string) (params : list Val) : Redex :=
 match convert_string_to_code (mname, fname), params with
-(** Note: we intentionally avoid pattern matching on strings here *)
-(** logical and *)
+(* Note: we intentionally avoid pattern matching on strings here *)
+(* logical and *)
 | BAnd, [a; b] =>
    if Val_eqb_strict a ttrue
    then
@@ -306,7 +374,7 @@ match convert_string_to_code (mname, fname), params with
         then RValSeq [ffalse]
         else RExc (badarg (VTuple [VLit (Atom fname); a; b]))
     else RExc (badarg (VTuple [VLit (Atom fname); a; b]))
-(** logical or *)
+(* logical or *)
 | BOr, [a; b] =>
    if Val_eqb_strict a ttrue
    then
@@ -326,7 +394,7 @@ match convert_string_to_code (mname, fname), params with
         then RValSeq [ffalse]
         else RExc (badarg (VTuple [VLit (Atom fname); a; b]))
     else RExc (badarg (VTuple [VLit (Atom fname); a; b]))
-(** logical not *)
+(* logical not *)
 | BNot, [a] =>
    if Val_eqb_strict a ttrue
    then RValSeq [ffalse]
@@ -334,7 +402,7 @@ match convert_string_to_code (mname, fname), params with
     if Val_eqb_strict a ffalse
     then RValSeq [ttrue]
     else RExc (badarg (VTuple [VLit (Atom fname); a]))
-(** logical xor *)
+(* logical xor *)
 | BXor, [a; b] =>
    if Val_eqb_strict a ttrue
    then
@@ -354,10 +422,11 @@ match convert_string_to_code (mname, fname), params with
         then RValSeq [ffalse]
         else RExc (badarg (VTuple [VLit (Atom fname); a; b]))
     else RExc (badarg (VTuple [VLit (Atom fname); a; b]))
-(** anything else *)
+(* anything else *)
 | _ , _ => RExc (undef (VLit (Atom fname)))
 end.
 
+(** The variant of `eval_check` with strict equality. *)
 Definition eval_check_Interp (mname fname : string) (params : list Val) : Redex := 
 match convert_string_to_code (mname, fname), params with
 | BIsNumber, [VLit (Integer i)]     => RValSeq [ttrue]
@@ -366,7 +435,7 @@ match convert_string_to_code (mname, fname), params with
 | BIsInteger, [_]                   => RValSeq [ffalse] 
 | BIsAtom, [VLit (Atom a)]          => RValSeq [ttrue]
 | BIsAtom, [_]                      => RValSeq [ffalse]
-(** Note: we intentionally avoid pattern matching on strings here *)
+(* Note: we intentionally avoid pattern matching on strings here *)
 | BIsBoolean, [v] => if orb (Val_eqb_strict v ttrue) (Val_eqb_strict v ffalse)
                      then RValSeq [ttrue]
                      else RValSeq [ffalse]
@@ -385,7 +454,7 @@ match convert_string_to_code (mname, fname), params with
 | BIsMap, [_] => RValSeq [ffalse]
 | BIsPid, [VPid _] => RValSeq [ttrue]
 | BIsPid, [_] => RValSeq [ffalse]
-(** there are no ports in the model *)
+(* there are no ports in the model *)
 | BIsPort, [_] => RValSeq [ffalse]
 | BIsFunction, [VClos _ _ _ _] => RValSeq [ttrue]
 | BIsFunction, [_] => RValSeq [ffalse]
@@ -401,16 +470,18 @@ match convert_string_to_code (mname, fname), params with
 | _, _              => RExc (undef (VLit (Atom fname)))
 end.
 
+(** The variant of `eval_funinfo` with strict equality. *)
 Definition eval_funinfo_Interp (params : list Val) : Redex :=
 match params with
-| [VClos ext id params e;v] =>
+| [VClos ext id arity e;v] =>
   if Val_eqb_strict v (VLit "arity"%string)
-  then RValSeq [VLit (Z.of_nat params)]
-  else RExc (badarg (VTuple [VLit "fun_info"%string;VClos ext id params e;v]))
+  then RValSeq [VLit (Z.of_nat arity)]
+  else RExc (badarg (VTuple [VLit "fun_info"%string;VClos ext id arity e;v]))
 | [v1;v2] => RExc (badarg (VTuple [VLit "fun_info"%string;v1;v2]))
 | _ => RExc (undef (VLit "fun_info"%string))
 end.
 
+(** The variant of `eval` with the functions above. *)
 Definition eval_Interp (mname : string) (fname : string) (params : list Val) 
    : option (Redex * option SideEffect) :=
 match convert_string_to_code (mname, fname) with
@@ -435,9 +506,9 @@ match convert_string_to_code (mname, fname) with
 | BTupleSize                                      => Some (eval_tuple_size params, None)
 | BHd | BTl                                       => Some (eval_hd_tl mname fname params, None)
 | BElement | BSetElement                          => Some (eval_elem_tuple mname fname params, None)
-| BIsNumber | BIsInteger | BIsAtom | BIsBoolean   => Some (eval_check_Interp mname fname params, None)
+| BIsNumber | BIsInteger | BIsAtom | BIsBoolean
 | BIsBinary | BIsBitstring | BIsList | BIsTuple
-| BIsFunction | BIsMap | BIsPid | BIsPort         => Some (eval_check mname fname params, None)
+| BIsFunction | BIsMap | BIsPid | BIsPort         => Some (eval_check_Interp mname fname params, None)
 | BError | BExit | BThrow                         => match (eval_error mname fname params) with
                                                       | Some exc => Some (RExc exc, None)
                                                       | None => None
@@ -447,7 +518,7 @@ match convert_string_to_code (mname, fname) with
 | BByteSize | BBitSize             => Some (eval_bin_size mname fname params, None)
 | BBinaryToList | BBitstringToList => Some (eval_bin_to_list  mname fname params, None)
 
-(** undefined functions *)
+(* undefined functions *)
 | BNothing                                        => Some (RExc (undef (VLit (Atom fname))), None)
 (* concurrent BIFs *)
 | BSend | BSpawn | BSpawnLink | BSelf | BProcessFlag
@@ -457,6 +528,7 @@ match convert_string_to_code (mname, fname) with
                                                      end
 end.
 
+(** The variant of `create_result` that uses `eval_Interp`. *)
 Definition create_result_Interp (ident : FrameIdent) (vl : list Val)
   : option (Redex * option SideEffect) :=
 match ident with
@@ -466,7 +538,9 @@ match ident with
 | ICall m f => match m, f with
                | VLit (Atom module), VLit (Atom func) =>
                   eval_Interp module func vl
-               | _, _ => Some (RExc (badfun (VTuple [m; f])), None)
+               (* Calls with non-atom module or function names raise
+                  `badarg` (as `erlang:apply/3` does) *)
+               | _, _ => Some (RExc (badarg (VTuple [VLit "apply"%string; m; f; meta_to_cons vl])), None)
                end
 | IPrimOp f => primop_eval f vl
 | IApp (VClos ext id vars e) =>

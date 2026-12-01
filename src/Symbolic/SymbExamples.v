@@ -21,7 +21,7 @@ Definition fact_frameStack (e : Exp) : Exp :=
     (EApp (˝VFunId (0, 1)) [e])
 .
 
-(* Proving that fact_frameStack is equivalent to Coq's factorial.
+(** Proving that fact_frameStack is equivalent to Coq's factorial.
    This requires some manual work for proving the postcondition in the inductive case.
  *)
 Theorem fact_eval_ex:
@@ -59,7 +59,7 @@ Definition tailrec_fact (e d : Exp) : Exp :=
   ] (EApp (˝VFunId (0, 2)) [e; d]) 
 .
 
-(* Proving that tailrec_fact works equivalently to Coq's factorial.
+(** Proving that tailrec_fact works equivalently to Coq's factorial.
    This also requires some manual work for the postcondition, and also when stating
    the theorem itself it needs to be proven for a general second argument.
  *)
@@ -94,7 +94,7 @@ Definition timestwo (e : Exp) : Exp :=
 Definition timestwo' (e : Exp) : Exp :=
   °ECall (˝erlang) (˝VLit "*"%string) [e; ˝VLit 2%Z].
 
-(* The tactic works with functions that are defined to be recursive, but actually are not. *)
+(** The tactic works with functions that are defined to be recursive, but actually are not. *)
 Theorem timestwo_ex:
   forall (z : Z), True ->
   exists (y : Z),
@@ -103,7 +103,7 @@ Proof.
   solve_symbolically z.
 Qed.
 
-(* The tactic works for non-recursive functions. *)
+(** The tactic works for non-recursive functions. *)
 Theorem timestwo'_ex:
   forall (z : Z), True ->
   exists (y : Z),
@@ -115,7 +115,7 @@ Qed.
 Definition times_two_simple (e : Exp) : Exp :=
   (EExp (ECall (VVal (VLit (Atom "erlang"%string))) (VVal (VLit (Atom "*"%string))) [e;(VVal (VLit (Integer (2))))])).
 
-(* Multiplying by two, using 'erlang':'*' *)
+(** Multiplying by two, using 'erlang':'*' *)
 Theorem times_two_simple_ex:
   forall (z : Z), True ->
   exists (y : Z),
@@ -134,7 +134,7 @@ Definition times_two_rec (e : Exp) : Exp := ELetRec [
 
 (EApp (VVal (VFunId (0, 1))) [e]).
 
-(* Multiplying by two, using a recursive definition. (1 argument for the tactic) *)
+(** Multiplying by two, using a recursive definition. (1 argument for the tactic) *)
 Theorem times_two_rec_ex:
   forall (z : Z), (0 <= z)%Z ->
   exists (y : Z),
@@ -146,7 +146,7 @@ Qed.
 Definition plus_nums_simple (e f : Exp) : Exp :=
 (EExp (ECall (VVal (VLit (Atom "erlang"%string))) (VVal (VLit (Atom "+"%string))) [e;f])).
 
-(* Adding two numbers using 'erlang':'+'. *)
+(** Adding two numbers using 'erlang':'+'. *)
 Theorem plus_nums_simple_ex:
   forall (z : Z) (z' : Z), True ->
   exists (y : Z),
@@ -157,6 +157,8 @@ Qed.
 
 Definition plus_nums_rec (e f : Exp) := ELetRec [(2, (EExp (ECase (VVal (VVar 1)) [([(PLit (Integer (0)))], (VVal (VLit (Atom "true"%string))), (VVal (VVar 2)));([PVar], (VVal (VLit (Atom "true"%string))), (EExp (ELet 1 (EExp (ECall (VVal (VLit (Atom "erlang"%string))) (VVal (VLit (Atom "-"%string))) [(VVal (VVar 0));(VVal (VLit (Integer (1))))])) (EExp (ELet 1 (EExp (ECall (VVal (VLit (Atom "erlang"%string))) (VVal (VLit (Atom "+"%string))) [(VVal (VVar 4));(VVal (VLit (Integer (1))))])) (EExp (EApp (VVal (VFunId (3, 2))) [(VVal (VVar 1));(VVal (VVar 0))])))))))])))] (EApp (VVal (VFunId (0, 2))) [e;f]).
 
+(** Adding a number to 0 using a recursive definition. This is a negative example:
+    the second argument is fixed. *)
 Theorem plus_nums_rec_ex:
   forall (z : Z),
   exists (y : Z),
@@ -165,7 +167,7 @@ Proof.
   (* This cannot be proven by induction, since the goal is too specific. *)
 Abort.
 
-(* Adding two numbers using a recursive definition. (2 arguments for the tactic) *)
+(** Adding two numbers using a recursive definition. (2 arguments for the tactic) *)
 Theorem plus_nums_rec_ex':
   forall (z : Z) (z' : Z), (z >= 0)%Z ->
   exists (y : Z),
@@ -177,8 +179,8 @@ Qed.
 Definition isitzero_atom (e : Exp) : Exp :=
 (EExp (ECase (e) [([(PLit (Integer (0)))], (VVal (VLit (Atom "true"%string))), (VVal (VLit (Atom "true"%string))));([PVar], (VVal (VLit (Atom "true"%string))), (VVal (VLit (Atom "false"%string))))])).
 
-(* Theorem with atom in the postcondition instead of Z. This is just a case expression,
-   not a function application. *)
+(** Theorem with atom in the postcondition instead of Z. This is just a case expression,
+    not a function application. *)
 Theorem isitzero_atom_ex:
   forall (z : Z), (z >= 0)%Z ->
   exists (y : string),
@@ -190,6 +192,8 @@ Qed.
 Definition isitzero_num (e : Exp) : Exp :=
 (EExp (ECase (e) [([(PLit (Integer (0)))], (VVal (VLit (Atom "true"%string))), (VVal (VLit (Integer (1)))));([PVar], (VVal (VLit (Atom "true"%string))), (VVal (VLit (Integer (0)))))])).
 
+(** Theorem with a disjunction in the postcondition. This is just a case expression,
+    not a function application. *)
 Theorem isitzero_num_ex:
   forall (z : Z), True ->
   exists (y : Z),
@@ -201,6 +205,8 @@ Qed.
 Definition isitzero_num_app (e : Exp) : Exp :=
 EExp ( EApp ( EFun 1 (EExp (ECase (VVal (VVar 0)) [([(PLit (Integer (0)))], (VVal (VLit (Atom "true"%string))), (VVal (VLit (Integer (1)))));([PVar], (VVal (VLit (Atom "true"%string))), (VVal (VLit (Integer (0)))))]))) [e]).
 
+(** Theorem with a disjunction in the postcondition, where the case expression is
+    the body of an applied function. *)
 Theorem isitzero_num_app_ex:
   forall (z : Z), True ->
   exists (y : Z),
@@ -209,10 +215,11 @@ Proof.
   solve_symbolically z.
 Qed.
 
-(* Theorem with atom in the postcondition instead of Z. *)
 Definition isitzero_atom_app (e : Exp) : Exp :=
 EExp ( EApp ( EFun 1(EExp (ECase (VVal (VVar 0)) [([(PLit (Integer (0)))], (VVal (VLit (Atom "true"%string))), (VVal (VLit (Atom "true"%string))));([PVar], (VVal (VLit (Atom "true"%string))), (VVal (VLit (Atom "false"%string))))]))) [e]).
 
+(** Theorem with atom in the postcondition instead of Z, where the case expression is
+    the body of an applied function. *)
 Theorem isitzero_atom_app_ex:
   forall (z : Z), (z > 0)%Z ->
   exists (y : string),
@@ -221,6 +228,7 @@ Proof.
   solve_symbolically z.
 Qed.
 
+(** Multiplying by two, using 'erlang':'*', without a precondition. *)
 Theorem timestwo_ex':
   forall (z : Z),
   exists (y : Z),
@@ -232,6 +240,7 @@ Qed.
 Definition times_two_simple_app (e : Exp) : Exp :=
   EExp (EApp (EExp (EFun 1 (EExp (ECall (VVal (VLit (Atom "erlang"%string))) (VVal (VLit (Atom "*"%string))) [(VVal (VVar 0));(VVal (VLit (Integer (2))))])))) [e]).
 
+(** Multiplying by two, using an applied function, without a precondition. *)
 Theorem timestwo_ex'':
   forall (z : Z),
   exists (y : Z),
@@ -240,6 +249,7 @@ Proof.
   solve_symbolically z.
 Qed.
 
+(** Multiplying by two, using a recursive definition. *)
 Theorem timestwo_ex''':
   forall (z : Z), (0 <= z)%Z ->
   exists (y : Z),

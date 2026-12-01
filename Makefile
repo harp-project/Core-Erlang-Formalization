@@ -42,8 +42,13 @@ $(EXAMPLE_VOS): %.vo: %.v
 extract: extract-hs
 	cd $(HSSRC) && cabal build
 
+# The example ASTs only import src/Syntax.v, but the rule above cannot depend
+# on src/Syntax.vo (that file is built through CoqMakefile), so the compiled
+# example ASTs that are older than src/Syntax.vo are removed before building
+# them.
 extract-hs: CoqMakefile
-	$(MAKE) --no-print-directory -f CoqMakefile src/Syntax.vo src/Interpreter/StepFunctions.vo src/Interpreter/Scheduler.vo
+	$(MAKE) --no-print-directory -f CoqMakefile src/Syntax.vo src/Interpreter/OptimisedSubst.vo src/Interpreter/StepFunctions.vo src/Interpreter/Scheduler.vo
+	for f in $(EXAMPLE_VOS); do if [ "$$f" -ot src/Syntax.vo ]; then rm -f "$$f"; fi; done
 	$(MAKE) --no-print-directory $(EXAMPLE_VOS)
 	tmp=$$(mktemp -d) && \
 	  $(COQBIN)rocq compile -R src CoreErlang -o $$tmp/HaskellExtraction.vo src/Interpreter/HaskellExtraction.v && \

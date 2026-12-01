@@ -1,9 +1,9 @@
 module Main where
 
--- Runs the program in "TestProgram.hs" (the Haskell extraction of the Coq AST
+-- Runs the program in "TestProgram.hs" (the Haskell representation of the Rocq AST
 -- generated from an Erlang file, see "execute_interp.erl") with the sequential
 -- interpreter, and prints the result in the format that
--- `execute_coq:parse_coq_result/2` expects (the result as an Erlang term).
+-- `execute_interp:parse_hs_result/1` expects (the result as an Erlang term).
 
 import RocqExtraction (Redex(..), Exp(..), Val(..), Lit(..), ExcClass(..), Bvn(..), N(..), bvn_unsigned)
 import SequentialInterpreter

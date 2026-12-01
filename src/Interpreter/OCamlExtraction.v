@@ -43,13 +43,13 @@ Extract Inlined Constant Pos.succ => "(Stdlib.Int.succ)".
    set of PIDs. This is because of the type annotations that the extraction adds. The syntax just makes
    it (probably?) impossible.
    
-   When the new usedPIDsProc function was initially defined in InterpreterAux.v, the old version method 
-   of dead process PIDs was used:
+   When the new usedPIDsProc function was initially defined in InterpreterAux.v, the old method
+   of dead process PIDs was used (it is still there in a comment, written with the wrappers):
 
       "map_fold (fun k x acc => {[k]} ∪ usedPIDsVal x ∪ acc) ∅ links"
 
    This works during the extraction to OCaml. However, it could not be proven that this behaves
-   equivalently to the new method, defined just below it:
+   equivalently to the method used by usedPIDsProc in ProcessSemantics.v:
 
       "@union_set _ _ _ gsetPID_elem_of _ (map_to_set (fun k x => {[k]} ∪ usedPIDsVal x) links)"
 
@@ -62,8 +62,8 @@ Extract Inlined Constant Pos.succ => "(Stdlib.Int.succ)".
    The fix is very dirty. We replace pids_map_set_union with the old version of the function. However,
    the interfaces are not compatible (see the type declarations for pids_map_set_union and pids_foldWithKey),
    so we need a lambda that throws away the old function, but keeps the links. So we are essentially
-   using the old version of the function. Node that during the extraction, we need to manually add
-   pids_foldWithKey, as it does not get extracted on it's own when it's in a manual replacement.
+   using the old version of the function. Note that during the extraction, we need to manually add
+   pids_foldWithKey, as it does not get extracted on its own when it's in a manual replacement.
 *)
 Extract Inlined Constant pids_map_set_union =>
   "(fun _ l -> pids_foldWithKey (fun k x acc -> 

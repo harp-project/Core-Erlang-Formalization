@@ -250,14 +250,14 @@ Proof. reflexivity. Qed.
 (* p_link *)
 Definition test_process_28 : Process := (inl ([FParams (ICall erlang link) [] []], RValSeq [VPid 2], emptyBox, ∅, true)).
 Definition test_action_28  : Action  := (ASend 1 2 SLink).
-Definition test_result_28  : option Process :=  Some (inl ([], RValSeq [ok], emptyBox, {[2]}, true)).
+Definition test_result_28  : option Process :=  Some (inl ([], RValSeq [ttrue], emptyBox, {[2]}, true)).
 Goal processLocalStepFunc test_process_28 test_action_28 = test_result_28.
 Proof. reflexivity. Qed.
 
 (* p_link to already linked process *)
 Definition test_process_29 : Process := (inl ([FParams (ICall erlang link) [] []], RValSeq [VPid 2], emptyBox, {[2]}, true)).
 Definition test_action_29  : Action  := (ASend 1 2 SLink).
-Definition test_result_29  : option Process := Some (inl ([], RValSeq [ok], emptyBox, {[2]}, true)).
+Definition test_result_29  : option Process := Some (inl ([], RValSeq [ttrue], emptyBox, {[2]}, true)).
 Goal processLocalStepFunc test_process_29 test_action_29 = test_result_29.
 Proof. reflexivity. Qed.
 
@@ -271,14 +271,14 @@ Proof. reflexivity. Qed.
 (* p_unlink *)
 Definition test_process_31 : Process := (inl ([FParams (ICall erlang unlink) [] []], RValSeq [VPid 2], emptyBox, {[2]}, true)).
 Definition test_action_31  : Action  := (ASend 1 2 SUnlink).
-Definition test_result_31  : option Process := Some (inl ([], RValSeq [ok], emptyBox, ∅, true)).
+Definition test_result_31  : option Process := Some (inl ([], RValSeq [ttrue], emptyBox, ∅, true)).
 Goal processLocalStepFunc test_process_31 test_action_31 = test_result_31.
 Proof. reflexivity. Qed.
 
 (* p_unlink from not linked process *)
 Definition test_process_32 : Process := (inl ([FParams (ICall erlang unlink) [] []], RValSeq [VPid 2], emptyBox, {[3]}, true)).
 Definition test_action_32  : Action  := (ASend 1 2 SUnlink).
-Definition test_result_32  : option Process := Some (inl ([], RValSeq [ok], emptyBox, {[3]}, true)).
+Definition test_result_32  : option Process := Some (inl ([], RValSeq [ttrue], emptyBox, {[3]}, true)).
 Goal processLocalStepFunc test_process_32 test_action_32 = test_result_32.
 Proof. reflexivity. Qed.
 
@@ -484,7 +484,9 @@ Proof. reflexivity. Qed.
 (* p_terminate_exc *)
 Definition test_process_58 : Process := (inl ([], RExc (Error, VLit "reason"%string, VLit "this is irrelevant"%string), emptyBox, {[1;2]}, true)).
 Definition test_action_58  : Action  := ε.
-Definition test_result_58  : option Process := Some (inr {[ 1 := VLit "reason"%string; 2 := VLit "reason"%string ]}).
+Definition test_result_58  : option Process :=
+  Some (inr {[ 1 := VTuple [VLit "reason"%string; VLit "this is irrelevant"%string];
+               2 := VTuple [VLit "reason"%string; VLit "this is irrelevant"%string] ]}).
 Goal processLocalStepFunc test_process_58 test_action_58 = test_result_58.
 Proof. reflexivity. Qed.
 

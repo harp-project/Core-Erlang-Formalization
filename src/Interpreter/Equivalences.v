@@ -6,13 +6,18 @@ From stdpp Require Export option list.
 Import Notations.
 
 (** This file contains the equivalence proofs between the inductive and functional
-    definitions of the semantics. Note that the functional definitions don't account
-    for closedness criteria for performance reasons, therefore some preconditions are
-    given. However, at the bottom of the file it was proven that reduction steps 
-    retain closedness.
+    definitions of the semantics (see `StepFunctions.v`). The functional definitions
+    do not model the observable PIDs of the inter-process semantics, thus the
+    node-level equivalence is stated for `O = ∅`. The functional definitions do not
+    check closedness either: at the bottom of the file it is proved that their
+    reduction steps retain closedness.
 *)
 
-Theorem sequentialStepEquiv: forall fs fs' e e',
+(** * Equivalences *)
+
+(** `sequentialStepFunc` computes exactly the steps of the frame-stack
+    semantics. *)
+Theorem sequential_step_equiv: forall fs fs' e e',
     ⟨ fs , e ⟩ --> ⟨ fs' , e' ⟩ <-> sequentialStepFunc fs e = Some (fs', e').
 Proof.
   intros fs fs' e e'. split.
@@ -23,10 +28,16 @@ Proof.
     + rewrite H0. rewrite Nat.eqb_refl. reflexivity.
     + rewrite H0. reflexivity.
     + rewrite H0. reflexivity.
-    + rewrite H0. reflexivity.
+    + (* eval_step_case_false *)
+      destruct v as [|[s|]| | | | | | | |]; try reflexivity.
+      destruct (s =? "true")%string eqn:Hs; [|reflexivity].
+      apply String.eqb_eq in Hs. subst. congruence.
     + (* eval_cool_seg_size *)
       rewrite H0. reflexivity.
-    + rewrite <- H0. rewrite Nat.eqb_refl. reflexivity.
+    + (* eval_heat_letrec *)
+      rewrite <- H0. reflexivity.
+    + (* eval_cool_try_ok *)
+      rewrite H0, Nat.eqb_refl. reflexivity.
     + destruct exc. destruct p. rewrite H0.
       destruct F; try reflexivity.
       do 4 (destruct vl2; try reflexivity). simpl.
@@ -62,14 +73,12 @@ Proof.
         inv H. constructor. assumption.
         inv H. constructor. assumption.
         discriminate.
-      - destruct v; try discriminate. destruct l; try discriminate.
-        destruct (s =? "true")%string eqn:Hs.
-        rewrite String.eqb_eq in Hs. rewrite Hs.
-        destruct vs; try discriminate. inv H. constructor.
-        destruct (s =? "false")%string eqn:Hs'.
-        rewrite String.eqb_eq in Hs'. rewrite Hs'.
-        destruct vs; try discriminate. inv H. constructor.
-        destruct vs; try discriminate.
+      - (* FCase2 *)
+        destruct vs; [|destruct v as [|[s|]| | | | | | | |]; discriminate].
+        destruct v as [|[s|]| | | | | | | |]; try (inv H; constructor; congruence).
+        destruct (s =? "true")%string eqn:Hs; inv H.
+        ** apply String.eqb_eq in Hs. subst. constructor.
+        ** constructor. apply String.eqb_neq in Hs. congruence.
       - simpl in H. destruct l.
         ** inv H. constructor. reflexivity.
         ** discriminate.
@@ -128,7 +137,9 @@ Proof.
       - destruct ident; try discriminate; simpl in H; inv H; constructor; discriminate.
 Qed.
 
-Theorem processLocalStepEquiv: forall p p' a,
+(** `processLocalStepFunc` computes exactly the steps of the process-local
+    semantics. *)
+Theorem process_local_step_equiv: forall p p' a,
   p -⌈ a ⌉-> p' <-> processLocalStepFunc p a = Some p'.
 Proof.
   intros p p' a. split; intro.
@@ -137,9 +148,9 @@ Proof.
       - destruct p0.
         symmetry in H1. destruct p; try discriminate.
         destruct l, p, p, p.
-        rewrite sequentialStepEquiv in H0. rewrite H' in H0. inv H0. reflexivity.
+        rewrite sequential_step_equiv in H0. rewrite H' in H0. inv H0. reflexivity.
       - symmetry in H1.
-        rewrite sequentialStepEquiv in H0. rewrite H' in H0. discriminate.
+        rewrite sequential_step_equiv in H0. rewrite H' in H0. discriminate.
     + reflexivity.
     + destruct H0.
       - destruct H0. destruct H4. subst. rewrite <- Nat.eqb_neq in H4.
@@ -200,18 +211,7 @@ Proof.
     + destruct (ι =? ι) eqn:H'.
       - reflexivity.
       - rewrite Nat.eqb_refl in H'. discriminate.
-    + unfold dead_lookup.
-      destruct (@lookup PID Val (@gmap PID numbers.Nat.eq_dec nat_countable Val)
-      (@gmap_lookup PID numbers.Nat.eq_dec nat_countable Val) ι links) eqn:H''.
-      2: {
-        cbv in H0, H''. rewrite H'' in H0. clear H''. congruence.
-      }
-      assert (
-        (@lookup PID Val DeadProcess (@gmap_lookup PID numbers.Nat.eq_dec nat_countable Val) ι links) =
-        (@lookup PID Val (@gmap PID numbers.Nat.eq_dec nat_countable Val)
-        (@gmap_lookup PID numbers.Nat.eq_dec nat_countable Val) ι links) 
-      ) as Ha. { reflexivity. } rewrite Ha in H0. rewrite H'' in H0. clear H'' Ha.
-      inv H0. rewrite eqb_strict_refl_val. reflexivity.
+    + unfold dead_lookup. setoid_rewrite H0. by rewrite eqb_strict_refl_val.
     + reflexivity.
     + unfold processLocalStepASpawn. destruct (len l); try discriminate.
       inversion H0. rewrite Nat.eqb_refl.
@@ -471,7 +471,7 @@ Proof.
         inv H. constructor. symmetry. assumption.
     + unfold processLocalStepTau in H. destruct p; try discriminate. destruct l, p, p, p.
       destruct (sequentialStepFunc f r) eqn:H'.
-      destruct p. inversion H. constructor. apply sequentialStepEquiv in H'; try assumption. clear H'.
+      destruct p. inversion H. constructor. by apply sequential_step_equiv. clear H'.
       destruct f; try discriminate. destruct f; try discriminate.
       destruct ident; try discriminate.
       - destruct m0; try discriminate. destruct l; try discriminate. destruct f; try discriminate.
@@ -552,40 +552,35 @@ Proof.
            inv H. constructor. assumption.
 Qed.
 
-Theorem interProcessStepEquiv: forall n n' a p,
+(** `interProcessStepFunc` computes exactly the steps of the inter-process
+    semantics without observable PIDs (`O = ∅`). *)
+Theorem inter_process_step_equiv: forall n n' a p,
   n -[ a | p ]ₙ-> n' with ∅ <-> interProcessStepFunc n a p = Some n'.
 Proof.
   intros. split; intro.
   * inv H.
     + simpl. unfold pool_lookup.
-      assert ((p ↦ p0 ∥ prs) !! p = (p ↦ p0 ∥ prs) !! p) by (apply eq_refl).
-      setoid_rewrite lookup_insert_eq. setoid_rewrite lookup_insert_eq in H at 2. rewrite Nat.eqb_refl.
-      inv H. unfold POOLCLOSED in H2.
-      apply processLocalStepEquiv in H0. simpl in H0. rewrite H0.
+      setoid_rewrite lookup_insert_eq. rewrite Nat.eqb_refl.
+      apply process_local_step_equiv in H0. simpl in H0. rewrite H0.
       unfold pool_insert.
       setoid_rewrite etherAdd_equiv. f_equal. f_equal.
       setoid_rewrite insert_insert_eq. reflexivity.
     + simpl. unfold pool_lookup.
-      assert ((p ↦ p0 ∥ prs) !! p = (p ↦ p0 ∥ prs) !! p) by (apply eq_refl).
-      setoid_rewrite lookup_insert_eq. setoid_rewrite lookup_insert_eq in H at 2. rewrite Nat.eqb_refl.
+      setoid_rewrite lookup_insert_eq. rewrite Nat.eqb_refl.
       rewrite etherPop_equiv in H0. rewrite H0.
       rewrite Signal_eqb_strict_refl.
-      inv H.
-      apply processLocalStepEquiv in H1. simpl in H1. rewrite H1. unfold pool_insert.
+      apply process_local_step_equiv in H1. simpl in H1. rewrite H1. unfold pool_insert.
       f_equal. f_equal. setoid_rewrite insert_insert_eq. reflexivity.
     + simpl. unfold pool_lookup. rename Π into prs.
-      assert ((p ↦ p0 ∥ prs) !! p = (p ↦ p0 ∥ prs) !! p) by (apply eq_refl).
-      setoid_rewrite lookup_insert_eq. setoid_rewrite lookup_insert_eq in H at 2.
-      inv H.
-      apply processLocalStepEquiv in H0.
+      setoid_rewrite lookup_insert_eq.
+      apply process_local_step_equiv in H0.
       rewrite H0.
       destruct H1 as [? | [? | ?]]; subst a.
       - do 2 f_equal. apply insert_insert_eq.
       - rewrite Nat.eqb_refl. do 2 f_equal. unfold pool_insert. apply insert_insert_eq.
       - do 2 f_equal. unfold pool_insert. apply insert_insert_eq.
     + simpl. unfold pool_lookup. rename Π into prs.
-      assert ((p ↦ p0 ∥ prs) !! p = (p ↦ p0 ∥ prs) !! p) by (apply eq_refl).
-      setoid_rewrite lookup_insert_eq. setoid_rewrite lookup_insert_eq in H at 2. rewrite H0.
+      setoid_rewrite lookup_insert_eq. rewrite H0.
       apply usedInPoolCorrect in H2.
       apply usedInEtherCorrect in H3.
       rewrite <- (usedInPool_equiv ι' (p ↦ p0 ∥ prs)).
@@ -594,8 +589,7 @@ Proof.
       rewrite create_result_equiv in H4. unfold create_result_Interp in H4. rewrite H4.
       clear H2 H4 H3.
       destruct v1. all: try by inv H5.
-      apply elem_of_map_to_list in H.
-      apply processLocalStepEquiv in H5. simpl in H5. rewrite H5.
+      apply process_local_step_equiv in H5. simpl in H5. rewrite H5.
       unfold pool_insert, pids_singleton, pids_empty. do 3 f_equal. apply insert_insert_eq.
   * unfold interProcessStepFunc in H. destruct n.
     unfold pool_lookup in H.
@@ -606,7 +600,7 @@ Proof.
       apply Nat.eqb_eq in Hsp. subst p.
       destruct (processLocalStepFunc p1 (ASend sender receiver t)) eqn:Hpls; try discriminate.
       unfold pool_insert in H. rewrite <- etherAdd_equiv in H. inv H.
-      apply processLocalStepEquiv in Hpls.
+      apply process_local_step_equiv in Hpls.
       constructor. assumption.
     + destruct (receiver =? p) eqn:Hrp; try discriminate.
       destruct (etherPop_Interp sender receiver e) eqn:Hep; try discriminate.
@@ -617,12 +611,12 @@ Proof.
       apply Nat.eqb_eq in Hrp. subst p.
       rewrite <- etherPop_equiv in Hep.
       unfold pool_insert in H. inv H.
-      apply processLocalStepEquiv in Hpls.
+      apply process_local_step_equiv in Hpls.
       constructor; auto.
     + destruct (ι =? p) eqn:Hip; try discriminate.
       destruct (processLocalStepFunc p1 (ASelf ι)) eqn:Hpls; try discriminate.
       apply Nat.eqb_eq in Hip. subst p. inv H.
-      apply processLocalStepEquiv in Hpls.
+      apply process_local_step_equiv in Hpls.
       unfold pool_insert.
       constructor; auto.
     + destruct (mk_list t2) eqn:Hmk; try discriminate.
@@ -636,33 +630,39 @@ Proof.
       - discriminate.
       - rewrite <- usedInPool_equiv in H. apply usedInPoolComplete in H. setoid_rewrite Hp0p. auto.
       - rewrite <- usedInEther_equiv in H0. apply usedInEtherComplete in H0. auto.
-      - apply processLocalStepEquiv in Hpls. assumption.
+      - apply process_local_step_equiv in Hpls. assumption.
     + destruct (processLocalStepFunc p1 τ) eqn:Ht; try discriminate.
       inv H. unfold pool_insert.
-      apply processLocalStepEquiv in Ht.
+      apply process_local_step_equiv in Ht.
       constructor; auto.
     + destruct (processLocalStepFunc p1 ε) eqn:He; try discriminate.
       inv H. unfold pool_insert.
-      apply processLocalStepEquiv in He.
+      apply process_local_step_equiv in He.
       constructor; auto.
 Qed.
 
-Theorem sequentialStepFuncClosedness: forall fs e, FSCLOSED fs -> REDCLOSED e -> forall fs' e',
+(** * Closedness of the results of the step functions *)
+
+(** A step of `sequentialStepFunc` preserves closedness. *)
+Theorem sequential_step_func_closed: forall fs e, FSCLOSED fs -> REDCLOSED e -> forall fs' e',
     sequentialStepFunc fs e = Some (fs', e') -> FSCLOSED fs' /\ REDCLOSED e'.
 Proof.
-  intros. apply sequentialStepEquiv in H1; try assumption. apply (step_closedness fs e); assumption.
+  intros. apply sequential_step_equiv in H1. apply (step_closedness fs e); assumption.
 Qed.
 
-Theorem processLocalStepFuncClosedness: forall p p' a, PROCCLOSED p -> ACTIONCLOSED a ->
+(** A step of `processLocalStepFunc` with a closed action preserves the
+    closedness of the process. *)
+Theorem process_local_step_func_closed: forall p p' a, PROCCLOSED p -> ACTIONCLOSED a ->
     processLocalStepFunc p a = Some p' -> PROCCLOSED p'.
 Proof.
-  intros. apply processLocalStepEquiv in H1; try assumption.
-  apply (processLocalStepClosedness p p' a); assumption.
+  intros. apply process_local_step_equiv in H1.
+  apply (process_local_step_closed p p' a); assumption.
 Qed.
 
-Theorem interProcessStepFuncClosedness: forall n n' pid a, NODECLOSED n ->
+(** A step of `interProcessStepFunc` preserves the closedness of the node. *)
+Theorem inter_process_step_func_closed: forall n n' pid a, NODECLOSED n ->
     interProcessStepFunc n a pid = Some n' -> NODECLOSED n'.
 Proof.
-  intros. apply interProcessStepEquiv in H0; try assumption.
-  apply (interProcessStepClosedness n n' pid a ∅); assumption.
+  intros. apply inter_process_step_equiv in H0.
+  apply (step_node_closed n n' pid a ∅); assumption.
 Qed.

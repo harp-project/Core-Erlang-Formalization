@@ -3,6 +3,7 @@ Extraction Language Haskell.
 
 From CoreErlang.Interpreter Require Import StepFunctions.
 From CoreErlang.Interpreter Require Import Scheduler.
+From CoreErlang.Interpreter Require Import OptimisedSubst.
 
 (* Basics of extraction into Haskell *)
 Require Import ExtrHaskellBasic.
@@ -141,6 +142,9 @@ Extract Inlined Constant Pos.pred => "removed_Pos_pred".
 Extract Inlined Constant Pos.add_carry => "removed_Pos_add_carry".
 Extract Inlined Constant List.list_eq_dec => "removed_List_list_eq_dec".
 Extract Inlined Constant list_eq_dec => "removed_list_eq_dec".
+(* the stdpp variants of `Nat.eq_dec` and `list_eq_dec` above *)
+Extract Inlined Constant stdpp.numbers.Nat.eq_dec => "removed_stdpp_Nat_eq_dec".
+Extract Inlined Constant stdpp.list_basics.list.list_eq_dec => "removed_stdpp_list_eq_dec".
 Extract Inlined Constant PosDef.Pos.add => "removed_PosDef_Pos_add".
 Extract Inlined Constant PosDef.Pos.add_carry => "removed_PosDef_Pos_add_carry".
 Extract Inlined Constant PosDef.Pos.mul => "removed_PosDef_Pos_mul".
@@ -162,27 +166,31 @@ Extract Inductive PosDef.Pos.mask => "" ["" "" ""].
 Extract Inductive gmap_dep => "" ["" ""].
 Extract Inductive gmap_dep_ne => "" ["" "" "" "" "" "" ""].
 
-(** NOTE: Because of Haskell's lazyness, substitutions need to be made
+(** NOTE: The semantics only applies list substitutions of the form
+          `e.[list_subst vs idsubst]`, where the values `vs` are closed (if
+          the evaluation starts from a closed configuration). For these,
+          `optimised_subst vs 0 e` computes the same result (`optimised_subst_list_subst`
+          in `OptimisedSubst.v`), but without shifting the substitution function
+          (and renaming the substituted values) below binders. Therefore,
+          `list_subst vs idsubst` is extracted as `vs`, and `subst` as
+          `optimised_subst`. The pattern `()` (the extraction of `idsubst`) makes
+          GHC reject any other kind of substitution, instead of silently
+          ignoring it.
+
+          Because of Haskell's lazyness, substitutions need to be made
           strict to prevent space leaks. For this purpose, the deepseq was
           used. This constant replacement is here so that `deepseq` does not
           need to be inserted manually. Also note that deepseq requires a few
           typeclass definitions, which are inserted by the preprocessing script. *)
-Extract Constant subst => 
-"
-  (\_UU03be_ base ->
-    case base of {
-     VVal v -> 
-        let v' = (substVal _UU03be_ v)
-        in v' `deepseq` VVal v';
-     EExp e -> 
-        let e' = (substNonVal _UU03be_ e)
-        in e' `deepseq` EExp e'})
-".
+Extract Inlined Constant idsubst => "()".
+Extract Inlined Constant list_subst => "(\vs () -> vs)".
+Extract Inlined Constant subst =>
+  "(\vs base -> let r = optimised_subst vs 0 base in r `deepseq` r)".
 
 (* relative to the project root: use "make extract" *)
 Set Extraction Output Directory "src/Interpreter/HaskellSrc/exe/".
 Extraction "RocqExtraction.hs"
-  substVal substNonVal
+  optimised_subst
   nodeTauFirstStep makeInitialNode makeInitialConfig currentProcessList
   nodeSimpleStep interProcessStepFuncFast ex_Process 
   isDead isTotallyDead etherNonEmpty.

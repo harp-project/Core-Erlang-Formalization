@@ -54,6 +54,7 @@ src/Concurrent/MapPmap.v
 
 src/Concurrent/ClosednessLemmas.v
 
+src/Interpreter/OptimisedSubst.v
 src/Interpreter/InterpreterAux.v
 src/Interpreter/InterpreterAuxLemmas.v
 src/Interpreter/StepFunctions.v

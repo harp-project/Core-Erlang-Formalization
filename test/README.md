@@ -120,6 +120,7 @@ runtime (e.g. the length of atoms).
 
 The `Interpreter CI` workflow (`.github/workflows/interpreter.yml`) runs the whole suite
 on every push and pull request, and fails if any non-blacklisted test fails. It also
-checks that the committed extraction is up to date, i.e. that `make extract` produces
-exactly the committed `RocqExtraction.hs`. The reports of each run are uploaded as an
+checks that the committed extraction is up to date, i.e. that `make extract-hs` (the
+extraction step of `make extract`) produces exactly the committed `RocqExtraction.hs`
+and `ExampleProgs.hs`. The reports of each run are uploaded as an
 artifact.
