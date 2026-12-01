@@ -31,25 +31,24 @@ invoke-coqmakefile: CoqMakefile
 # Haskell files, without building them; the CI uses it to check that the
 # committed extraction is up to date.
 EXAMPLE_ASTS := $(wildcard src/Interpreter/ExampleASTs/rocqAST/*.v)
-EXAMPLE_VOS  := $(EXAMPLE_ASTS:.v=.vo)
 HSSRC        := src/Interpreter/HaskellSrc
-
-# the example ASTs are not part of _CoqProject
-$(EXAMPLE_VOS): %.vo: %.v
-	$(COQBIN)rocq compile -R src CoreErlang $<
 
 .PHONY: extract extract-hs
 extract: extract-hs
 	cd $(HSSRC) && cabal build
 
-# The example ASTs only import src/Syntax.v, but the rule above cannot depend
-# on src/Syntax.vo (that file is built through CoqMakefile), so the compiled
-# example ASTs that are older than src/Syntax.vo are removed before building
-# them.
+# The example ASTs are not part of _CoqProject, and they cannot have make rules
+# either: their prerequisites would be handled by the last rule of this file,
+# which forwards them to CoqMakefile. Thus they are compiled by a loop, if their
+# .vo file is missing or older than the .v file or src/Syntax.vo (the only file
+# they import).
 extract-hs: CoqMakefile
 	$(MAKE) --no-print-directory -f CoqMakefile src/Syntax.vo src/Interpreter/OptimisedSubst.vo src/Interpreter/StepFunctions.vo src/Interpreter/Scheduler.vo
-	for f in $(EXAMPLE_VOS); do if [ "$$f" -ot src/Syntax.vo ]; then rm -f "$$f"; fi; done
-	$(MAKE) --no-print-directory $(EXAMPLE_VOS)
+	for f in $(EXAMPLE_ASTS); do \
+	  if [ ! -f "$${f}o" ] || [ "$${f}o" -ot "$$f" ] || [ "$${f}o" -ot src/Syntax.vo ]; then \
+	    echo "ROCQ compile $$f"; $(COQBIN)rocq compile -R src CoreErlang "$$f" || exit 1; \
+	  fi; \
+	done
 	tmp=$$(mktemp -d) && \
 	  $(COQBIN)rocq compile -R src CoreErlang -o $$tmp/HaskellExtraction.vo src/Interpreter/HaskellExtraction.v && \
 	  $(COQBIN)rocq compile -R src CoreErlang -o $$tmp/ExampleProgExtraction.vo src/Interpreter/ExampleProgExtraction.v; \

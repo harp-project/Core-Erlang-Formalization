@@ -1018,6 +1018,33 @@ bvn_unsigned :: Bvn -> Prelude.Integer
 bvn_unsigned b =
   bv_unsigned (bvn_n b) (bvn_val b)
 
+string_of_uint :: Uint -> Prelude.String
+string_of_uint d =
+  case d of {
+   Nil -> "";
+   D0 d0 -> (:) '0' (string_of_uint d0);
+   D1 d0 -> (:) '1' (string_of_uint d0);
+   D2 d0 -> (:) '2' (string_of_uint d0);
+   D3 d0 -> (:) '3' (string_of_uint d0);
+   D4 d0 -> (:) '4' (string_of_uint d0);
+   D5 d0 -> (:) '5' (string_of_uint d0);
+   D6 d0 -> (:) '6' (string_of_uint d0);
+   D7 d0 -> (:) '7' (string_of_uint d0);
+   D8 d0 -> (:) '8' (string_of_uint d0);
+   D9 d0 -> (:) '9' (string_of_uint d0)}
+
+string_of_uint0 :: Uint -> Prelude.String
+string_of_uint0 d =
+  case d of {
+   Nil -> "0";
+   _ -> string_of_uint d}
+
+string_of_int :: Signed_int -> Prelude.String
+string_of_int d =
+  case d of {
+   Pos d0 -> string_of_uint0 d0;
+   Neg d0 -> (:) '-' (string_of_uint0 d0)}
+
 null :: (([]) a1) -> Prelude.Bool
 null l =
   case l of {
@@ -1068,35 +1095,35 @@ data BinEnd =
 data Segment t1 t2 =
    Build_Segment t1 t2 Prelude.Integer BinType BinSign BinEnd
 
-val :: (Segment a1 a2) -> a1
-val s =
+seg_val :: (Segment a1 a2) -> a1
+seg_val s =
   case s of {
-   Build_Segment val0 _ _ _ _ _ -> val0}
+   Build_Segment seg_val0 _ _ _ _ _ -> seg_val0}
 
-size :: (Segment a1 a2) -> a2
-size s =
+seg_size :: (Segment a1 a2) -> a2
+seg_size s =
   case s of {
-   Build_Segment _ size0 _ _ _ _ -> size0}
+   Build_Segment _ seg_size0 _ _ _ _ -> seg_size0}
 
-unit0 :: (Segment a1 a2) -> Prelude.Integer
-unit0 s =
+seg_unit :: (Segment a1 a2) -> Prelude.Integer
+seg_unit s =
   case s of {
-   Build_Segment _ _ unit1 _ _ _ -> unit1}
+   Build_Segment _ _ seg_unit0 _ _ _ -> seg_unit0}
 
-type0 :: (Segment a1 a2) -> BinType
-type0 s =
+seg_type :: (Segment a1 a2) -> BinType
+seg_type s =
   case s of {
-   Build_Segment _ _ _ type1 _ _ -> type1}
+   Build_Segment _ _ _ seg_type0 _ _ -> seg_type0}
 
-sign :: (Segment a1 a2) -> BinSign
-sign s =
+seg_sign :: (Segment a1 a2) -> BinSign
+seg_sign s =
   case s of {
-   Build_Segment _ _ _ _ sign0 _ -> sign0}
+   Build_Segment _ _ _ _ seg_sign0 _ -> seg_sign0}
 
-endian :: (Segment a1 a2) -> BinEnd
-endian s =
+seg_endian :: (Segment a1 a2) -> BinEnd
+seg_endian s =
   case s of {
-   Build_Segment _ _ _ _ _ endian0 -> endian0}
+   Build_Segment _ _ _ _ _ seg_endian0 -> seg_endian0}
 
 type FunId = (,) Prelude.Integer Prelude.Integer
 
@@ -1170,11 +1197,11 @@ badarg v =
 
 badmap :: Val -> Exception
 badmap v =
-  (,) ((,) Error (VLit (Atom "badmap"))) v
+  (,) ((,) Error (VTuple ((:) (VLit (Atom "badmap")) ((:) v ([]))))) VNil
 
 badkey :: Val -> Exception
 badkey v =
-  (,) ((,) Error (VLit (Atom "badkey"))) v
+  (,) ((,) Error (VTuple ((:) (VLit (Atom "badkey")) ((:) v ([]))))) VNil
 
 undef :: Val -> Exception
 undef v =
@@ -1191,7 +1218,7 @@ badarity f args =
 
 if_clause :: Exception
 if_clause =
-  (,) ((,) Error (VLit (Atom "if_clause"))) errorVal
+  (,) ((,) Error (VLit (Atom "if_clause"))) VNil
 
 timeout_value :: Val -> Exception
 timeout_value v =
@@ -1225,271 +1252,14 @@ patVars p =
       case pat of {
        (,) a b -> (Prelude.+) ((Prelude.+) (patVars a) (patVars b)) y}) 0 l;
    PBin l ->
-    Prelude.foldr (\seg acc -> (Prelude.+) (patVars (val seg)) acc) 0 l;
+    Prelude.foldr (\seg acc -> (Prelude.+) (patVars (seg_val seg)) acc) 0 l;
    _ -> 0}
 
 patListVars :: (([]) Pat) -> Prelude.Integer
 patListVars pl =
   Prelude.foldr (\x y -> (Prelude.+) (patVars x) y) 0 pl
 
-type Renaming = Prelude.Integer -> Prelude.Integer
-
-upren :: Renaming -> Renaming
-upren _UU03c1_ n =
-  (\fO fS n -> if n Prelude.== 0 then fO () else fS (n Prelude.- 1))
-    (\_ -> 0)
-    (\n' -> Prelude.succ (_UU03c1_ n'))
-    n
-
-iterate :: (a1 -> a1) -> Prelude.Integer -> a1 -> a1
-iterate f n a =
-  (\fO fS n -> if n Prelude.== 0 then fO () else fS (n Prelude.- 1))
-    (\_ -> a)
-    (\n' -> f (iterate f n' a))
-    n
-
-rename :: Renaming -> Exp -> Exp
-rename _UU03c1_ ex =
-  case ex of {
-   VVal e -> VVal (renameVal _UU03c1_ e);
-   EExp e -> EExp (renameNonVal _UU03c1_ e)}
-
-renameVal :: Renaming -> Val -> Val
-renameVal _UU03c1_ ex =
-  case ex of {
-   VCons hd tl -> VCons (renameVal _UU03c1_ hd) (renameVal _UU03c1_ tl);
-   VTuple l -> VTuple ((Prelude.map) (renameVal _UU03c1_) l);
-   VMap l -> VMap
-    ((Prelude.map) (prod_map (renameVal _UU03c1_) (renameVal _UU03c1_)) l);
-   VVar n -> VVar (_UU03c1_ n);
-   VFunId n0 -> case n0 of {
-                 (,) n a -> VFunId ((,) (_UU03c1_ n) a)};
-   VClos ext id vl e -> VClos
-    ((Prelude.map) (\pat ->
-      case pat of {
-       (,) y x ->
-        case y of {
-         (,) i ls -> (,) ((,) i ls)
-          (rename
-            (iterate upren ((Prelude.+) ((Data.List.genericLength) ext) ls)
-              _UU03c1_)
-            x)}})
-      ext)
-    id vl
-    (rename
-      (iterate upren ((Prelude.+) ((Data.List.genericLength) ext) vl)
-        _UU03c1_)
-      e);
-   VBitstring b -> VBitstring b;
-   _ -> ex}
-
-renameNonVal :: Renaming -> NonVal -> NonVal
-renameNonVal _UU03c1_ ex =
-  case ex of {
-   EFun vl e -> EFun vl (rename (iterate upren vl _UU03c1_) e);
-   EValues el -> EValues ((Prelude.map) (rename _UU03c1_) el);
-   ECons hd tl -> ECons (rename _UU03c1_ hd) (rename _UU03c1_ tl);
-   ETuple l -> ETuple ((Prelude.map) (rename _UU03c1_) l);
-   EMap l -> EMap
-    ((Prelude.map) (prod_map (rename _UU03c1_) (rename _UU03c1_)) l);
-   ECall m f l -> ECall (rename _UU03c1_ m) (rename _UU03c1_ f)
-    ((Prelude.map) (rename _UU03c1_) l);
-   EPrimOp f l -> EPrimOp f ((Prelude.map) (rename _UU03c1_) l);
-   EApp e l -> EApp (rename _UU03c1_ e) ((Prelude.map) (rename _UU03c1_) l);
-   ECase e l -> ECase (rename _UU03c1_ e)
-    ((Prelude.map) (\pat ->
-      case pat of {
-       (,) y0 y ->
-        case y0 of {
-         (,) p x -> (,) ((,) ((Prelude.map) (renamePat _UU03c1_) p)
-          (rename (iterate upren (patListVars p) _UU03c1_) x))
-          (rename (iterate upren (patListVars p) _UU03c1_) y)}})
-      l);
-   ELet l e1 e2 -> ELet l (rename _UU03c1_ e1)
-    (rename (iterate upren l _UU03c1_) e2);
-   ESeq e1 e2 -> ESeq (rename _UU03c1_ e1) (rename _UU03c1_ e2);
-   ELetRec l e -> ELetRec
-    ((Prelude.map) (\pat ->
-      case pat of {
-       (,) n x -> (,) n
-        (rename
-          (iterate upren ((Prelude.+) ((Data.List.genericLength) l) n)
-            _UU03c1_)
-          x)})
-      l)
-    (rename (iterate upren ((Data.List.genericLength) l) _UU03c1_) e);
-   ETry e1 vl1 e2 vl2 e3 -> ETry (rename _UU03c1_ e1) vl1
-    (rename (iterate upren vl1 _UU03c1_) e2) vl2
-    (rename (iterate upren vl2 _UU03c1_) e3);
-   EBin l -> EBin ((Prelude.map) (rename _UU03c1_) l);
-   ESeg seg ->
-    case seg of {
-     Build_Segment val0 size0 u t s e -> ESeg (Build_Segment
-      (rename _UU03c1_ val0) (rename _UU03c1_ size0) u t s e)}}
-
-renamePat :: Renaming -> Pat -> Pat
-renamePat _UU03c1_ p =
-  case p of {
-   PCons hd tl -> PCons (renamePat _UU03c1_ hd) (renamePat _UU03c1_ tl);
-   PTuple l -> PTuple ((Prelude.map) (renamePat _UU03c1_) l);
-   PMap l -> PMap
-    ((Prelude.map) (prod_map (renamePat _UU03c1_) (renamePat _UU03c1_)) l);
-   PBin segments -> PBin
-    ((Prelude.map) (\seg ->
-      case seg of {
-       Build_Segment val0 size0 u t s e -> Build_Segment
-        (renamePat _UU03c1_ val0) (renameVal _UU03c1_ size0) u t s e})
-      segments);
-   _ -> p}
-
 type Substitution = Prelude.Integer -> Prelude.Either Val Prelude.Integer
-
-idsubst :: Substitution
-idsubst x =
-  Prelude.Right x
-
-shift0 :: Substitution -> Substitution
-shift0 _UU03be_ s =
-  case _UU03be_ s of {
-   Prelude.Left exp -> Prelude.Left (renameVal (\x -> Prelude.succ x) exp);
-   Prelude.Right num -> Prelude.Right (Prelude.succ num)}
-
-up_subst :: Substitution -> Substitution
-up_subst _UU03be_ x =
-  (\fO fS n -> if n Prelude.== 0 then fO () else fS (n Prelude.- 1))
-    (\_ -> Prelude.Right 0)
-    (\x' -> shift0 _UU03be_ x')
-    x
-
-subst :: Substitution -> Exp -> Exp
-subst = 
-  (\_UU03be_ base ->
-    case base of {
-     VVal v -> 
-        let v' = (substVal _UU03be_ v)
-        in v' `deepseq` VVal v';
-     EExp e -> 
-        let e' = (substNonVal _UU03be_ e)
-        in e' `deepseq` EExp e'})
-
-
-substVal :: Substitution -> Val -> Val
-substVal _UU03be_ ex =
-  case ex of {
-   VCons hd tl -> VCons (substVal _UU03be_ hd) (substVal _UU03be_ tl);
-   VTuple l -> VTuple ((Prelude.map) (substVal _UU03be_) l);
-   VMap l -> VMap
-    ((Prelude.map) (prod_map (substVal _UU03be_) (substVal _UU03be_)) l);
-   VVar n ->
-    case _UU03be_ n of {
-     Prelude.Left exp -> exp;
-     Prelude.Right num -> VVar num};
-   VFunId n0 ->
-    case n0 of {
-     (,) n a ->
-      case _UU03be_ n of {
-       Prelude.Left exp -> exp;
-       Prelude.Right num -> VFunId ((,) num a)}};
-   VClos ext id vl e -> VClos
-    ((Prelude.map) (\pat ->
-      case pat of {
-       (,) y x ->
-        case y of {
-         (,) i ls -> (,) ((,) i ls)
-          (subst
-            (iterate up_subst
-              ((Prelude.+) ((Data.List.genericLength) ext) ls) _UU03be_)
-            x)}})
-      ext)
-    id vl
-    (subst
-      (iterate up_subst ((Prelude.+) ((Data.List.genericLength) ext) vl)
-        _UU03be_)
-      e);
-   VBitstring b -> VBitstring b;
-   _ -> ex}
-
-substNonVal :: Substitution -> NonVal -> NonVal
-substNonVal _UU03be_ ex =
-  case ex of {
-   EFun vl e -> EFun vl (subst (iterate up_subst vl _UU03be_) e);
-   EValues el -> EValues ((Prelude.map) (subst _UU03be_) el);
-   ECons hd tl -> ECons (subst _UU03be_ hd) (subst _UU03be_ tl);
-   ETuple l -> ETuple ((Prelude.map) (subst _UU03be_) l);
-   EMap l -> EMap
-    ((Prelude.map) (prod_map (subst _UU03be_) (subst _UU03be_)) l);
-   ECall m f l -> ECall (subst _UU03be_ m) (subst _UU03be_ f)
-    ((Prelude.map) (subst _UU03be_) l);
-   EPrimOp f l -> EPrimOp f ((Prelude.map) (subst _UU03be_) l);
-   EApp e l -> EApp (subst _UU03be_ e) ((Prelude.map) (subst _UU03be_) l);
-   ECase e l -> ECase (subst _UU03be_ e)
-    ((Prelude.map) (\pat ->
-      case pat of {
-       (,) y0 y ->
-        case y0 of {
-         (,) p x -> (,) ((,) ((Prelude.map) (substPat _UU03be_) p)
-          (subst (iterate up_subst (patListVars p) _UU03be_) x))
-          (subst (iterate up_subst (patListVars p) _UU03be_) y)}})
-      l);
-   ELet l e1 e2 -> ELet l (subst _UU03be_ e1)
-    (subst (iterate up_subst l _UU03be_) e2);
-   ESeq e1 e2 -> ESeq (subst _UU03be_ e1) (subst _UU03be_ e2);
-   ELetRec l e -> ELetRec
-    ((Prelude.map) (\pat ->
-      case pat of {
-       (,) n x -> (,) n
-        (subst
-          (iterate up_subst ((Prelude.+) ((Data.List.genericLength) l) n)
-            _UU03be_)
-          x)})
-      l)
-    (subst (iterate up_subst ((Data.List.genericLength) l) _UU03be_) e);
-   ETry e1 vl1 e2 vl2 e3 -> ETry (subst _UU03be_ e1) vl1
-    (subst (iterate up_subst vl1 _UU03be_) e2) vl2
-    (subst (iterate up_subst vl2 _UU03be_) e3);
-   EBin l -> EBin ((Prelude.map) (subst _UU03be_) l);
-   ESeg seg ->
-    case seg of {
-     Build_Segment val0 size0 u t s e -> ESeg (Build_Segment
-      (subst _UU03be_ val0) (subst _UU03be_ size0) u t s e)}}
-
-substPat :: Substitution -> Pat -> Pat
-substPat _UU03c3_ p =
-  case p of {
-   PCons hd tl -> PCons (substPat _UU03c3_ hd) (substPat _UU03c3_ tl);
-   PTuple l -> PTuple ((Prelude.map) (substPat _UU03c3_) l);
-   PMap l -> PMap
-    ((Prelude.map) (prod_map (substPat _UU03c3_) (substPat _UU03c3_)) l);
-   PBin segments -> PBin
-    ((Prelude.map) (\seg ->
-      case seg of {
-       Build_Segment val0 size0 u t s e -> Build_Segment
-        (substPat _UU03c3_ val0) (substVal _UU03c3_ size0) u t s e})
-      segments);
-   _ -> p}
-
-scons :: a1 -> (Prelude.Integer -> a1) -> Prelude.Integer -> a1
-scons s _UU03c3_ x =
-  (\fO fS n -> if n Prelude.== 0 then fO () else fS (n Prelude.- 1))
-    (\_ -> s)
-    (\y -> _UU03c3_ y)
-    x
-
-list_subst :: (([]) Val) -> Substitution -> Substitution
-list_subst l _UU03be_ =
-  Prelude.foldr (\v acc -> scons (Prelude.Left v) acc) _UU03be_ l
-
-cmp :: Prelude.String -> Prelude.String -> Prelude.Ordering
-cmp =
-  compare2
-
-funid_eqb :: FunId -> FunId -> Prelude.Bool
-funid_eqb v1 v2 =
-  case v1 of {
-   (,) fid1 num1 ->
-    case v2 of {
-     (,) fid2 num2 ->
-      (Prelude.&&) ((Prelude.==) fid1 fid2) ((Prelude.==) num1 num2)}}
 
 bvn_eqb :: Bvn -> Bvn -> Prelude.Bool
 bvn_eqb b1 b2 =
@@ -1515,6 +1285,193 @@ bvn_ltb b1 b2 =
   in
   (Prelude.||) ((Prelude.<) p1 p2)
     ((Prelude.&&) ((Prelude.==) p1 p2) (ltb0 n1 n2))
+
+z_to_bv_little :: N -> Prelude.Integer -> Bv
+z_to_bv_little n z =
+  let {
+   k = div
+         (add n (Npos ((\x -> 2 Prelude.* x Prelude.+ 1)
+           ((\x -> 2 Prelude.* x Prelude.+ 1) 1))))
+         (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
+         ((\x -> 2 Prelude.* x) 1))))}
+  in
+  let {
+   last_width = (\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
+                  n
+                  (mul (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
+                    ((\x -> 2 Prelude.* x) 1))))
+                    ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
+                      k (Npos 1)))}
+  in
+  let {
+   high_bytes = z_to_little_endian
+                  (of_N
+                    ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
+                      k (Npos 1)))
+                  ((\x -> x) ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
+                  ((\x -> 2 Prelude.* x) 1)))) z}
+  in
+  let {
+   high_part = little_endian_to_Z ((\x -> x) ((\x -> 2 Prelude.* x)
+                 ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x) 1))))
+                 (reverse high_bytes)}
+  in
+  let {
+   last_digit = modulo0
+                  (shiftr z
+                    (of_N
+                      (mul (Npos ((\x -> 2 Prelude.* x)
+                        ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x) 1))))
+                        ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
+                          k (Npos 1)))))
+                  (pow ((\x -> x) ((\x -> 2 Prelude.* x) 1))
+                    (of_N last_width))}
+  in
+  z_to_bv n
+    ((Prelude.+)
+      ((Prelude.*) high_part
+        (pow ((\x -> x) ((\x -> 2 Prelude.* x) 1)) (of_N last_width)))
+      last_digit)
+
+little_bv_to_Z :: N -> Bv -> Prelude.Integer
+little_bv_to_Z n bits =
+  let {
+   k = div
+         (add n (Npos ((\x -> 2 Prelude.* x Prelude.+ 1)
+           ((\x -> 2 Prelude.* x Prelude.+ 1) 1))))
+         (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
+         ((\x -> 2 Prelude.* x) 1))))}
+  in
+  let {
+   last_width = (\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
+                  n
+                  (mul (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
+                    ((\x -> 2 Prelude.* x) 1))))
+                    ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
+                      k (Npos 1)))}
+  in
+  let {v = bv_unsigned n bits} in
+  let {
+   last_digit = modulo0 v
+                  (pow ((\x -> x) ((\x -> 2 Prelude.* x) 1))
+                    (of_N last_width))}
+  in
+  let {
+   high_part = div0 v
+                 (pow ((\x -> x) ((\x -> 2 Prelude.* x) 1))
+                   (of_N last_width))}
+  in
+  let {
+   high_bytes = reverse
+                  (z_to_little_endian
+                    (of_N
+                      ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
+                        k (Npos 1)))
+                    ((\x -> x) ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
+                    ((\x -> 2 Prelude.* x) 1)))) high_part)}
+  in
+  little_endian_to_Z ((\x -> x) ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
+    ((\x -> 2 Prelude.* x) 1))))
+    ((Prelude.++) high_bytes ((:) last_digit ([])))
+
+bvn_empty :: Bvn
+bvn_empty =
+  Bv_to_bvn N0 (z_to_bv N0 0)
+
+bvn_app :: Bvn -> Bvn -> Bvn
+bvn_app a b =
+  Bv_to_bvn (add (bvn_n a) (bvn_n b))
+    (bv_concat (add (bvn_n a) (bvn_n b)) (bvn_n a) (bvn_n b) (bvn_val a)
+      (bvn_val b))
+
+bvn_byte :: Prelude.Integer -> Bvn
+bvn_byte z =
+  Bv_to_bvn (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
+    ((\x -> 2 Prelude.* x) 1))))
+    (z_to_bv (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
+      ((\x -> 2 Prelude.* x) 1)))) z)
+
+bvn_aligned :: Bvn -> Prelude.Bool
+bvn_aligned b =
+  eqb
+    (modulo (bvn_n b) (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
+      ((\x -> 2 Prelude.* x) 1)))))
+    N0
+
+bvn_byte_size :: Bvn -> N
+bvn_byte_size b =
+  add
+    (div (bvn_n b) (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
+      ((\x -> 2 Prelude.* x) 1)))))
+    (case bvn_aligned b of {
+      Prelude.True -> N0;
+      Prelude.False -> Npos 1})
+
+bvn_to_bytes :: Bvn -> (,) (([]) Prelude.Integer) Bvn
+bvn_to_bytes b =
+  let {n = bvn_n b} in
+  let {
+   r = modulo n (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
+         ((\x -> 2 Prelude.* x) 1))))}
+  in
+  let {
+   m = div n (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
+         ((\x -> 2 Prelude.* x) 1))))}
+  in
+  (,)
+  (reverse
+    (z_to_little_endian (of_N m) ((\x -> x) ((\x -> 2 Prelude.* x)
+      ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x) 1))))
+      (shiftr (bvn_unsigned b) (of_N r))))
+  (Bv_to_bvn r (bv_extract (bvn_n b) N0 r (bvn_val b)))
+
+bvn_split :: N -> Bvn -> (,) Bvn Bvn
+bvn_split n b =
+  let {
+   front = bv_extract (bvn_n b)
+             ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
+               (bvn_n b) n)
+             n (bvn_val b)}
+  in
+  let {
+   rest = bv_extract (bvn_n b) N0
+            ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
+              (bvn_n b) n)
+            (bvn_val b)}
+  in
+  (,) (Bv_to_bvn n front) (Bv_to_bvn
+  ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
+    (bvn_n b) n)
+  rest)
+
+bvn_to_chars :: Bvn -> ([]) Prelude.Char
+bvn_to_chars b =
+  (Prelude.map) (\z -> ascii_of_nat ((Prelude.id) z))
+    (Prelude.fst (bvn_to_bytes b))
+
+cmp :: Prelude.String -> Prelude.String -> Prelude.Ordering
+cmp =
+  compare2
+
+list_eqb :: (a1 -> a1 -> Prelude.Bool) -> (([]) a1) -> (([]) a1) ->
+            Prelude.Bool
+list_eqb eq l1 l2 =
+  case l1 of {
+   ([]) -> case l2 of {
+            ([]) -> Prelude.True;
+            (:) _ _ -> Prelude.False};
+   (:) x xs ->
+    case l2 of {
+     ([]) -> Prelude.False;
+     (:) y ys -> (Prelude.&&) (eq x y) (list_eqb eq xs ys)}}
+
+funid_eqb :: FunId -> FunId -> Prelude.Bool
+funid_eqb v1 v2 =
+  case v1 of {
+   (,) fid1 num1 ->
+    case v2 of {
+     (,) fid2 num2 ->
+      (Prelude.&&) ((Prelude.==) fid1 fid2) ((Prelude.==) num1 num2)}}
 
 val_eqb :: Val -> Val -> Prelude.Bool
 val_eqb e1 e2 =
@@ -1618,21 +1575,6 @@ list_less less eq a b =
        Prelude.True -> list_less less eq xs ys;
        Prelude.False -> less x y}}}
 
-list_equal :: (a1 -> a1 -> Prelude.Bool) -> (([]) a1) -> (([]) a1) ->
-              Prelude.Bool
-list_equal eq a b =
-  case a of {
-   ([]) -> case b of {
-            ([]) -> Prelude.True;
-            (:) _ _ -> Prelude.False};
-   (:) x xs ->
-    case b of {
-     ([]) -> Prelude.False;
-     (:) y ys ->
-      case eq x y of {
-       Prelude.True -> list_equal eq xs ys;
-       Prelude.False -> Prelude.False}}}
-
 val_ltb :: Val -> Val -> Prelude.Bool
 val_ltb k v =
   case k of {
@@ -1705,7 +1647,7 @@ val_ltb k v =
                          Prelude.False -> val_ltb x x'}}}}}}
              in list_less0 l l')
             ((Prelude.&&)
-              (list_equal val_eqb ((Prelude.map) Prelude.fst l)
+              (list_eqb val_eqb ((Prelude.map) Prelude.fst l)
                 ((Prelude.map) Prelude.fst l'))
               (let {
                 list_less0 l0 l'0 =
@@ -1806,74 +1748,14 @@ deflatten_list l =
      ([]) -> ([]);
      (:) y xs -> (:) ((,) x y) (deflatten_list xs)}}
 
-bvn_split :: N -> Bvn -> (,) Bvn Bvn
-bvn_split n b =
-  let {
-   front = bv_extract (bvn_n b)
-             ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
-               (bvn_n b) n)
-             n (bvn_val b)}
-  in
-  let {
-   rest = bv_extract (bvn_n b) N0
-            ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
-              (bvn_n b) n)
-            (bvn_val b)}
-  in
-  (,) (Bv_to_bvn n front) (Bv_to_bvn
-  ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
-    (bvn_n b) n)
-  rest)
-
-little_bv_to_Z :: N -> Bv -> Prelude.Integer
-little_bv_to_Z n bits =
-  let {
-   k = div
-         (add n (Npos ((\x -> 2 Prelude.* x Prelude.+ 1)
-           ((\x -> 2 Prelude.* x Prelude.+ 1) 1))))
-         (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
-         ((\x -> 2 Prelude.* x) 1))))}
-  in
-  let {
-   last_width = (\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
-                  n
-                  (mul (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
-                    ((\x -> 2 Prelude.* x) 1))))
-                    ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
-                      k (Npos 1)))}
-  in
-  let {v = bv_unsigned n bits} in
-  let {
-   last_digit = modulo0 v
-                  (pow ((\x -> x) ((\x -> 2 Prelude.* x) 1))
-                    (of_N last_width))}
-  in
-  let {
-   high_part = div0 v
-                 (pow ((\x -> x) ((\x -> 2 Prelude.* x) 1))
-                   (of_N last_width))}
-  in
-  let {
-   high_bytes = reverse
-                  (z_to_little_endian
-                    (of_N
-                      ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
-                        k (Npos 1)))
-                    ((\x -> x) ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
-                    ((\x -> 2 Prelude.* x) 1)))) high_part)}
-  in
-  little_endian_to_Z ((\x -> x) ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
-    ((\x -> 2 Prelude.* x) 1))))
-    ((Prelude.++) high_bytes ((:) last_digit ([])))
-
 decode_int :: N -> BinSign -> BinEnd -> Bv -> Prelude.Integer
-decode_int w sign0 endi bits =
+decode_int w sign endi bits =
   let {
    raw = case endi of {
           LittleEndian -> z_to_bv w (little_bv_to_Z w bits);
           _ -> bits}}
   in
-  case sign0 of {
+  case sign of {
    Signed -> bv_signed w raw;
    Unsigned -> bv_unsigned w raw}
 
@@ -1903,12 +1785,12 @@ match_and f r1 r2 =
    NotSupported -> NotSupported}
 
 decode_bits :: Bvn -> BinType -> N -> BinSign -> BinEnd -> Match Val
-decode_bits bits type1 unit1 sign0 endi =
-  case type1 of {
+decode_bits bits type0 unit0 sign endi =
+  case type0 of {
    IntType -> Matches (VLit (Integer
-    (decode_int (bvn_n bits) sign0 endi (bvn_val bits))));
+    (decode_int (bvn_n bits) sign endi (bvn_val bits))));
    BinaryType ->
-    case eqb (modulo (bvn_n bits) unit1) N0 of {
+    case eqb (modulo (bvn_n bits) unit0) N0 of {
      Prelude.True -> Matches (VBitstring bits);
      Prelude.False -> NotMatches};
    BitstringType -> Matches (VBitstring bits);
@@ -1985,21 +1867,19 @@ match_pattern p e =
             Prelude.False -> NotMatches};
           (:) s segs0 ->
            case s of {
-            Build_Segment val0 size0 unit1 type1 sign0 endi ->
-             case size0 of {
-              VLit size1 ->
-               case (Prelude.&&) (null segs0)
-                      ((Prelude.==) size1 (Atom "all")) of {
+            Build_Segment pv seg_size0 u ty sg endi ->
+             case seg_size0 of {
+              VLit sz ->
+               case (Prelude.&&) (null segs0) ((Prelude.==) sz (Atom "all")) of {
                 Prelude.True ->
-                 bind_match
-                   (decode_bits bits0 type1 (of_nat unit1) sign0 endi)
-                   (match_pattern val0);
+                 bind_match (decode_bits bits0 ty (of_nat u) sg endi)
+                   (match_pattern pv);
                 Prelude.False ->
-                 case size1 of {
+                 case sz of {
                   Atom _ -> NotMatches;
-                  Integer size2 ->
-                   let {total = mul (to_N size2) (of_nat unit1)} in
-                   case (Prelude.||) ((Prelude.<) size2 0)
+                  Integer n ->
+                   let {total = mul (to_N n) (of_nat u)} in
+                   case (Prelude.||) ((Prelude.<) n 0)
                           (ltb0 (bvn_n bits0) total) of {
                     Prelude.True -> NotMatches;
                     Prelude.False ->
@@ -2007,9 +1887,8 @@ match_pattern p e =
                       (,) front rest ->
                        match_and (Prelude.++)
                          (bind_match
-                           (decode_bits front type1 (of_nat unit1) sign0
-                             endi)
-                           (match_pattern val0))
+                           (decode_bits front ty (of_nat u) sg endi)
+                           (match_pattern pv))
                          (match_segs segs0 rest)}}}};
               _ -> NotMatches}}}}
       in match_segs segs bits;
@@ -2025,12 +1904,7 @@ match_pattern_list pl vl =
     case vl of {
      ([]) -> NotMatches;
      (:) v vs ->
-      case match_pattern p v of {
-       Matches vs' ->
-        case match_pattern_list ps vs of {
-         Matches vs'' -> Matches ((Prelude.++) vs' vs'');
-         x -> x};
-       x -> x}}}
+      match_and (Prelude.++) (match_pattern p v) (match_pattern_list ps vs)}}
 
 data SideEffectId =
    Input
@@ -2038,33 +1912,6 @@ data SideEffectId =
  | AtomCreation
 
 type SideEffect = (,) SideEffectId (([]) Val)
-
-string_of_uint :: Uint -> Prelude.String
-string_of_uint d =
-  case d of {
-   Nil -> "";
-   D0 d0 -> (:) '0' (string_of_uint d0);
-   D1 d0 -> (:) '1' (string_of_uint d0);
-   D2 d0 -> (:) '2' (string_of_uint d0);
-   D3 d0 -> (:) '3' (string_of_uint d0);
-   D4 d0 -> (:) '4' (string_of_uint d0);
-   D5 d0 -> (:) '5' (string_of_uint d0);
-   D6 d0 -> (:) '6' (string_of_uint d0);
-   D7 d0 -> (:) '7' (string_of_uint d0);
-   D8 d0 -> (:) '8' (string_of_uint d0);
-   D9 d0 -> (:) '9' (string_of_uint d0)}
-
-string_of_uint0 :: Uint -> Prelude.String
-string_of_uint0 d =
-  case d of {
-   Nil -> "0";
-   _ -> string_of_uint d}
-
-string_of_int :: Signed_int -> Prelude.String
-string_of_int d =
-  case d of {
-   Pos d0 -> string_of_uint0 d0;
-   Neg d0 -> (:) '-' (string_of_uint0 d0)}
 
 data PrimopCode =
    PMatchFail
@@ -3862,17 +3709,35 @@ eval_split v1 v2 =
      Atom _ -> RExc
       (badarg (VTuple ((:) (VLit (Atom "split")) ((:) v1 ((:) v2 ([]))))));
      Integer i ->
-      case (Prelude.<) i 0 of {
-       Prelude.True -> RExc
-        (badarg (VTuple ((:) (VLit (Atom "split")) ((:) v1 ((:) v2 ([]))))));
-       Prelude.False ->
-        case split_cons ((Prelude.id) i) v2 of {
-         Prelude.Just p ->
-          case p of {
-           (,) v3 v4 -> RValSeq ((:) (VTuple ((:) v3 ((:) v4 ([])))) ([]))};
-         Prelude.Nothing -> RExc
+      case v2 of {
+       VNil ->
+        case (Prelude.<) i 0 of {
+         Prelude.True -> RExc
           (badarg (VTuple ((:) (VLit (Atom "split")) ((:) v1 ((:) v2
-            ([]))))))}}};
+            ([]))))));
+         Prelude.False ->
+          case split_cons ((Prelude.id) i) v2 of {
+           Prelude.Just p ->
+            case p of {
+             (,) l1 l2 -> RValSeq ((:) (VTuple ((:) l1 ((:) l2 ([])))) ([]))};
+           Prelude.Nothing -> RExc
+            (badarg (VTuple ((:) (VLit (Atom "split")) ((:) v1 ((:) v2
+              ([]))))))}};
+       VCons _ _ ->
+        case (Prelude.<) i 0 of {
+         Prelude.True -> RExc
+          (badarg (VTuple ((:) (VLit (Atom "split")) ((:) v1 ((:) v2
+            ([]))))));
+         Prelude.False ->
+          case split_cons ((Prelude.id) i) v2 of {
+           Prelude.Just p ->
+            case p of {
+             (,) l1 l2 -> RValSeq ((:) (VTuple ((:) l1 ((:) l2 ([])))) ([]))};
+           Prelude.Nothing -> RExc
+            (badarg (VTuple ((:) (VLit (Atom "split")) ((:) v1 ((:) v2
+              ([]))))))}};
+       _ -> RExc
+        (badarg (VTuple ((:) (VLit (Atom "split")) ((:) v1 ((:) v2 ([]))))))}};
    _ -> RExc
     (badarg (VTuple ((:) (VLit (Atom "split")) ((:) v1 ((:) v2 ([]))))))}
 
@@ -3968,8 +3833,44 @@ mk_ascii_list l =
       case l0 of {
        Atom _ -> Prelude.Nothing;
        Integer v1 ->
-        case mk_ascii_list v2 of {
-         Prelude.Just s -> Prelude.Just ((:) (ascii_of_nat ((Prelude.id) v1))
+        case (Prelude.&&) ((Prelude.<=) 0 v1)
+               ((Prelude.<=) v1 ((\x -> x) ((\x -> 2 Prelude.* x Prelude.+ 1)
+                 ((\x -> 2 Prelude.* x Prelude.+ 1)
+                 ((\x -> 2 Prelude.* x Prelude.+ 1)
+                 ((\x -> 2 Prelude.* x Prelude.+ 1)
+                 ((\x -> 2 Prelude.* x Prelude.+ 1)
+                 ((\x -> 2 Prelude.* x Prelude.+ 1)
+                 ((\x -> 2 Prelude.* x Prelude.+ 1) 1))))))))) of {
+         Prelude.True ->
+          case mk_ascii_list v2 of {
+           Prelude.Just s -> Prelude.Just ((:)
+            (ascii_of_nat ((Prelude.id) v1)) s);
+           Prelude.Nothing -> Prelude.Nothing};
+         Prelude.False -> Prelude.Nothing}};
+     _ -> Prelude.Nothing};
+   _ -> Prelude.Nothing}
+
+mk_byte_list :: Val -> Prelude.Maybe (([]) Prelude.Char)
+mk_byte_list l =
+  case l of {
+   VNil -> Prelude.Just ([]);
+   VCons hd v2 ->
+    case hd of {
+     VLit l0 ->
+      case l0 of {
+       Atom _ -> Prelude.Nothing;
+       Integer v1 ->
+        case mk_byte_list v2 of {
+         Prelude.Just s -> Prelude.Just ((:)
+          (ascii_of_nat
+            ((Prelude.id)
+              (land1 v1 ((\x -> x) ((\x -> 2 Prelude.* x Prelude.+ 1)
+                ((\x -> 2 Prelude.* x Prelude.+ 1)
+                ((\x -> 2 Prelude.* x Prelude.+ 1)
+                ((\x -> 2 Prelude.* x Prelude.+ 1)
+                ((\x -> 2 Prelude.* x Prelude.+ 1)
+                ((\x -> 2 Prelude.* x Prelude.+ 1)
+                ((\x -> 2 Prelude.* x Prelude.+ 1) 1)))))))))))
           s);
          Prelude.Nothing -> Prelude.Nothing}};
      _ -> Prelude.Nothing};
@@ -4827,7 +4728,7 @@ eval_elem_tuple mname fname params =
                    fN (Prelude.negate n))
                     (\_ -> RExc
                     (badarg (VTuple ((:) (VLit (Atom fname)) ((:) (VLit
-                      (Integer i)) ((:) (VTuple l) ([])))))))
+                      (Integer i)) ((:) (VTuple l) ((:) v3 ([]))))))))
                     (\p ->
                     case replace_nth_error l (pred ((Prelude.id) p)) v3 of {
                      Prelude.Just l' -> RValSeq ((:) (VTuple l') ([]));
@@ -4836,7 +4737,7 @@ eval_elem_tuple mname fname params =
                         (Integer i)) ((:) (VTuple l) ((:) v3 ([])))))))})
                     (\_ -> RExc
                     (badarg (VTuple ((:) (VLit (Atom fname)) ((:) (VLit
-                      (Integer i)) ((:) (VTuple l) ([])))))))
+                      (Integer i)) ((:) (VTuple l) ((:) v3 ([]))))))))
                     i;
                  (:) _ _ -> RExc (undef (VLit (Atom fname)))}};
              VMap _ ->
@@ -5166,15 +5067,8 @@ eval_tuple_bifs mname fname params =
         case l0 of {
          ([]) -> RValSeq ((:) (VLit (Integer
           (of_N
-            (add
-              (div (bvn_n b) (Npos ((\x -> 2 Prelude.* x)
-                ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x) 1)))))
-              (case eqb
-                      (modulo (bvn_n b) (Npos ((\x -> 2 Prelude.* x)
-                        ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x) 1)))))
-                      N0 of {
-                Prelude.True -> N0;
-                Prelude.False -> Npos 1})))))
+            (div (bvn_n b) (Npos ((\x -> 2 Prelude.* x)
+              ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x) 1))))))))
           ([]));
          (:) _ _ -> RExc (undef (VLit (Atom fname)))};
        _ ->
@@ -5182,470 +5076,6 @@ eval_tuple_bifs mname fname params =
          ([]) -> RExc
           (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v ([])))));
          (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
-   _ -> RExc (undef (VLit (Atom fname)))}
-
-eval_check :: Prelude.String -> Prelude.String -> (([]) Val) -> Redex
-eval_check mname fname params =
-  case convert_string_to_code ((,) mname fname) of {
-   BIsNumber ->
-    case params of {
-     ([]) -> RExc (undef (VLit (Atom fname)));
-     (:) v l ->
-      case v of {
-       VLit l0 ->
-        case l0 of {
-         Atom _ ->
-          case l of {
-           ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-           (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-         Integer _ ->
-          case l of {
-           ([]) -> RValSeq ((:) (VLit (Atom "true")) ([]));
-           (:) _ _ -> RExc (undef (VLit (Atom fname)))}};
-       VTuple _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VMap _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
-   BIsInteger ->
-    case params of {
-     ([]) -> RExc (undef (VLit (Atom fname)));
-     (:) v l ->
-      case v of {
-       VLit l0 ->
-        case l0 of {
-         Atom _ ->
-          case l of {
-           ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-           (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-         Integer _ ->
-          case l of {
-           ([]) -> RValSeq ((:) (VLit (Atom "true")) ([]));
-           (:) _ _ -> RExc (undef (VLit (Atom fname)))}};
-       VTuple _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VMap _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
-   BIsAtom ->
-    case params of {
-     ([]) -> RExc (undef (VLit (Atom fname)));
-     (:) v l ->
-      case v of {
-       VLit l0 ->
-        case l0 of {
-         Atom _ ->
-          case l of {
-           ([]) -> RValSeq ((:) (VLit (Atom "true")) ([]));
-           (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-         Integer _ ->
-          case l of {
-           ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-           (:) _ _ -> RExc (undef (VLit (Atom fname)))}};
-       VTuple _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VMap _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
-   BIsBoolean ->
-    case params of {
-     ([]) -> RExc (undef (VLit (Atom fname)));
-     (:) v l ->
-      case l of {
-       ([]) ->
-        case (Prelude.||) (val_eqb v (VLit (Atom "true")))
-               (val_eqb v (VLit (Atom "false"))) of {
-         Prelude.True -> RValSeq ((:) (VLit (Atom "true")) ([]));
-         Prelude.False -> RValSeq ((:) (VLit (Atom "false")) ([]))};
-       (:) _ _ -> RExc (undef (VLit (Atom fname)))}};
-   BIsBinary ->
-    case params of {
-     ([]) -> RExc (undef (VLit (Atom fname)));
-     (:) v l ->
-      case v of {
-       VLit _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VTuple _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VMap _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VBitstring b ->
-        case l of {
-         ([]) ->
-          case eqb
-                 (modulo (bvn_n b) (Npos ((\x -> 2 Prelude.* x)
-                   ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x) 1)))))
-                 N0 of {
-           Prelude.True -> RValSeq ((:) (VLit (Atom "true")) ([]));
-           Prelude.False -> RValSeq ((:) (VLit (Atom "false")) ([]))};
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
-   BIsBitstring ->
-    case params of {
-     ([]) -> RExc (undef (VLit (Atom fname)));
-     (:) v l ->
-      case v of {
-       VLit _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VTuple _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VMap _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VBitstring _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "true")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
-   BIsList ->
-    case params of {
-     ([]) -> RExc (undef (VLit (Atom fname)));
-     (:) v l ->
-      case v of {
-       VNil ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "true")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VLit _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VCons _ _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "true")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VTuple _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VMap _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
-   BIsTuple ->
-    case params of {
-     ([]) -> RExc (undef (VLit (Atom fname)));
-     (:) v l ->
-      case v of {
-       VLit _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VTuple _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "true")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VMap _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
-   BIsFunction ->
-    case params of {
-     ([]) -> RExc (undef (VLit (Atom fname)));
-     (:) v1 l ->
-      case v1 of {
-       VLit _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) v2 l1 ->
-          case v2 of {
-           VLit l2 ->
-            case l2 of {
-             Atom _ ->
-              case l1 of {
-               ([]) -> RExc
-                (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                  ([]))))));
-               (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-             Integer n ->
-              case l1 of {
-               ([]) ->
-                case (Prelude.<) n 0 of {
-                 Prelude.True -> RExc
-                  (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) (VLit
-                    (Integer n)) ([]))))));
-                 Prelude.False -> RValSeq ((:) (VLit (Atom "false")) ([]))};
-               (:) _ _ -> RExc (undef (VLit (Atom fname)))}};
-           VTuple _ ->
-            case l1 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-           VMap _ ->
-            case l1 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-           _ ->
-            case l1 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
-       VTuple _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) v2 l1 ->
-          case v2 of {
-           VLit l2 ->
-            case l2 of {
-             Atom _ ->
-              case l1 of {
-               ([]) -> RExc
-                (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                  ([]))))));
-               (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-             Integer n ->
-              case l1 of {
-               ([]) ->
-                case (Prelude.<) n 0 of {
-                 Prelude.True -> RExc
-                  (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) (VLit
-                    (Integer n)) ([]))))));
-                 Prelude.False -> RValSeq ((:) (VLit (Atom "false")) ([]))};
-               (:) _ _ -> RExc (undef (VLit (Atom fname)))}};
-           VTuple _ ->
-            case l1 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-           VMap _ ->
-            case l1 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-           _ ->
-            case l1 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
-       VMap _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) v2 l1 ->
-          case v2 of {
-           VLit l2 ->
-            case l2 of {
-             Atom _ ->
-              case l1 of {
-               ([]) -> RExc
-                (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                  ([]))))));
-               (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-             Integer n ->
-              case l1 of {
-               ([]) ->
-                case (Prelude.<) n 0 of {
-                 Prelude.True -> RExc
-                  (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) (VLit
-                    (Integer n)) ([]))))));
-                 Prelude.False -> RValSeq ((:) (VLit (Atom "false")) ([]))};
-               (:) _ _ -> RExc (undef (VLit (Atom fname)))}};
-           VTuple _ ->
-            case l1 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-           VMap _ ->
-            case l1 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-           _ ->
-            case l1 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
-       VClos ext id params0 e ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "true")) ([]));
-         (:) v2 l0 ->
-          case v2 of {
-           VLit l1 ->
-            case l1 of {
-             Atom _ ->
-              case l0 of {
-               ([]) -> RExc
-                (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                  ([]))))));
-               (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-             Integer n ->
-              case l0 of {
-               ([]) ->
-                case (Prelude.<) n 0 of {
-                 Prelude.True -> RExc
-                  (badarg (VTuple ((:) (VLit (Atom fname)) ((:) (VClos ext id
-                    params0 e) ((:) (VLit (Integer n)) ([]))))));
-                 Prelude.False ->
-                  case (Prelude.==) ((Prelude.id) params0) n of {
-                   Prelude.True -> RValSeq ((:) (VLit (Atom "true")) ([]));
-                   Prelude.False -> RValSeq ((:) (VLit (Atom "false")) ([]))}};
-               (:) _ _ -> RExc (undef (VLit (Atom fname)))}};
-           VTuple _ ->
-            case l0 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-           VMap _ ->
-            case l0 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-           _ ->
-            case l0 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
-       _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) v2 l0 ->
-          case v2 of {
-           VLit l1 ->
-            case l1 of {
-             Atom _ ->
-              case l0 of {
-               ([]) -> RExc
-                (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                  ([]))))));
-               (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-             Integer n ->
-              case l0 of {
-               ([]) ->
-                case (Prelude.<) n 0 of {
-                 Prelude.True -> RExc
-                  (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) (VLit
-                    (Integer n)) ([]))))));
-                 Prelude.False -> RValSeq ((:) (VLit (Atom "false")) ([]))};
-               (:) _ _ -> RExc (undef (VLit (Atom fname)))}};
-           VTuple _ ->
-            case l0 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-           VMap _ ->
-            case l0 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-           _ ->
-            case l0 of {
-             ([]) -> RExc
-              (badarg (VTuple ((:) (VLit (Atom fname)) ((:) v1 ((:) v2
-                ([]))))));
-             (:) _ _ -> RExc (undef (VLit (Atom fname)))}}}}};
-   BIsMap ->
-    case params of {
-     ([]) -> RExc (undef (VLit (Atom fname)));
-     (:) v l ->
-      case v of {
-       VLit _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VTuple _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VMap _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "true")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
-   BIsPid ->
-    case params of {
-     ([]) -> RExc (undef (VLit (Atom fname)));
-     (:) v l ->
-      case v of {
-       VLit _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VPid _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "true")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VTuple _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       VMap _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))};
-       _ ->
-        case l of {
-         ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-         (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
-   BIsPort ->
-    case params of {
-     ([]) -> RExc (undef (VLit (Atom fname)));
-     (:) _ l ->
-      case l of {
-       ([]) -> RValSeq ((:) (VLit (Atom "false")) ([]));
-       (:) _ _ -> RExc (undef (VLit (Atom fname)))}};
    _ -> RExc (undef (VLit (Atom fname)))}
 
 eval_error :: Prelude.String -> Prelude.String -> (([]) Val) -> Prelude.Maybe
@@ -5690,17 +5120,17 @@ eval_primop_error fname params =
    PMatchFail ->
     case params of {
      ([]) -> Prelude.Nothing;
-     (:) val0 l ->
-      case val0 of {
+     (:) val l ->
+      case val of {
        VLit _ ->
         case l of {
-         ([]) -> Prelude.Just ((,) ((,) Error val0) VNil);
+         ([]) -> Prelude.Just ((,) ((,) Error val) VNil);
          (:) _ _ -> Prelude.Nothing};
        VTuple l0 ->
         case l0 of {
          ([]) ->
           case l of {
-           ([]) -> Prelude.Just ((,) ((,) Error val0) VNil);
+           ([]) -> Prelude.Just ((,) ((,) Error val) VNil);
            (:) _ _ -> Prelude.Nothing};
          (:) v args ->
           case v of {
@@ -5718,27 +5148,27 @@ eval_primop_error fname params =
                (:) _ _ -> Prelude.Nothing};
              Integer _ ->
               case l of {
-               ([]) -> Prelude.Just ((,) ((,) Error val0) VNil);
+               ([]) -> Prelude.Just ((,) ((,) Error val) VNil);
                (:) _ _ -> Prelude.Nothing}};
            VTuple _ ->
             case l of {
-             ([]) -> Prelude.Just ((,) ((,) Error val0) VNil);
+             ([]) -> Prelude.Just ((,) ((,) Error val) VNil);
              (:) _ _ -> Prelude.Nothing};
            VMap _ ->
             case l of {
-             ([]) -> Prelude.Just ((,) ((,) Error val0) VNil);
+             ([]) -> Prelude.Just ((,) ((,) Error val) VNil);
              (:) _ _ -> Prelude.Nothing};
            _ ->
             case l of {
-             ([]) -> Prelude.Just ((,) ((,) Error val0) VNil);
+             ([]) -> Prelude.Just ((,) ((,) Error val) VNil);
              (:) _ _ -> Prelude.Nothing}}};
        VMap _ ->
         case l of {
-         ([]) -> Prelude.Just ((,) ((,) Error val0) VNil);
+         ([]) -> Prelude.Just ((,) ((,) Error val) VNil);
          (:) _ _ -> Prelude.Nothing};
        _ ->
         case l of {
-         ([]) -> Prelude.Just ((,) ((,) Error val0) VNil);
+         ([]) -> Prelude.Just ((,) ((,) Error val) VNil);
          (:) _ _ -> Prelude.Nothing}}};
    PRaise ->
     case params of {
@@ -5778,25 +5208,40 @@ eval_concurrent mname fname params =
      (:) _ l ->
       case l of {
        ([]) -> Prelude.Just (undef (VLit (Atom fname)));
-       (:) _ _ -> Prelude.Nothing}};
+       (:) _ l0 ->
+        case l0 of {
+         ([]) -> Prelude.Nothing;
+         (:) _ _ -> Prelude.Just (undef (VLit (Atom fname)))}}};
    BSpawn ->
     case params of {
      ([]) -> Prelude.Just (undef (VLit (Atom fname)));
      (:) _ l ->
       case l of {
        ([]) -> Prelude.Just (undef (VLit (Atom fname)));
-       (:) _ _ -> Prelude.Nothing}};
+       (:) _ l0 ->
+        case l0 of {
+         ([]) -> Prelude.Nothing;
+         (:) _ _ -> Prelude.Just (undef (VLit (Atom fname)))}}};
    BSpawnLink ->
     case params of {
      ([]) -> Prelude.Just (undef (VLit (Atom fname)));
      (:) _ l ->
       case l of {
        ([]) -> Prelude.Just (undef (VLit (Atom fname)));
-       (:) _ _ -> Prelude.Nothing}};
+       (:) _ l0 ->
+        case l0 of {
+         ([]) -> Prelude.Nothing;
+         (:) _ _ -> Prelude.Just (undef (VLit (Atom fname)))}}};
    BProcessFlag ->
     case params of {
      ([]) -> Prelude.Just (undef (VLit (Atom fname)));
-     (:) _ _ -> Prelude.Nothing};
+     (:) _ l ->
+      case l of {
+       ([]) -> Prelude.Just (undef (VLit (Atom fname)));
+       (:) _ l0 ->
+        case l0 of {
+         ([]) -> Prelude.Nothing;
+         (:) _ _ -> Prelude.Just (undef (VLit (Atom fname)))}}};
    BSelf ->
     case params of {
      ([]) -> Prelude.Nothing;
@@ -5804,11 +5249,17 @@ eval_concurrent mname fname params =
    BLink ->
     case params of {
      ([]) -> Prelude.Just (undef (VLit (Atom fname)));
-     (:) _ _ -> Prelude.Nothing};
+     (:) _ l ->
+      case l of {
+       ([]) -> Prelude.Nothing;
+       (:) _ _ -> Prelude.Just (undef (VLit (Atom fname)))}};
    BUnLink ->
     case params of {
      ([]) -> Prelude.Just (undef (VLit (Atom fname)));
-     (:) _ _ -> Prelude.Nothing};
+     (:) _ l ->
+      case l of {
+       ([]) -> Prelude.Nothing;
+       (:) _ _ -> Prelude.Just (undef (VLit (Atom fname)))}};
    _ -> Prelude.Just (undef (VLit (Atom fname)))}
 
 eval_map_bifs :: Prelude.String -> Prelude.String -> (([]) Val) -> Redex
@@ -5854,9 +5305,7 @@ eval_map_bifs mname fname params =
             case map of {
              VMap contents -> RValSeq ((:) (VMap
               (map_put key value contents)) ([]));
-             _ -> RExc
-              (badmap (VTuple ((:) (VLit (Atom "put")) ((:) key ((:) value
-                ((:) map ([])))))))};
+             _ -> RExc (badmap map)};
            (:) _ _ -> RExc (undef (VLit (Atom fname)))}}}};
    BMapSize ->
     case params of {
@@ -5923,18 +5372,7 @@ eval_bin_size mname fname params =
          (:) _ _ -> RExc (undef (VLit (Atom fname)))};
        VBitstring b ->
         case l of {
-         ([]) -> RValSeq ((:) (VLit (Integer
-          (of_N
-            (add
-              (div (bvn_n b) (Npos ((\x -> 2 Prelude.* x)
-                ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x) 1)))))
-              (case eqb
-                      (modulo (bvn_n b) (Npos ((\x -> 2 Prelude.* x)
-                        ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x) 1)))))
-                      N0 of {
-                Prelude.True -> N0;
-                Prelude.False -> Npos 1})))))
-          ([]));
+         ([]) -> RValSeq ((:) (VLit (Integer (of_N (bvn_byte_size b)))) ([]));
          (:) _ _ -> RExc (undef (VLit (Atom fname)))};
        _ ->
         case l of {
@@ -5972,55 +5410,8 @@ eval_bin_size mname fname params =
          (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
    _ -> RExc (undef (VLit (Atom fname)))}
 
-z_to_bv_little :: N -> Prelude.Integer -> Bv
-z_to_bv_little n z =
-  let {
-   k = div
-         (add n (Npos ((\x -> 2 Prelude.* x Prelude.+ 1)
-           ((\x -> 2 Prelude.* x Prelude.+ 1) 1))))
-         (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
-         ((\x -> 2 Prelude.* x) 1))))}
-  in
-  let {
-   last_width = (\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
-                  n
-                  (mul (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
-                    ((\x -> 2 Prelude.* x) 1))))
-                    ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
-                      k (Npos 1)))}
-  in
-  let {
-   high_bytes = z_to_little_endian
-                  (of_N
-                    ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
-                      k (Npos 1)))
-                  ((\x -> x) ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
-                  ((\x -> 2 Prelude.* x) 1)))) z}
-  in
-  let {
-   high_part = little_endian_to_Z ((\x -> x) ((\x -> 2 Prelude.* x)
-                 ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x) 1))))
-                 (reverse high_bytes)}
-  in
-  let {
-   last_digit = modulo0
-                  (shiftr z
-                    (of_N
-                      (mul (Npos ((\x -> 2 Prelude.* x)
-                        ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x) 1))))
-                        ((\n m -> case n of { N0 -> N0; Npos a -> case m of { N0 -> n; Npos b -> if a Prelude.> b then Npos (a Prelude.- b) else N0 } })
-                          k (Npos 1)))))
-                  (pow ((\x -> x) ((\x -> 2 Prelude.* x) 1))
-                    (of_N last_width))}
-  in
-  z_to_bv n
-    ((Prelude.+)
-      ((Prelude.*) high_part
-        (pow ((\x -> x) ((\x -> 2 Prelude.* x) 1)) (of_N last_width)))
-      last_digit)
-
 get_bin_size :: Val -> Prelude.Integer -> N -> Prelude.Maybe N
-get_bin_size v unit1 default0 =
+get_bin_size v unit0 default0 =
   case v of {
    VLit l ->
     case l of {
@@ -6032,49 +5423,49 @@ get_bin_size v unit1 default0 =
      Integer x ->
       case (Prelude.<) x 0 of {
        Prelude.True -> Prelude.Nothing;
-       Prelude.False -> Prelude.Just (mul (abs_N x) (of_nat unit1))}};
+       Prelude.False -> Prelude.Just (mul (abs_N x) (of_nat unit0))}};
    _ -> Prelude.Nothing}
 
 segment_to_bitstring :: Val -> Val -> Prelude.Integer -> BinType -> BinEnd ->
                         Prelude.Maybe Redex
-segment_to_bitstring v size0 unit1 type1 endian0 =
-  case type1 of {
+segment_to_bitstring v size unit0 type0 endian =
+  case type0 of {
    IntType ->
-    case size0 of {
+    case size of {
      VLit l ->
       case l of {
        Atom _ -> Prelude.Just (RExc
         (badarg (VTuple ((:) (VLit (Atom "eval_bits")) ((:) (VTuple ((:) v
-          ((:) size0 ([])))) ([]))))));
+          ((:) size ([])))) ([]))))));
        Integer vsize ->
         case (Prelude.<) vsize 0 of {
          Prelude.True -> Prelude.Just (RExc
           (badarg (VTuple ((:) (VLit (Atom "eval_bits")) ((:) (VTuple ((:) v
-            ((:) size0 ([])))) ([]))))));
+            ((:) size ([])))) ([]))))));
          Prelude.False ->
-          let {fullsize = mul (abs_N vsize) (of_nat unit1)} in
+          let {fullsize = mul (abs_N vsize) (of_nat unit0)} in
           case v of {
            VLit l0 ->
             case l0 of {
              Atom _ -> Prelude.Just (RExc
               (badarg (VTuple ((:) (VLit (Atom "eval_bits")) ((:) (VTuple
-                ((:) v ((:) size0 ([])))) ([]))))));
+                ((:) v ((:) size ([])))) ([]))))));
              Integer x ->
-              case endian0 of {
+              case endian of {
                LittleEndian -> Prelude.Just (RValSeq ((:) (VBitstring
                 (Bv_to_bvn fullsize (z_to_bv_little fullsize x))) ([])));
                _ -> Prelude.Just (RValSeq ((:) (VBitstring (Bv_to_bvn
                 fullsize (z_to_bv fullsize x))) ([])))}};
            _ -> Prelude.Just (RExc
             (badarg (VTuple ((:) (VLit (Atom "eval_bits")) ((:) (VTuple ((:)
-              v ((:) size0 ([])))) ([]))))))}}};
+              v ((:) size ([])))) ([]))))))}}};
      _ -> Prelude.Just (RExc
       (badarg (VTuple ((:) (VLit (Atom "eval_bits")) ((:) (VTuple ((:) v ((:)
-        size0 ([])))) ([]))))))};
+        size ([])))) ([]))))))};
    BinaryType ->
     case v of {
      VBitstring bits ->
-      case get_bin_size size0 unit1 (bvn_n bits) of {
+      case get_bin_size size unit0 (bvn_n bits) of {
        Prelude.Just fullsize ->
         case (Prelude.&&)
                (eqb
@@ -6091,19 +5482,19 @@ segment_to_bitstring v size0 unit1 type1 endian0 =
           ([])));
          Prelude.False -> Prelude.Just (RExc
           (badarg (VTuple ((:) (VLit (Atom "eval_bits")) ((:) (VTuple ((:) v
-            ((:) size0 ([])))) ([]))))))};
+            ((:) size ([])))) ([]))))))};
        Prelude.Nothing -> Prelude.Just (RExc
         (badarg (VTuple ((:) (VLit (Atom "eval_bits")) ((:) (VTuple ((:) v
-          ((:) size0 ([])))) ([]))))))};
+          ((:) size ([])))) ([]))))))};
      _ -> Prelude.Just (RExc
       (badarg (VTuple ((:) (VLit (Atom "eval_bits")) ((:) (VTuple ((:) v ((:)
-        size0 ([])))) ([]))))))};
+        size ([])))) ([]))))))};
    BitstringType ->
-    case (Prelude.==) unit1 (Prelude.succ 0) of {
+    case (Prelude.==) unit0 (Prelude.succ 0) of {
      Prelude.True ->
       case v of {
        VBitstring bits ->
-        case get_bin_size size0 unit1 (bvn_n bits) of {
+        case get_bin_size size unit0 (bvn_n bits) of {
          Prelude.Just fullsize ->
           case (Prelude.<=) (to_nat fullsize) (to_nat (bvn_n bits)) of {
            Prelude.True -> Prelude.Just (RValSeq ((:) (VBitstring (Bv_to_bvn
@@ -6115,35 +5506,17 @@ segment_to_bitstring v size0 unit1 type1 endian0 =
             ([])));
            Prelude.False -> Prelude.Just (RExc
             (badarg (VTuple ((:) (VLit (Atom "eval_bits")) ((:) (VTuple ((:)
-              v ((:) size0 ([])))) ([]))))))};
+              v ((:) size ([])))) ([]))))))};
          Prelude.Nothing -> Prelude.Just (RExc
           (badarg (VTuple ((:) (VLit (Atom "eval_bits")) ((:) (VTuple ((:) v
-            ((:) size0 ([])))) ([]))))))};
+            ((:) size ([])))) ([]))))))};
        _ -> Prelude.Just (RExc
         (badarg (VTuple ((:) (VLit (Atom "eval_bits")) ((:) (VTuple ((:) v
-          ((:) size0 ([])))) ([]))))))};
+          ((:) size ([])))) ([]))))))};
      Prelude.False -> Prelude.Just (RExc
       (badarg (VTuple ((:) (VLit (Atom "eval_bits")) ((:) (VTuple ((:) v ((:)
-        size0 ([])))) ([]))))))};
+        size ([])))) ([]))))))};
    _ -> Prelude.Nothing}
-
-bvn_to_bytes :: Bvn -> (,) (([]) Prelude.Integer) Bvn
-bvn_to_bytes b =
-  let {n = bvn_n b} in
-  let {
-   r = modulo n (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
-         ((\x -> 2 Prelude.* x) 1))))}
-  in
-  let {
-   m = div n (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
-         ((\x -> 2 Prelude.* x) 1))))}
-  in
-  (,)
-  (reverse
-    (z_to_little_endian (of_N m) ((\x -> x) ((\x -> 2 Prelude.* x)
-      ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x) 1))))
-      (shiftr (bvn_unsigned b) (of_N r))))
-  (Bv_to_bvn r (bv_extract (bvn_n b) N0 r (bvn_val b)))
 
 eval_bin_to_list :: Prelude.String -> Prelude.String -> (([]) Val) -> Redex
 eval_bin_to_list mname fname params =
@@ -6236,35 +5609,6 @@ eval_bin_to_list mname fname params =
          (:) _ _ -> RExc (undef (VLit (Atom fname)))}}};
    _ -> RExc (undef (VLit (Atom fname)))}
 
-bvn_empty :: Bvn
-bvn_empty =
-  Bv_to_bvn N0 (z_to_bv N0 0)
-
-bvn_app :: Bvn -> Bvn -> Bvn
-bvn_app a b =
-  Bv_to_bvn (add (bvn_n a) (bvn_n b))
-    (bv_concat (add (bvn_n a) (bvn_n b)) (bvn_n a) (bvn_n b) (bvn_val a)
-      (bvn_val b))
-
-bvn_byte :: Prelude.Integer -> Bvn
-bvn_byte z =
-  Bv_to_bvn (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
-    ((\x -> 2 Prelude.* x) 1))))
-    (z_to_bv (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
-      ((\x -> 2 Prelude.* x) 1)))) z)
-
-bvn_aligned :: Bvn -> Prelude.Bool
-bvn_aligned b =
-  eqb
-    (modulo (bvn_n b) (Npos ((\x -> 2 Prelude.* x) ((\x -> 2 Prelude.* x)
-      ((\x -> 2 Prelude.* x) 1)))))
-    N0
-
-bvn_to_chars :: Bvn -> ([]) Prelude.Char
-bvn_to_chars b =
-  (Prelude.map) (\z -> ascii_of_nat ((Prelude.id) z))
-    (Prelude.fst (bvn_to_bytes b))
-
 iolist_bits :: Val -> Prelude.Maybe Bvn
 iolist_bits v =
   case v of {
@@ -6314,7 +5658,7 @@ eval_conversion mname fname params =
      (:) v1 l ->
       case l of {
        ([]) ->
-        case mk_ascii_list v1 of {
+        case mk_byte_list v1 of {
          Prelude.Just cs ->
           case parse_integer (Prelude.succ (Prelude.succ (Prelude.succ
                  (Prelude.succ (Prelude.succ (Prelude.succ (Prelude.succ
@@ -6342,7 +5686,7 @@ eval_conversion mname fname params =
            Integer base ->
             case l0 of {
              ([]) ->
-              case mk_ascii_list v1 of {
+              case mk_byte_list v1 of {
                Prelude.Just cs ->
                 case parse_integer ((Prelude.id) base) cs of {
                  Prelude.Just z -> (,) (RValSeq ((:) (VLit (Integer z))
@@ -6990,15 +6334,12 @@ type FrameStack = ([]) Frame
 construct_bitstring :: (([]) Val) -> Prelude.Maybe Bvn
 construct_bitstring l =
   case l of {
-   ([]) -> Prelude.Just (Bv_to_bvn N0 (z_to_bv N0 0));
+   ([]) -> Prelude.Just bvn_empty;
    (:) v rest ->
     case v of {
      VBitstring bits ->
       case construct_bitstring rest of {
-       Prelude.Just restbits -> Prelude.Just (Bv_to_bvn
-        (add (bvn_n bits) (bvn_n restbits))
-        (bv_concat (add (bvn_n bits) (bvn_n restbits)) (bvn_n bits)
-          (bvn_n restbits) (bvn_val bits) (bvn_val restbits)));
+       Prelude.Just restbits -> Prelude.Just (bvn_app bits restbits);
        Prelude.Nothing -> Prelude.Nothing};
      _ -> Prelude.Nothing}}
 
@@ -7097,6 +6438,18 @@ bool_from_lit e =
      Integer _ -> Prelude.Nothing};
    _ -> Prelude.Nothing}
 
+make_exit_signal :: Exception -> Val
+make_exit_signal exc =
+  case exc of {
+   (,) p details ->
+    case p of {
+     (,) e reason ->
+      case e of {
+       Error -> VTuple ((:) reason ((:) details ([])));
+       Throw -> VTuple ((:) (VTuple ((:) (VLit (Atom "nocatch")) ((:) reason
+        ([])))) ((:) details ([])));
+       Exit -> reason}}}
+
 type Ether = Gmap ((,) PID PID) (([]) Signal)
 
 type ProcessPool = Gmap PID Process
@@ -7192,8 +6545,8 @@ usedPIDsNVal_Interp n =
       (Data.HashSet.union (usedPIDsExp_Interp e2) (usedPIDsExp_Interp e3));
    EBin l -> flat_union_Interp usedPIDsExp_Interp l;
    ESeg seg ->
-    Data.HashSet.union (usedPIDsExp_Interp (val seg))
-      (usedPIDsExp_Interp (size seg))}
+    Data.HashSet.union (usedPIDsExp_Interp (seg_val seg))
+      (usedPIDsExp_Interp (seg_size seg))}
 
 usedPIDsPat_Interp :: Pat -> Gset PID
 usedPIDsPat_Interp p =
@@ -7208,8 +6561,8 @@ usedPIDsPat_Interp p =
       l;
    PBin segments ->
     flat_union_Interp (\x ->
-      Data.HashSet.union (usedPIDsPat_Interp (val x))
-        (usedPIDsVal_Interp (size x)))
+      Data.HashSet.union (usedPIDsPat_Interp (seg_val x))
+        (usedPIDsVal_Interp (seg_size x)))
       segments;
    _ -> Data.HashSet.empty}
 
@@ -7954,18 +7307,18 @@ eval_funinfo_Interp params =
           (badarg (VTuple ((:) (VLit (Atom "fun_info")) ((:) v1 ((:) v2
             ([]))))));
          (:) _ _ -> RExc (undef (VLit (Atom "fun_info")))}};
-     VClos ext id params0 e ->
+     VClos ext id arity e ->
       case l of {
        ([]) -> RExc (undef (VLit (Atom "fun_info")));
        (:) v2 l0 ->
         case l0 of {
          ([]) ->
           case (Prelude.==) v2 (VLit (Atom "arity")) of {
-           Prelude.True -> RValSeq ((:) (VLit (Integer
-            ((Prelude.id) params0))) ([]));
+           Prelude.True -> RValSeq ((:) (VLit (Integer ((Prelude.id) arity)))
+            ([]));
            Prelude.False -> RExc
             (badarg (VTuple ((:) (VLit (Atom "fun_info")) ((:) (VClos ext id
-              params0 e) ((:) v2 ([]))))))};
+              arity e) ((:) v2 ([]))))))};
          (:) _ _ -> RExc (undef (VLit (Atom "fun_info")))}};
      _ ->
       case l of {
@@ -8046,21 +7399,21 @@ eval_Interp mname fname params =
     Prelude.Nothing);
    BIsBoolean -> Prelude.Just ((,) (eval_check_Interp mname fname params)
     Prelude.Nothing);
-   BIsBinary -> Prelude.Just ((,) (eval_check mname fname params)
+   BIsBinary -> Prelude.Just ((,) (eval_check_Interp mname fname params)
     Prelude.Nothing);
-   BIsBitstring -> Prelude.Just ((,) (eval_check mname fname params)
+   BIsBitstring -> Prelude.Just ((,) (eval_check_Interp mname fname params)
     Prelude.Nothing);
-   BIsList -> Prelude.Just ((,) (eval_check mname fname params)
+   BIsList -> Prelude.Just ((,) (eval_check_Interp mname fname params)
     Prelude.Nothing);
-   BIsTuple -> Prelude.Just ((,) (eval_check mname fname params)
+   BIsTuple -> Prelude.Just ((,) (eval_check_Interp mname fname params)
     Prelude.Nothing);
-   BIsFunction -> Prelude.Just ((,) (eval_check mname fname params)
+   BIsFunction -> Prelude.Just ((,) (eval_check_Interp mname fname params)
     Prelude.Nothing);
-   BIsMap -> Prelude.Just ((,) (eval_check mname fname params)
+   BIsMap -> Prelude.Just ((,) (eval_check_Interp mname fname params)
     Prelude.Nothing);
-   BIsPid -> Prelude.Just ((,) (eval_check mname fname params)
+   BIsPid -> Prelude.Just ((,) (eval_check_Interp mname fname params)
     Prelude.Nothing);
-   BIsPort -> Prelude.Just ((,) (eval_check mname fname params)
+   BIsPort -> Prelude.Just ((,) (eval_check_Interp mname fname params)
     Prelude.Nothing);
    BError ->
     case eval_error mname fname params of {
@@ -8147,7 +7500,7 @@ create_result_Interp ident vl =
     (make_val_map (deflatten_list vl))) ([]))) Prelude.Nothing);
    IBin ->
     case construct_bitstring vl of {
-     Prelude.Just val0 -> Prelude.Just ((,) (RValSeq ((:) (VBitstring val0)
+     Prelude.Just val -> Prelude.Just ((,) (RValSeq ((:) (VBitstring val)
       ([]))) Prelude.Nothing);
      Prelude.Nothing -> Prelude.Just ((,) (RExc
       (badarg (VTuple ((:) (VLit (Atom "eval_bits")) ((:) (VTuple vl)
@@ -8163,12 +7516,20 @@ create_result_Interp ident vl =
           case l0 of {
            Atom func -> eval_Interp module0 func vl;
            Integer _ -> Prelude.Just ((,) (RExc
-            (badfun (VTuple ((:) m ((:) f ([])))))) Prelude.Nothing)};
-         _ -> Prelude.Just ((,) (RExc (badfun (VTuple ((:) m ((:) f ([]))))))
+            (badarg (VTuple ((:) (VLit (Atom "apply")) ((:) m ((:) f ((:)
+              (meta_to_cons vl) ([]))))))))
+            Prelude.Nothing)};
+         _ -> Prelude.Just ((,) (RExc
+          (badarg (VTuple ((:) (VLit (Atom "apply")) ((:) m ((:) f ((:)
+            (meta_to_cons vl) ([]))))))))
           Prelude.Nothing)};
        Integer _ -> Prelude.Just ((,) (RExc
-        (badfun (VTuple ((:) m ((:) f ([])))))) Prelude.Nothing)};
-     _ -> Prelude.Just ((,) (RExc (badfun (VTuple ((:) m ((:) f ([]))))))
+        (badarg (VTuple ((:) (VLit (Atom "apply")) ((:) m ((:) f ((:)
+          (meta_to_cons vl) ([]))))))))
+        Prelude.Nothing)};
+     _ -> Prelude.Just ((,) (RExc
+      (badarg (VTuple ((:) (VLit (Atom "apply")) ((:) m ((:) f ((:)
+        (meta_to_cons vl) ([]))))))))
       Prelude.Nothing)};
    IPrimOp f -> primop_eval f vl;
    IApp v ->
@@ -8176,8 +7537,8 @@ create_result_Interp ident vl =
      VClos ext id vars e ->
       case (Prelude.==) vars ((Data.List.genericLength) vl) of {
        Prelude.True -> Prelude.Just ((,) (RExp
-        (subst
-          (list_subst ((Prelude.++) (convert_to_closlist ext) vl) idsubst) e))
+        ((\vs base -> let r = optimised_subst vs 0 base in r `deepseq` r)
+          ((\vs () -> vs) ((Prelude.++) (convert_to_closlist ext) vl) ()) e))
         Prelude.Nothing);
        Prelude.False -> Prelude.Just ((,) (RExc
         (badarity (VClos ext id vars e) (meta_to_cons vl))) Prelude.Nothing)};
@@ -8219,12 +7580,15 @@ sequentialStepFunc fs r =
                   case pat of {
                    (,) x y -> (,) ((,) 0 x) y}) l)}
         in
-        Prelude.Just ((,) fs (RExp (subst (list_subst lc idsubst) e)));
+        Prelude.Just ((,) fs (RExp
+        ((\vs base -> let r = optimised_subst vs 0 base in r `deepseq` r)
+          ((\vs () -> vs) lc ()) e)));
        ETry e1 vl1 e2 vl2 e3 -> Prelude.Just ((,) ((:) (FTry vl1 e2 vl2 e3)
         fs) (RExp e1));
        EBin el -> Prelude.Just ((,) ((:) (FParams IBin ([]) el) fs) RBox);
-       ESeg seg -> Prelude.Just ((,) ((:) (FSeg1 (size seg) (unit0 seg)
-        (type0 seg) (sign seg) (endian seg)) fs) (RExp (val seg)))}};
+       ESeg seg -> Prelude.Just ((,) ((:) (FSeg1 (seg_size seg)
+        (seg_unit seg) (seg_type seg) (seg_sign seg) (seg_endian seg)) fs)
+        (RExp (seg_val seg)))}};
    RValSeq vs ->
     case fs of {
      ([]) -> Prelude.Nothing;
@@ -8299,8 +7663,11 @@ sequentialStepFunc fs r =
              (,) lp e1 ->
               case match_pattern_list lp vs of {
                Matches vs' -> Prelude.Just ((,) ((:) (FCase2 vs
-                (subst (list_subst vs' idsubst) e2) l) xs) (RExp
-                (subst (list_subst vs' idsubst) e1)));
+                ((\vs base -> let r = optimised_subst vs 0 base in r `deepseq` r)
+                  ((\vs () -> vs) vs' ()) e2)
+                l) xs) (RExp
+                ((\vs base -> let r = optimised_subst vs 0 base in r `deepseq` r)
+                  ((\vs () -> vs) vs' ()) e1)));
                NotMatches -> Prelude.Just ((,) ((:) (FCase1 l) xs) (RValSeq
                 vs));
                NotSupported -> Prelude.Nothing}}}};
@@ -8317,19 +7684,30 @@ sequentialStepFunc fs r =
                 case ((Prelude.==) :: Prelude.String -> Prelude.String -> Prelude.Bool)
                        str "true" of {
                  Prelude.True -> Prelude.Just ((,) xs (RExp e'));
-                 Prelude.False ->
-                  case ((Prelude.==) :: Prelude.String -> Prelude.String -> Prelude.Bool)
-                         str "false" of {
-                   Prelude.True -> Prelude.Just ((,) ((:) (FCase1 l) xs)
-                    (RValSeq vs'));
-                   Prelude.False -> Prelude.Nothing}};
+                 Prelude.False -> Prelude.Just ((,) ((:) (FCase1 l) xs)
+                  (RValSeq vs'))};
                (:) _ _ -> Prelude.Nothing};
-             Integer _ -> Prelude.Nothing};
-           _ -> Prelude.Nothing}};
+             Integer _ ->
+              case l0 of {
+               ([]) -> Prelude.Just ((,) ((:) (FCase1 l) xs) (RValSeq vs'));
+               (:) _ _ -> Prelude.Nothing}};
+           VTuple _ ->
+            case l0 of {
+             ([]) -> Prelude.Just ((,) ((:) (FCase1 l) xs) (RValSeq vs'));
+             (:) _ _ -> Prelude.Nothing};
+           VMap _ ->
+            case l0 of {
+             ([]) -> Prelude.Just ((,) ((:) (FCase1 l) xs) (RValSeq vs'));
+             (:) _ _ -> Prelude.Nothing};
+           _ ->
+            case l0 of {
+             ([]) -> Prelude.Just ((,) ((:) (FCase1 l) xs) (RValSeq vs'));
+             (:) _ _ -> Prelude.Nothing}}};
        FLet l e2 ->
         case (Prelude.==) ((Data.List.genericLength) vs) l of {
          Prelude.True -> Prelude.Just ((,) xs (RExp
-          (subst (list_subst vs idsubst) e2)));
+          ((\vs base -> let r = optimised_subst vs 0 base in r `deepseq` r)
+            ((\vs () -> vs) vs ()) e2)));
          Prelude.False -> Prelude.Nothing};
        FSeq e2 ->
         case vs of {
@@ -8341,23 +7719,24 @@ sequentialStepFunc fs r =
        FTry vl1 e2 _ _ ->
         case (Prelude.==) vl1 ((Data.List.genericLength) vs) of {
          Prelude.True -> Prelude.Just ((,) xs (RExp
-          (subst (list_subst vs idsubst) e2)));
+          ((\vs base -> let r = optimised_subst vs 0 base in r `deepseq` r)
+            ((\vs () -> vs) vs ()) e2)));
          Prelude.False -> Prelude.Nothing};
-       FSeg1 size0 unit1 type1 sign0 endian0 ->
+       FSeg1 size unit0 type0 sign endian ->
         case vs of {
          ([]) -> Prelude.Nothing;
          (:) v l ->
           case l of {
-           ([]) -> Prelude.Just ((,) ((:) (FSeg2 v unit1 type1 sign0 endian0)
-            xs) (RExp size0));
+           ([]) -> Prelude.Just ((,) ((:) (FSeg2 v unit0 type0 sign endian)
+            xs) (RExp size));
            (:) _ _ -> Prelude.Nothing}};
-       FSeg2 v unit1 type1 _ endian0 ->
+       FSeg2 v unit0 type0 _ endian ->
         case vs of {
          ([]) -> Prelude.Nothing;
          (:) vsize l ->
           case l of {
            ([]) ->
-            case segment_to_bitstring v vsize unit1 type1 endian0 of {
+            case segment_to_bitstring v vsize unit0 type0 endian of {
              Prelude.Just r0 -> Prelude.Just ((,) xs r0);
              Prelude.Nothing -> Prelude.Nothing};
            (:) _ _ -> Prelude.Nothing}}}};
@@ -8394,9 +7773,9 @@ sequentialStepFunc fs r =
                   (\n1 ->
                   (\fO fS n -> if n Prelude.== 0 then fO () else fS (n Prelude.- 1))
                     (\_ -> Prelude.Just ((,) xs (RExp
-                    (subst
-                      (list_subst ((:) (exclass_to_value class0) ((:) reason
-                        ((:) details ([])))) idsubst)
+                    ((\vs base -> let r = optimised_subst vs 0 base in r `deepseq` r)
+                      ((\vs () -> vs) ((:) (exclass_to_value class0) ((:)
+                        reason ((:) details ([])))) ())
                       e3))))
                     (\_ ->
                     case isPropagatable f of {
@@ -8644,7 +8023,7 @@ processLocalStepASend _UU03b9_ msg p =
                                            Prelude.True -> Prelude.Just
                                             (Prelude.Left ((,) ((,) ((,) ((,)
                                             fs (RValSeq ((:) (VLit (Atom
-                                            "ok")) ([])))) mb)
+                                            "true")) ([])))) mb)
                                             (Data.HashSet.insert _UU03b9_
                                               links))
                                             flag));
@@ -8712,7 +8091,7 @@ processLocalStepASend _UU03b9_ msg p =
                                            Prelude.True -> Prelude.Just
                                             (Prelude.Left ((,) ((,) ((,) ((,)
                                             fs (RValSeq ((:) (VLit (Atom
-                                            "ok")) ([])))) mb)
+                                            "true")) ([])))) mb)
                                             (Data.HashSet.delete _UU03b9_
                                               links))
                                             flag));
@@ -9268,7 +8647,7 @@ processLocalStepEps p =
                    (:) _ _ -> Prelude.Nothing}};
                RExc exc -> Prelude.Just (Prelude.Right
                 ((\v s -> Data.HashMap.Strict.fromList [(k, v) | k <- Data.HashSet.toList s])
-                  (Prelude.snd (Prelude.fst exc)) links));
+                  (make_exit_signal exc) links));
                _ -> Prelude.Nothing};
              (:) f0 fs ->
               case f0 of {
@@ -9941,6 +9320,117 @@ currentProcessList :: Node -> ([]) PID
 currentProcessList pat =
   case pat of {
    (,) _ prs -> Data.HashSet.toList (Data.HashMap.Strict.keysSet prs)}
+
+optimised_subst_var :: (([]) Val) -> Prelude.Integer -> Prelude.Integer ->
+                       Prelude.Either Val Prelude.Integer
+optimised_subst_var vs k n =
+  case ltb n k of {
+   Prelude.True -> Prelude.Right n;
+   Prelude.False ->
+    case nth_error vs (sub n k) of {
+     Prelude.Just v -> Prelude.Left v;
+     Prelude.Nothing -> Prelude.Right (sub n ((Data.List.genericLength) vs))}}
+
+optimised_subst :: (([]) Val) -> Prelude.Integer -> Exp -> Exp
+optimised_subst vs k base =
+  case base of {
+   VVal v -> VVal (optimised_substVal vs k v);
+   EExp e -> EExp (optimised_substNonVal vs k e)}
+
+optimised_substVal :: (([]) Val) -> Prelude.Integer -> Val -> Val
+optimised_substVal vs k ex =
+  case ex of {
+   VCons hd tl -> VCons (optimised_substVal vs k hd)
+    (optimised_substVal vs k tl);
+   VTuple l -> VTuple ((Prelude.map) (optimised_substVal vs k) l);
+   VMap l -> VMap
+    ((Prelude.map)
+      (prod_map (optimised_substVal vs k) (optimised_substVal vs k)) l);
+   VVar n ->
+    case optimised_subst_var vs k n of {
+     Prelude.Left v -> v;
+     Prelude.Right num -> VVar num};
+   VFunId n0 ->
+    case n0 of {
+     (,) n a ->
+      case optimised_subst_var vs k n of {
+       Prelude.Left v -> v;
+       Prelude.Right num -> VFunId ((,) num a)}};
+   VClos ext id vl e -> VClos
+    ((Prelude.map) (\pat ->
+      case pat of {
+       (,) y x ->
+        case y of {
+         (,) i ls -> (,) ((,) i ls)
+          (optimised_subst vs
+            ((Prelude.+) ((Prelude.+) ((Data.List.genericLength) ext) ls) k)
+            x)}})
+      ext)
+    id vl
+    (optimised_subst vs
+      ((Prelude.+) ((Prelude.+) ((Data.List.genericLength) ext) vl) k) e);
+   _ -> ex}
+
+optimised_substNonVal :: (([]) Val) -> Prelude.Integer -> NonVal -> NonVal
+optimised_substNonVal vs k ex =
+  case ex of {
+   EFun vl e -> EFun vl (optimised_subst vs ((Prelude.+) vl k) e);
+   EValues el -> EValues ((Prelude.map) (optimised_subst vs k) el);
+   ECons hd tl -> ECons (optimised_subst vs k hd) (optimised_subst vs k tl);
+   ETuple l -> ETuple ((Prelude.map) (optimised_subst vs k) l);
+   EMap l -> EMap
+    ((Prelude.map) (prod_map (optimised_subst vs k) (optimised_subst vs k))
+      l);
+   ECall m f l -> ECall (optimised_subst vs k m) (optimised_subst vs k f)
+    ((Prelude.map) (optimised_subst vs k) l);
+   EPrimOp f l -> EPrimOp f ((Prelude.map) (optimised_subst vs k) l);
+   EApp e l -> EApp (optimised_subst vs k e)
+    ((Prelude.map) (optimised_subst vs k) l);
+   ECase e l -> ECase (optimised_subst vs k e)
+    ((Prelude.map) (\pat ->
+      case pat of {
+       (,) y0 y ->
+        case y0 of {
+         (,) p x -> (,) ((,) ((Prelude.map) (optimised_substPat vs k) p)
+          (optimised_subst vs ((Prelude.+) (patListVars p) k) x))
+          (optimised_subst vs ((Prelude.+) (patListVars p) k) y)}})
+      l);
+   ELet l e1 e2 -> ELet l (optimised_subst vs k e1)
+    (optimised_subst vs ((Prelude.+) l k) e2);
+   ESeq e1 e2 -> ESeq (optimised_subst vs k e1) (optimised_subst vs k e2);
+   ELetRec l e -> ELetRec
+    ((Prelude.map) (\pat ->
+      case pat of {
+       (,) n x -> (,) n
+        (optimised_subst vs
+          ((Prelude.+) ((Prelude.+) ((Data.List.genericLength) l) n) k) x)})
+      l)
+    (optimised_subst vs ((Prelude.+) ((Data.List.genericLength) l) k) e);
+   ETry e1 vl1 e2 vl2 e3 -> ETry (optimised_subst vs k e1) vl1
+    (optimised_subst vs ((Prelude.+) vl1 k) e2) vl2
+    (optimised_subst vs ((Prelude.+) vl2 k) e3);
+   EBin l -> EBin ((Prelude.map) (optimised_subst vs k) l);
+   ESeg seg ->
+    case seg of {
+     Build_Segment val size u t s e -> ESeg (Build_Segment
+      (optimised_subst vs k val) (optimised_subst vs k size) u t s e)}}
+
+optimised_substPat :: (([]) Val) -> Prelude.Integer -> Pat -> Pat
+optimised_substPat vs k p =
+  case p of {
+   PCons hd tl -> PCons (optimised_substPat vs k hd)
+    (optimised_substPat vs k tl);
+   PTuple l -> PTuple ((Prelude.map) (optimised_substPat vs k) l);
+   PMap l -> PMap
+    ((Prelude.map)
+      (prod_map (optimised_substPat vs k) (optimised_substPat vs k)) l);
+   PBin segments -> PBin
+    ((Prelude.map) (\seg ->
+      case seg of {
+       Build_Segment val size u t s e -> Build_Segment
+        (optimised_substPat vs k val) (optimised_substVal vs k size) u t s e})
+      segments);
+   _ -> p}
 
 deriving instance Prelude.Show Uint 
 deriving instance GHC.Base.Eq Uint 
