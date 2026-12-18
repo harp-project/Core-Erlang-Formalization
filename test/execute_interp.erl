@@ -47,7 +47,7 @@ evaluate(File) ->
         ErlResult ->                          % {ok, Value} | {exception, Class, Reason}
             try eval_hs(File) of
                 {error, _} = Err -> {false, {hs_fail, Err}};
-                CoqResult        -> {ErlResult =:= CoqResult, {ErlResult, CoqResult}}
+                HsResult         -> {ErlResult =:= HsResult, {ErlResult, HsResult}}
             catch _Class:Reason -> {false, {hs_fail, Reason}}
             end
     catch _Class:Reason -> {false, {erl_fail, Reason}}

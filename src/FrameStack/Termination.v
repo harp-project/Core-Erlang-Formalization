@@ -311,10 +311,10 @@ Tactic Notation "change" "clock" "to" constr(num) :=
 Theorem inf_diverges :
   forall n Fs, ~⟨Fs, inf⟩ n↓.
 Proof.
-  intros. intro. induction n using Wf_nat.lt_wf_ind.
+  intros n Fs Hterm. induction n as [n IH] using Wf_nat.lt_wf_ind.
   deriv. simpl in *. deriv. do 3 deriv.
-  cbn in H4. inv H4.
-  unfold inf in H0. specialize (H0 (1 + k) ltac:(lia)).
-  apply H0. econstructor. reflexivity. cbn. assumption.
+  rename select (Some _ = create_result _ _) into Hres. cbn in Hres. inv Hres.
+  unfold inf in IH. apply (IH (1 + k) ltac:(lia)).
+  econstructor. reflexivity. cbn. assumption.
 Qed.
 

@@ -51,7 +51,7 @@ Import ListNotations.
     - REnd (o1) : Redex := RValSeq [VLit y]
     - PostCond (i1 o1) : Prop := (y = Z.of_nat (Factorial.fact (Z.to_nat z))%Z)
 
-    The "solve_symbolically" tactic needs to be given all symbolic variables (i1, i2, ...)
+    The "solve_symbolically" tactic needs to be given all symbolic variables (i1, i2, ...).
     The tactic evaluates the program symbolically. If branching is needed, the branch
     condition gets added to the precondition, and the evaluation continues on all
     branches. If the program terminates, the tactic tries to either prove the branch
@@ -196,7 +196,7 @@ Ltac solve_terminated :=
 
      This tactic strips the IH of the conditions C1 ... Cn before the forall, which can
      all be solved using lia. Note that some tricks are needed, because implication is
-     just syntactic sugar for a forall in Coq.
+     just syntactic sugar for a forall in Rocq.
 
                  P -> Q      is equivalent to      forall _ : P, Q
 
@@ -249,7 +249,7 @@ Ltac eexists_until_conj :=
   end.
 
 Ltac separate_cases_mult h t :=
-  (* If we find a match expression, then introduce the variable h, along with the precondition. *)
+  (* If we find a match expression, then introduce the variables h and t, along with the precondition. *)
   let precond := fresh "PreCond" in
   let heq := fresh "Heq" in
   intros h; intros t; intros precond;

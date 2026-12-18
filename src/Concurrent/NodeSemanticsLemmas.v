@@ -3,6 +3,8 @@
   semantics:
   - lifting sequential and process-local steps to nodes;
   - properties of the reflexive, transitive closure of the node semantics;
+  - a characterisation of node steps with lookups (`step_lookup`), which is the
+    basis of most proofs in this file;
   - determinism of internal steps and signal ordering;
   - spawned PIDs, process lifetime and untaken PIDs;
   - composition of process pools;
@@ -12,19 +14,12 @@
   - freshness of PIDs, and decision procedures for the used PIDs;
   - steps of nodes with updated ethers and dead processes;
   - evaluating arrivals later (`chain_arrive_later`).
-
-  Some proofs rely on classical logic (`Classical_Prop`,
-  `Classical_Pred_Type`).
 *)
 
 From CoreErlang.FrameStack Require Export SubstSemanticsLemmas.
 From CoreErlang.Concurrent Require Export NodeSemantics.
 
 Import ListNotations.
-
-Require Import Stdlib.Logic.Classical_Prop.
-Require Import Stdlib.Logic.Classical_Pred_Type.
-
 
 (** * Lifting steps to nodes *)
 
@@ -133,60 +128,252 @@ Definition onlyOne O (a : Action) (ι : PID) (n n''' : Node) :=
 
 Notation "n -[* a | ι *]-> n' 'with' O" := (onlyOne O a ι n n') (at level 60).
 
+(** * Process pools and ethers *)
+
+(** Process pools are equal if their lookups are equal. *)
+Lemma pool_eq : forall Π Π' : ProcessPool,
+  (forall ι, Π !! ι = Π' !! ι) -> Π = Π'.
+Proof. intros. by apply map_eq. Qed.
+
+(** Ethers are equal if their lookups are equal. *)
+Lemma ether_eq : forall eth eth' : Ether,
+  (forall ιs ιd, eth !! (ιs, ιd) = eth' !! (ιs, ιd)) -> eth = eth'.
+Proof. intros. apply map_eq. by intros []. Qed.
+
+(** Inserting the process which is already associated with the PID does not
+    change the pool. *)
+Lemma insert_pool_id : forall ι p (Π : ProcessPool), Π !! ι = Some p -> ι ↦ p ∥ Π = Π.
+Proof. intros. by apply insert_id. Qed.
+
+(** Inserting a process overwrites the one inserted before with the same
+    PID. *)
+Lemma insert_pool_insert : forall ι p p' (Π : ProcessPool), ι ↦ p' ∥ ι ↦ p ∥ Π = ι ↦ p' ∥ Π.
+Proof. intros. apply insert_insert_eq. Qed.
+
+(** Processes with different PIDs can be inserted in any order. *)
+Lemma insert_pool_comm : forall ι ι' p p' (Π : ProcessPool),
+  ι <> ι' -> ι ↦ p ∥ ι' ↦ p' ∥ Π = ι' ↦ p' ∥ ι ↦ p ∥ Π.
+Proof. intros. by apply insert_insert_ne. Qed.
+
+(** A PID is not used in a pool iff it is neither associated with a process,
+    nor used by a process of the pool. *)
+Lemma not_isUsedPool_lookup : forall ι Π,
+  ¬isUsedPool ι Π <-> Π !! ι = None /\ forall ι' p, Π !! ι' = Some p -> ι ∉ usedPIDsProc p.
+Proof.
+  intros. unfold isUsedPool. split.
+  * intros Hι. split; [|naive_solver]. destruct (Π !! ι); [|done]. naive_solver.
+  * naive_solver.
+Qed.
+
+(** The PIDs of existing processes are different from the ones which are not
+    used in the pool. *)
+Lemma lookup_not_isUsedPool : forall ι ι' p Π,
+  Π !! ι = Some p -> ¬isUsedPool ι' Π -> ι <> ι'.
+Proof. intros * Hp [Hn _]%not_isUsedPool_lookup ->. congruence. Qed.
+
+(** A PID does not appear in an ether iff it is not the source, the target, or
+    used in the signals of any of its entries. *)
+Lemma not_appearsEther_lookup : forall ι eth,
+  ¬appearsEther ι eth <->
+  forall ιs ιd l, eth !! (ιs, ιd) = Some l ->
+    ι <> ιs /\ ι <> ιd /\ Forall (fun s => ι ∉ usedPIDsSignal s) l.
+Proof.
+  intros. rewrite appearsEther_alt. setoid_rewrite elem_of_flat_union. split.
+  * intros Hι ιs ιd l Hl. rewrite Forall_forall.
+    split_and!; [intros ->|intros ->|intros s Hs Hιs]; apply Hι; eauto 10.
+  * intros Hall (ιs & ιd & l & Hl & Hι). destruct (Hall _ _ _ Hl) as (Hs & Hd & Hsig).
+    rewrite Forall_forall in Hsig. naive_solver.
+Qed.
+
+(** Signals with different sources or targets can be popped in any order. *)
+Lemma etherPop_etherPop : forall ι1 ι2 ι1' ι2' s s' eth eth1 eth2,
+  (ι1, ι2) <> (ι1', ι2') ->
+  etherPop ι1 ι2 eth = Some (s, eth1) -> etherPop ι1' ι2' eth = Some (s', eth2) ->
+  exists eth3, etherPop ι1' ι2' eth1 = Some (s', eth3) /\ etherPop ι1 ι2 eth2 = Some (s, eth3).
+Proof.
+  intros * Hne (l & Hl & ->)%etherPop_Some (l' & Hl' & ->)%etherPop_Some.
+  exists (<[(ι1', ι2') := l']>(<[(ι1, ι2) := l]>eth)). rewrite !etherPop_Some. split.
+  * exists l'. by rewrite lookup_insert_ether, decide_False.
+  * exists l. rewrite lookup_insert_ether, decide_False by auto. split; [done|].
+    by apply insert_insert_ne.
+Qed.
+
+(** * Characterising steps with lookups *)
+
+(** The effect of an action on the ether. *)
+Definition etherStep (a : Action) (eth eth' : Ether) : Prop :=
+match a with
+| ASend ιs ιd s => eth' = etherAdd ιs ιd s eth
+| AArrive ιs ιd s => etherPop ιs ιd eth = Some (s, eth')
+| _ => eth' = eth
+end.
+
+(** The process `ι` can take the action `a`: the PID of the acting process is
+    `ι`, if the action contains it. *)
+Definition isActor (a : Action) (ι : PID) : Prop :=
+match a with
+| ASend ι' _ _ | AArrive _ ι' _ | ASelf ι' => ι' = ι
+| _ => True
+end.
+
+(** The process created by a spawn action taken by `ι`. *)
+Definition spawnedProc (a : Action) (ι : PID) : option Process :=
+match a with
+| ASpawn _ v1 v2 link_flag =>
+  match mk_list v2 with
+  | Some l =>
+    match create_result (IApp v1) l with
+    | Some (r, _) => Some (inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false))
+    | None => None
+    end
+  | None => None
+  end
+| _ => None
+end.
+
+(** A step of a node in terms of lookups: the acting process `ι` takes a
+    process-local step, the ether is changed by the action, and if the action
+    is a spawn, a new process is added with a fresh PID. This is more
+    convenient in proofs than inverting the step, because the pools do not
+    have to be split. *)
+Lemma step_lookup :
+  forall O (eth : Ether) (Π : ProcessPool) a ι (eth' : Ether) (Π' : ProcessPool),
+  (eth, Π) -[a | ι]ₙ-> (eth', Π') with O <->
+  (exists p p', Π !! ι = Some p /\ p -⌈a⌉-> p' /\ isActor a ι /\ etherStep a eth eth' /\
+    match spawnPIDOf a with
+    | Some ι' => (ι' ∉ O) /\ ¬isUsedPool ι' Π /\ ¬appearsEther ι' eth /\
+        exists p0, spawnedProc a ι = Some p0 /\ Π' = ι' ↦ p0 ∥ ι ↦ p' ∥ Π
+    | None => Π' = ι ↦ p' ∥ Π
+    end).
+Proof.
+  intros. split.
+  * intros H. inversion H as [| | |? ? ? ? ? l ? ? ? r eff ? Hl HO Hι' He Hr Hs]; subst;
+      exists p, p'; rewrite insert_pool_insert, lookup_insert_pool, decide_True by done.
+    all: split; [done|]; split; [done|].
+    1-2: done.
+    - destruct_or!; by subst.
+    - cbn [spawnPIDOf isActor etherStep]. unfold spawnedProc. rewrite Hl, Hr. eauto 10.
+  * intros (p & p' & Hp & Hstep & Hι & He & HΠ). rewrite <- (insert_pool_id _ _ _ Hp) at 1.
+    destruct a; cbn [spawnPIDOf isActor etherStep] in *; subst; try (constructor; by auto).
+    destruct HΠ as (HO & HΠ & He & p0 & Hp0 & ->). unfold spawnedProc in Hp0.
+    destruct (mk_list t2) as [l|] eqn:Hl; [|done].
+    destruct (create_result _ l) as [[r eff]|] eqn:Hr; [|done]. simplify_eq.
+    econstructor; try eassumption. by rewrite insert_pool_id.
+Qed.
+
+(** The effect of an action on the ether is deterministic. *)
+Lemma etherStep_det : forall a eth eth1 eth2,
+  etherStep a eth eth1 -> etherStep a eth eth2 -> eth1 = eth2.
+Proof. intros. destruct a; simpl in *; congruence. Qed.
+
+(** The effects of the actions of two different processes on the ether can be
+    applied in any order. *)
+Lemma etherStep_comm : forall a a' ι ι' eth eth1 eth2,
+  ι <> ι' -> isActor a ι -> isActor a' ι' ->
+  etherStep a eth eth1 -> etherStep a' eth eth2 ->
+  exists eth3, etherStep a' eth1 eth3 /\ etherStep a eth2 eth3.
+Proof.
+  intros a a' ι ι' eth eth1 eth2 Hne Ha Ha' H1 H2.
+  destruct a, a'; simpl in *; subst; eauto using etherPop_etherAdd.
+  * eexists. split; [done|]. apply etherAdd_swap. congruence.
+  * eapply etherPop_etherPop; try eassumption. congruence.
+Qed.
+
 (** * Determinism and signal ordering *)
 
 (** The node semantics is deterministic for a given action and process. *)
 Lemma concurrent_determinism :
   forall O Π a ι Π', Π -[a | ι]ₙ-> Π' with O -> forall Π'', Π -[a | ι]ₙ-> Π'' with O -> Π' = Π''.
 Proof.
-  intros O Π a ι Π' IH. inversion IH; intros; subst.
-  * inv H4.
-    - apply insert_eq in H2 as H2'. subst.
-      eapply process_local_determinism in H. 2:exact H8. subst. auto. f_equal.
-      apply map_eq_iff. intros ι''.
-      apply map_eq_iff with (i := ι'') in H2.
-      destruct (decide (ι0 = ι'')).
-      + subst. setoid_rewrite lookup_insert. by destruct_decide_eq.
-      + setoid_rewrite lookup_insert_ne; auto.
-        setoid_rewrite lookup_insert_ne in H2; auto.
-    - intuition; try congruence.
-  * inv H5.
-    - apply insert_eq in H2 as H2'. subst.
-      eapply process_local_determinism in H0. 2:exact H10. subst.
-      f_equal.
-      apply map_eq_iff. intros ι''.
-      apply map_eq_iff with (i := ι'') in H2.
-      destruct (decide (ι0 = ι'')).
-      + subst. setoid_rewrite lookup_insert. by destruct_decide_eq.
-      + setoid_rewrite lookup_insert_ne; auto.
-        setoid_rewrite lookup_insert_ne in H2; auto.
-    - intuition; try congruence.
-  * inv H5.
-    - intuition; try congruence.
-    - intuition; try congruence.
-    - apply insert_eq in H2 as H2'. subst.
-      eapply process_local_determinism in H. 2: exact H3. subst. f_equal.
-      apply map_eq_iff. intros ι''.
-      apply map_eq_iff with (i := ι'') in H2.
-      destruct (decide (ι = ι'')).
-      + subst. setoid_rewrite lookup_insert. by destruct_decide_eq.
-      + setoid_rewrite lookup_insert_ne; auto.
-        setoid_rewrite lookup_insert_ne in H2; auto.
-    - intuition; try congruence.
-  * inv H9.
-    - intuition; try congruence.
-    - apply insert_eq in H6 as P. subst.
-      eapply process_local_determinism in H4. 2: exact H19. subst.
-      f_equal.
-      apply map_eq_iff. intros ι''.
-      apply map_eq_iff with (i := ι'') in H6.
-      destruct (decide (ι' = ι'')).
-      + subst. setoid_rewrite lookup_insert. by destruct_decide_eq.
-      + setoid_rewrite lookup_insert_ne; auto.
-        destruct (decide (ι = ι'')).
-        ** subst. setoid_rewrite lookup_insert. by destruct_decide_eq.
-        ** setoid_rewrite lookup_insert_ne; auto.
-           setoid_rewrite lookup_insert_ne in H6; auto.
+  intros O [eth Π] a ι [eth1 Π1] H1 [eth2 Π2] H2.
+  apply step_lookup in H1 as (p & p1 & Hp & H1 & _ & He1 & HΠ1), H2 as (p' & p2 & Hp' & H2 & _ & He2 & HΠ2).
+  simplify_eq. rewrite (process_local_determinism _ _ _ H1 _ H2) in HΠ1.
+  rewrite (etherStep_det _ _ _ _ He1 He2). f_equal.
+  destruct (spawnPIDOf a); naive_solver.
+Qed.
+
+(** Two non-arrival steps of the same live process have the same actions, up to
+    the PID of the acting process and the spawned PID. *)
+Lemma living_step_det : forall p a a' p1 p2,
+  inl p -⌈a⌉-> p1 -> inl p -⌈a'⌉-> p2 ->
+  (forall src dst sig, a  <> AArrive src dst sig) ->
+  (forall src dst sig, a' <> AArrive src dst sig) ->
+  match a, a' with
+  | ASend ιs ιd s, ASend ιs' ιd' s' => ιd = ιd' /\ s = s'
+  | ASpawn ι v1 v2 f, ASpawn ι' v1' v2' f' => v1 = v1' /\ v2 = v2' /\ f = f'
+  | ASelf _, ASelf _ => True
+  | _, _ => a = a'
+  end.
+Proof.
+  intros * H1 H2 Ha Ha'. inv H1; try by destruct (Ha _ _ _ eq_refl).
+  all: inv H2; try by destruct (Ha' _ _ _ eq_refl).
+  all: try done; try congruence.
+  (* a primop or BIF application cannot take a sequential step *)
+  all: rename select (⟨_, _⟩ --> ⟨_, _⟩) into Hseq; inv Hseq; simpl in *; by simplify_eq.
+Qed.
+
+(** The actions after which the arrival of a signal to the acting process
+    can still be evaluated (`arrive_later_local`, `chain_arrive_later`).
+    Arrive and ε actions create non-confluent reductions with any other
+    reduction of the same process. *)
+Definition isChainable (a : Action) : Prop :=
+match a with
+ | AArrive _ _ _ | ε | ASend _ _ SLink | ASend _ _ SUnlink
+ | ASpawn _ _ _ false => False (* normal spaws are not chainable, because
+                                  they potentially create a process that
+                                  communicates to an observable node, without
+                                  killing it on exit arrival *)
+ | _ => True
+end.
+
+(** If a process can take a chainable step `a` and a signal can arrive to it,
+    then the signal can arrive after `a` too. The result is either obtained by
+    taking `a` after the arrival, or the arrival terminated the process (the
+    process-local version of `chain_arrive_later`). In the latter case, the
+    process linked by a `spawn_link` is also notified. *)
+Lemma arrive_later_local : forall p a p1 ιs ι s p2,
+  p -⌈a⌉-> p1 -> p -⌈AArrive ιs ι s⌉-> p2 -> isChainable a -> spawnPIDOf a <> Some ιs ->
+  exists p3, p1 -⌈AArrive ιs ι s⌉-> p3 /\
+    (p2 -⌈a⌉-> p3 \/
+     exists links reas b, s = SExit reas b /\ p2 = inr links /\
+       p3 = inr (match a with
+                 | ASpawn ι' _ _ _ =>
+                   <[ι' := if decide (b = false /\ reas = VLit "kill"%string)
+                           then VLit "killed"%string else reas]>links
+                 | _ => links
+                 end)).
+Proof.
+  intros * H1 H2 Ha Hιs. inv H2.
+  (* message *)
+  * inv H1; simpl in Ha; try done.
+    all: eexists; split; [apply p_arrive|left]; try by constructor.
+    all: destruct mb as [? []]; simpl in *; simplify_eq; constructor; simpl; by rewrite <- ?app_assoc.
+  (* exit signal - dropped *)
+  * inv H1; simpl in Ha; try done.
+    all: eexists; split; [apply p_exit_drop|left; by constructor]; set_solver.
+  (* exit signal - termination *)
+  * assert (reason' = if decide (b = false /\ reason = VLit "kill"%string)
+                      then VLit "killed"%string else reason) as Hr. {
+      case_decide; naive_solver.
+    }
+    inv H1; simpl in Ha; try done.
+    all: eexists; split; [|right; do 3 eexists; split; [done|]; split; [done|]].
+    all: try (by eapply p_exit_terminate); try done.
+    setoid_rewrite <- gset_to_gmap_union_singleton. eapply p_exit_terminate.
+    destruct H6 as [H6|[(Hf & Hn & Hr & Hb & Hk)|H6]]; [by left| |by right; right].
+    right. left. split_and!; try eassumption. intros Hb'%Hb. set_solver.
+  (* exit signal - converted *)
+  * inv H1; simpl in Ha; try done.
+    all: eexists; split; [apply p_exit_convert; set_solver|left]; try by constructor.
+    all: destruct mb as [? []]; simpl in *; simplify_eq; constructor; simpl; by rewrite <- ?app_assoc.
+  (* link *)
+  * inv H1; simpl in Ha; try done.
+    all: eexists; split; [apply p_link_arrived|left]; try by constructor.
+    replace ({[ιs]} ∪ ({[ι0]} ∪ links)) with ({[ι0]} ∪ ({[ιs]} ∪ links)) by set_solver. by constructor.
+  (* unlink *)
+  * inv H1; simpl in Ha; try done.
+    all: eexists; split; [apply p_unlink_arrived|left]; try by constructor.
+    replace (({[ι0]} ∪ links) ∖ {[ιs]}) with ({[ι0]} ∪ links ∖ {[ιs]}) by set_solver. by constructor.
 Qed.
 
 (** If a live process can take a `τ` step and an `a` step, then either
@@ -200,67 +387,15 @@ Lemma internal_equal :
    /\ exists p''', p' -⌈AArrive ι ι' t⌉-> p''' /\
    (p'' -⌈ τ ⌉-> p''' \/ p'' = p''')).
 Proof.
-  intros. destruct a.
-  * exfalso. inv H0; inv H; try inv H6; try inv H7; cbn in *; try invSome.
-  * right. do 3 eexists. split. reflexivity. inv H0.
-    - inv H.
-      + eexists. split. constructor. left. now constructor.
-      + eexists. split. constructor. left. apply p_recv_peek_message_ok.
-        destruct mb. destruct l0; simpl in *; by invSome.
-      + eexists. split. constructor. left.
-        unfold mailboxPush. apply p_recv_next.
-        destruct mb; simpl in *. destruct l0; inv H6.
-        by simpl.
-      + eexists. split. constructor. left. apply p_remove_message.
-        destruct mb. destruct l0; simpl in *; invSome.
-        simpl. by rewrite app_assoc.
-      + eexists. split. constructor. left. apply p_recv_wait_timeout_new_message.
-      + eexists. split. constructor. left. apply p_recv_wait_timeout_0.
-      + eexists. split. constructor. left. by apply p_recv_wait_timeout_invalid.
-      + eexists. split. constructor. left. now constructor.
-    - inv H.
-      + eexists. split. constructor. assumption. left. now constructor.
-      + eexists. split. constructor. assumption. left. now constructor.
-      + eexists. split. constructor. assumption. left. now constructor.
-      + eexists. split. constructor. assumption. left. now constructor.
-      + eexists. split. constructor. assumption. left. now constructor.
-      + eexists. split. constructor. assumption. left. now constructor.
-      + eexists. split. constructor. assumption. left. now constructor.
-      + eexists. split. constructor. assumption. left. now constructor.
-    - inv H.
-      + eexists. split. apply p_exit_terminate. eassumption. now right.
-      + eexists. split. apply p_exit_terminate. eassumption. now right.
-      + eexists. split. apply p_exit_terminate. eassumption. now right.
-      + eexists. split. apply p_exit_terminate. eassumption. now right.
-      + eexists. split. apply p_exit_terminate. eassumption. now right.
-      + eexists. split. apply p_exit_terminate. eassumption. now right.
-      + eexists. split. apply p_exit_terminate. eassumption. now right.
-      + eexists. split. apply p_exit_terminate. eassumption. now right.
-    - inv H.
-      + eexists. split. apply p_exit_convert; auto. left. now constructor.
-      + eexists. split. apply p_exit_convert; auto. left.
-        apply p_recv_peek_message_ok.
-        destruct mb, l0; simpl in *; by invSome.
-      + eexists. split. apply p_exit_convert; auto. left.
-        apply p_recv_next.
-        destruct mb, l0; inv H7. by simpl.
-      + eexists. split. apply p_exit_convert; auto. left.
-        apply p_remove_message.
-        destruct mb, l0; simpl in *; invSome. by rewrite app_assoc.
-      + eexists. split. apply p_exit_convert; auto. left. now constructor.
-      + eexists. split. apply p_exit_convert; auto. left. now constructor.
-      + eexists. split. apply p_exit_convert; auto. left. now constructor.
-      + eexists. split. apply p_exit_convert; auto. left. now constructor.
-    - inv H.
-      all: eexists; split; [constructor|];left; now constructor.
-    - inv H.
-      all: eexists; split; [constructor|];left; now constructor.
-  * exfalso. inv H0; inv H. inv H6; cbn in *; invSome.
-  * exfalso. inv H0; inv H. inv H6; cbn in *; invSome.
-    inv H6; cbn in *; invSome.
-  * left. eapply process_local_determinism in H; eauto.
-  * exfalso. inv H0; inv H; try (now inv H7 + now inv H6).
-    all: congruence.
+  intros p p' Hp p'' a Ha. destruct a as [|ιs ι s| | | |].
+  2: {
+    right. exists s, ιs, ι. split; [done|].
+    destruct (arrive_later_local _ _ _ _ _ _ _ Hp Ha I ltac:(done))
+      as (p3 & H3 & [H|(links & reas & b & -> & -> & ->)]); eauto.
+  }
+  (* the other actions are determined by the process *)
+  all: pose proof (living_step_det _ _ _ _ _ Hp Ha ltac:(done) ltac:(done)); try done.
+  left. split; [done|]. by eapply process_local_determinism.
 Qed.
 
 (**
@@ -293,42 +428,18 @@ Lemma internal_det :
                                  exists n''', n' -[AArrive ι' ι t | ι]ₙ-> n''' with O /\
                                  (n'' -[τ | ι]ₙ-> n''' with O \/ n'' = n''')).
 Proof.
-  intros. inv H; inv H0.
-  * exfalso. inv H7.
-    - apply insert_eq in H4. subst. inv H1. inv H7.
-    - apply insert_eq in H4. subst. inv H1. inv H7.
-    - apply insert_eq in H4. subst. inv H1. inv H7.
-    - apply insert_eq in H4. subst. inv H1. inv H7.
-    - apply insert_eq in H4. subst. inv H1.
-  * apply insert_eq in H3 as H3'. subst.
-    apply internal_is_alive in H1 as H1'. destruct H1'. subst.
-    eapply internal_equal in H8. 2: eassumption.
-    intuition; subst; try congruence.
-    right. repeat destruct_hyps. do 2 eexists. split. reflexivity.
-    inv H0.
-    eexists. split. constructor; try eassumption. destruct H5.
-    - left. setoid_rewrite insert_eq_Π.
-      apply n_other; eauto.
-      exact H3. reflexivity. Unshelve. exact (inr ∅).
-    - right. subst. setoid_rewrite insert_eq_Π. reflexivity. eassumption.
-      reflexivity. Unshelve. exact (inr ∅).
-  * apply insert_eq in H3 as H3'. subst.
-    destruct H8 as [H8 | [ H8 | H8]].
-    - subst. left. split; auto. eapply process_local_determinism in H4. 2: exact H1.
-      subst. eapply insert_eq_Π in H3. now rewrite H3.
-    - subst. exfalso. inv H4. inv H1. inv H8.
-    - subst. exfalso. inv H4; inv H1; try inv H9; try inv H8; try by cbn in *.
-      congruence.
-  * apply insert_eq in H3 as H3'. subst.
-    exfalso. inv H12; inv H1; inv H13; now cbn in *.
+  intros O [eth Π] [eth1 Π1] [eth2 Π2] ι a H1 H2.
+  apply step_lookup in H1 as (p & p1 & Hp & H1 & _ & He1 & HΠ1), H2 as (p' & p2 & Hp' & H2 & Hι & He2 & HΠ2).
+  simplify_eq. simpl in He1, HΠ1. subst eth1 Π1.
+  destruct (internal_is_alive _ _ H1) as [pl ->].
+  destruct (internal_equal _ _ H1 _ _ H2) as [[-> ->]|(s & ιs & ι' & -> & p3 & H3 & Hcase)].
+  * left. simpl in He2, HΠ2. by subst.
+  * simpl in Hι, He2, HΠ2. subst. right. exists s, ιs. split; [done|].
+    exists (eth2, ι ↦ p3 ∥ Π). split.
+    - apply step_lookup. exists p1, p3. rewrite lookup_insert_pool, decide_True, insert_pool_insert by done. done.
+    - destruct Hcase as [Hs| ->]; [left|by right].
+      apply step_lookup. exists p2, p3. rewrite lookup_insert_pool, decide_True, insert_pool_insert by done. done.
 Qed.
-
-(** Both actions are spawns. *)
-Definition bothSpawn (a1 a2 : Action) : Prop:=
-match a1, a2 with
-| ASpawn _ _ _ _, ASpawn _ _ _ _ => True
-| _, _ => False
-end.
 
 (** Two actions are compatible if a spawn does not use the PID which is
     the target of the other action (send or spawn). *)
@@ -384,59 +495,27 @@ Lemma no_ether_pop : forall O l Π Π',
   forall ι ι' sigs s sigs',
   (AArrive ι ι' s, ι') ∉ l ->
   fst Π !! (ι, ι') = Some (sigs ++ s :: sigs') ->
-  exists sigs1 sigs2, fst Π' !! (ι, ι') = Some (sigs1 ++ s :: sigs' ++ sigs2) /\ 
+  exists sigs1 sigs2, fst Π' !! (ι, ι') = Some (sigs1 ++ s :: sigs' ++ sigs2) /\
                       exists sigs1_1, sigs = sigs1_1 ++ sigs1.
 Proof.
-  intros ? ? ? ? D. induction D; intros.
-  * eexists. exists []. rewrite app_nil_r. split. exact H0.
-    exists []. reflexivity.
-  * apply not_elem_of_cons in H0 as [H0_1 H0_2].
-    inversion H; subst.
-    (* Send: potentially puts something at the end *)
-    - unfold etherAdd in IHD. cbn in *.
-      destruct (decide ((ι, ι'0) = (ι0, ι'))).
-      + inv e.
-        specialize (IHD ι0 ι' sigs s (sigs' ++ [t]) H0_2).
-        cbn in *. rewrite H1 in IHD. rewrite <- app_assoc in IHD.
-        assert (sigs ++ (s :: sigs') ++ [t] = sigs ++ s :: sigs' ++ [t]). {
-          f_equal.
-        }
-        setoid_rewrite lookup_insert in IHD.
-        rewrite H2 in IHD. destruct_decide_eq. specialize (IHD eq_refl).
-        destruct IHD as [sigs1 [sigs2 [Hlookup [sigs1_1 Heq]]]].
-        exists sigs1, ([t] ++ sigs2).
-        split.
-        rewrite Hlookup. f_equal. rewrite <- app_assoc. cbn. reflexivity.
-        exists sigs1_1. exact Heq.
-      + break_match_hyp; simpl in IHD; apply IHD; auto;
-        setoid_rewrite lookup_insert_ne; auto.
-    (* Arrive: potentially removes something *)
-    - cbn in *.
-      destruct (ι0 =? ι2) eqn:Eq1.
-      + destruct (ι' =? ι) eqn:Eq2.
-        ** apply Nat.eqb_eq in Eq1. apply Nat.eqb_eq in Eq2. subst.
-           unfold etherPop in H0. rewrite H1 in H0.
-           destruct sigs as [|s_popped sigs_tail].
-           cbn in H0. inversion H0; subst. exfalso. apply H0_1. f_equal.
-           cbn in H0. inversion H0; subst. specialize (IHD ι2 ι sigs_tail s sigs' H0_2).
-           setoid_rewrite lookup_insert in IHD. destruct_decide_eq. specialize (IHD eq_refl).
-           destruct IHD as [sigs1 [sigs2 [Hlookup [sigs1_1 Heq]]]]. exists sigs1, sigs2.
-           split. 
-           exact Hlookup. 
-           exists (t :: sigs1_1). cbn. f_equal. exact Heq.
-        **   unfold etherPop in H0. break_match_hyp. 2: congruence.
-           destruct l0. congruence.
-           inversion H0. subst. eapply IHD in H0_2. apply H0_2.
-           eqb_to_eq. subst. setoid_rewrite lookup_insert_ne. 2: intro X; inv X; auto.
-           assumption.
-      + unfold etherPop in H0. break_match_hyp. 2: congruence.
-        destruct l0. congruence.
-        inversion H0. subst. eapply IHD in H0_2. apply H0_2.
-        eqb_to_eq. setoid_rewrite lookup_insert_ne. 2: intro X; inv X; auto.
-        assumption.
-    (* Other actions do not modify the ether *)
-    - eapply IHD. auto. cbn in *. rewrite H1. reflexivity.
-    - eapply IHD. auto. cbn in *. rewrite H1. reflexivity.
+  intros * H. induction H as [|[eth Π] [eth1 Π1] n2 l a ι0 H _ IH]; intros * Hl Heth; simpl in *.
+  * exists sigs, []. rewrite app_nil_r. split; [done|]. by exists [].
+  * apply not_elem_of_cons in Hl as [Ha Hl].
+    apply step_lookup in H as (_ & _ & _ & _ & Hι & He & _). destruct a; simpl in *; subst; try by apply IH.
+    - (* send *)
+      destruct (decide ((ι0, receiver) = (ι, ι'))) as [Heq|Hne].
+      + destruct (IH ι ι' sigs s (sigs' ++ [t]) Hl) as (sigs1 & sigs2 & Hs & Hsigs).
+        { rewrite lookup_etherAdd, decide_True, Heth by done. simpl. by rewrite <- app_assoc. }
+        exists sigs1, (t :: sigs2). by rewrite <- app_assoc in Hs.
+      + apply IH; [done|]. by rewrite lookup_etherAdd, decide_False.
+    - (* arrive *)
+      apply etherPop_Some in He as (sigs0 & Hs0 & ->).
+      destruct (decide ((sender, ι0) = (ι, ι'))) as [Heq|Hne].
+      + injection Heq as -> ->. rewrite Hs0 in Heth. destruct sigs as [|s0 sigs]; simplify_eq/=.
+        destruct (IH ι ι' sigs s sigs' Hl) as (sigs1 & sigs2 & Hs & sigs3 & ->).
+        { by rewrite lookup_insert_ether, decide_True. }
+        exists sigs1, sigs2. split; [done|]. by exists (s0 :: sigs3).
+      + apply IH; [done|]. by rewrite lookup_insert_ether, decide_False.
 Qed.
 
 (** Signal ordering: if `ι` sends `s1` and then `s2` to `ι'`, then `s2` cannot
@@ -451,38 +530,59 @@ Lemma signal_ordering :
             Π'' -[l]ₙ->* Π''' with O ->
             ~exists Σ, Π''' -[AArrive ι ι' s2 | ι']ₙ-> Σ with O.
 Proof.
-  intros. inv H. inv H0.
-  2-3: intuition; try congruence.
-  cbn in *.
-  (* inversion H13; subst. clear H13. *)
-  assert (exists sigs sigs', etherAdd ι ι' s2 (etherAdd ι ι' s1 ether) !! (ι, ι') = Some (sigs ++ s1 :: sigs')) as [sigs1 [sigs2 H]]. {
-    unfold etherAdd. destruct (ether !! (ι, ι')); setoid_rewrite lookup_insert.
-    + destruct_decide_eq. setoid_rewrite lookup_insert. destruct_decide_eq.
-      exists l0, [s2]. now rewrite <- app_assoc.
-    + destruct_decide_eq. setoid_rewrite lookup_insert. destruct_decide_eq.
-      now exists [], [s2].
+  intros O l [eth Π] ι ι' s1 s2 [eth1 Π1] [eth2 Π2] [eth3 Π3] Hne H1 H2 Hl Hs1 Hs2 Hsteps [[eth4 Π4] H3].
+  apply step_lookup in H1 as (_ & _ & _ & _ & _ & He1 & _), H2 as (_ & _ & _ & _ & _ & He2 & _),
+    H3 as (_ & _ & _ & _ & _ & He3 & _). simpl in *. subst.
+  assert (exists sigs, etherAdd ι ι' s2 (etherAdd ι ι' s1 eth) !! (ι, ι') = Some (sigs ++ [s1; s2]) /\ s2 ∉ sigs)
+    as (sigs & Hsigs & Hnotin). {
+    exists (default [] (eth !! (ι, ι'))). rewrite !lookup_etherAdd, !decide_True by done.
+    simpl. rewrite <- app_assoc. split; [done|]. destruct (eth !! (ι, ι')) eqn:Heth; simpl; [by apply Hs2|set_solver].
   }
-  epose proof (no_ether_pop _ l _ _ H4 _ _ _ _ _ H1 H).
-  intro. destruct H5 as [Π''''].
-  destruct H0 as [sigs11 [sigs3]].
-  clear H1 H4. inv H5.
-  2: { intuition; try congruence. }
-  destruct H0 as [H0 H0_1].
-  cbn in *. unfold etherPop in H13. rewrite H0 in H13.
-  destruct sigs11; cbn in *. by inv H13.
-  cbn in *. inv H13.
-  unfold etherAdd in H. destruct (ether !! (ι, ι0)); setoid_rewrite lookup_insert in H; destruct_decide_eq; setoid_rewrite lookup_insert in H; destruct_decide_eq; try rewrite <- app_assoc in H; inv H.
-  * destruct H0_1. subst.
-    specialize (H2 l0 eq_refl). specialize (H3 l0 eq_refl).
-    rewrite <- app_assoc in H4.
-    apply in_list_order in H4; auto; rewrite <- list_elem_of_In; set_solver.
-  * destruct H0_1. subst.
-    destruct x. by inv H4.
-    apply (f_equal length) in H4.
-    cbn in H4. repeat rewrite length_app in H4. cbn in H4. lia.
+  destruct (no_ether_pop _ _ _ _ Hsteps ι ι' sigs s1 [s2] Hl Hsigs) as (sigs1 & sigs2 & Hs & sigs3 & ->).
+  apply etherPop_Some in He3 as (sigs4 & Hs4 & _). simpl in Hs. rewrite Hs in Hs4.
+  destruct sigs1; simplify_eq/=. set_solver.
 Qed.
 
 (** * Spawned PIDs and process lifetime *)
+
+(** The PIDs of an action log are the PIDs of its elements. *)
+Lemma PIDsOf_cons : forall f a ι l ι',
+  ι' ∈ PIDsOf f ((a, ι) :: l) <-> (f a = Some ι' \/ ι' ∈ PIDsOf f l).
+Proof.
+  intros. unfold PIDsOf. simpl. rewrite elem_of_app. f_equiv.
+  destruct (f a); set_solver.
+Qed.
+
+(** The PIDs which are not associated with a process after a step are the ones
+    which were not associated with a process before it and are not spawned by
+    it. *)
+Lemma step_lookup_None : forall O n n' a ι, n -[a | ι]ₙ-> n' with O ->
+  forall ι', n'.2 !! ι' = None <-> n.2 !! ι' = None /\ spawnPIDOf a <> Some ι'.
+Proof.
+  intros * H ι'. inv H; cbn; rewrite !lookup_insert_pool.
+  1-2: case_decide; naive_solver.
+  * destruct_or!; subst; case_decide; naive_solver.
+  * repeat case_decide; naive_solver.
+Qed.
+
+(** The version of `step_lookup_None` for reduction sequences. *)
+Lemma steps_lookup_None : forall O n n' l, n -[l]ₙ->* n' with O ->
+  forall ι, n'.2 !! ι = None <-> n.2 !! ι = None /\ ι ∉ PIDsOf spawnPIDOf l.
+Proof.
+  intros * H ι. induction H.
+  * set_solver.
+  * rewrite IHclosureNodeSem, (step_lookup_None _ _ _ _ _ H), PIDsOf_cons. tauto.
+Qed.
+
+(** Spawned PIDs are fresh: they are not observed, not used in the pool, and
+    do not appear in the ether. *)
+Lemma step_spawn_fresh : forall O n n' a ι, n -[a | ι]ₙ-> n' with O ->
+  forall ι', spawnPIDOf a = Some ι' ->
+  (ι' ∉ O) /\ ¬isUsedPool ι' n.2 /\ ¬appearsEther ι' n.1.
+Proof.
+  intros * H ι' Ha. inv H; cbn in *; simplify_eq; [|done].
+  destruct_or!; by subst.
+Qed.
 
 (** The PIDs which are not spawned during a reduction sequence are
     associated with a process after the sequence iff they were associated
@@ -492,44 +592,7 @@ Lemma no_spawn_included :
     forall ι, ι ∉ (PIDsOf spawnPIDOf l) ->
       n.2 !! ι = None <-> n'.2 !! ι = None.
 Proof.
-  intros. induction H; auto;
-  unfold PIDsOf in H0; simpl in H0; fold (PIDsOf spawnPIDOf l) in H0;
-  apply not_elem_of_app in H0 as [H0_1 H0_2]; apply IHclosureNodeSem in H0_2;
-  clear IHclosureNodeSem H1; split; intro I; [ apply H0_2 | apply H0_2 in I ];
-  inv H; simpl in *.
-  all: try (destruct (decide (ι0 = ι)); subst; [
-       setoid_rewrite lookup_insert in I;
-       setoid_rewrite lookup_insert;
-       try congruence
-     |
-       setoid_rewrite lookup_insert_ne in I; auto;
-       setoid_rewrite lookup_insert_ne; auto;
-       intro Z; now apply I in Z
-     ]).
-  all: try by destruct_decide_eq.
-  * assert (ι' <> ι) by (clear- H0_1; set_solver). clear H4.
-    setoid_rewrite lookup_insert_ne; auto.
-    try (destruct (decide (ι0 = ι)); subst; [
-       setoid_rewrite lookup_insert in I;
-       setoid_rewrite lookup_insert;
-       try congruence
-     |
-       setoid_rewrite lookup_insert_ne in I; auto;
-       setoid_rewrite lookup_insert_ne; auto;
-       intro Z; now apply I in Z
-     ]).
-    by destruct_decide_eq.
-  * assert (H_neq_prime: ι' <> ι) by (clear- H0_1; set_solver).
-    destruct (decide (ι0 = ι)) as [-> | NEQ].
-    { setoid_rewrite lookup_insert_ne in I; [|exact H_neq_prime].
-      setoid_rewrite lookup_insert in I.
-      by destruct_decide_eq.
-    }
-    { setoid_rewrite lookup_insert_ne in I; [|exact H_neq_prime].
-      setoid_rewrite lookup_insert_ne in I; [|exact NEQ].
-      setoid_rewrite lookup_insert_ne; [|exact NEQ].
-      exact I.
-    }
+  intros * H ι Hι. rewrite (steps_lookup_None _ _ _ _ H). tauto.
 Qed.
 
 (** If a PID is not associated with any process after a reduction sequence,
@@ -539,79 +602,11 @@ Lemma no_spawn_included_2 :
     forall ι, n'.2 !! ι = None ->
     ι ∉ (PIDsOf spawnPIDOf l).
 Proof.
-  induction l using list_length_ind.
-  intros. destruct (length l) eqn:Hlen.
-  * apply length_zero_iff_nil in Hlen. subst. set_solver.
-  * destruct (exists_last (l := l) ltac:(intros ->; discriminate Hlen)) as [l' [x ?]]; subst.
-    rename n' into n''.
-    apply closureNodeSem_trans_rev in H0 as [n' [D1 D2]].
-    rewrite length_app in Hlen. simpl in Hlen. inv D2. inv H6. inv H4.
-    - eapply H with (ι := ι) in D1. 2: lia.
-      2: {
-        simpl in *; destruct (decide (ι0 = ι)); subst; [
-          setoid_rewrite lookup_insert in H1;
-          try congruence
-        |
-          setoid_rewrite lookup_insert_ne in H1; auto;
-          setoid_rewrite lookup_insert_ne; auto;
-          intro Z; now apply I in Z
-        ].
-          by destruct_decide_eq.
-         }
-      unfold PIDsOf. rewrite flat_map_app. apply not_elem_of_app; split.
-      1-2: fold (PIDsOf spawnPIDOf l'); simpl; auto.
-      set_solver.
-    - eapply H with (ι := ι) in D1. 2: lia.
-      2: {
-        simpl in *; destruct (decide (ι0 = ι)); subst; [
-          setoid_rewrite lookup_insert in H1;
-          try congruence
-        |
-          setoid_rewrite lookup_insert_ne in H1; auto;
-          setoid_rewrite lookup_insert_ne; auto;
-          intro Z; now apply I in Z
-        ].
-          by destruct_decide_eq.
-         }
-      unfold PIDsOf. rewrite flat_map_app. apply not_elem_of_app; split.
-      1-2: fold (PIDsOf spawnPIDOf l'); simpl; auto.
-      set_solver.
-    - eapply H with (ι := ι) in D1. 2: lia.
-      2: {
-        simpl in *; destruct (decide (ι0 = ι)); subst; [
-          setoid_rewrite lookup_insert in H1;
-          try congruence
-        |
-          setoid_rewrite lookup_insert_ne in H1; auto;
-          setoid_rewrite lookup_insert_ne; auto;
-          intro Z; now apply I in Z
-        ].
-          by destruct_decide_eq.
-         }
-      unfold PIDsOf. rewrite flat_map_app. apply not_elem_of_app; split.
-      1-2: fold (PIDsOf spawnPIDOf l'); simpl; auto.
-      destruct a; simpl; auto.
-      destruct H2 as [? | [? | ?]]; congruence. all: set_solver.
-    - unfold PIDsOf. rewrite flat_map_app. apply not_elem_of_app; split.
-      1-2: fold (PIDsOf spawnPIDOf l'); simpl.
-      + eapply H. lia. eassumption.
-        simpl in *. clear H5.
-        destruct (decide (ι' = ι)); subst.
-        1: setoid_rewrite lookup_insert in H1; destruct_decide_eq.
-        setoid_rewrite lookup_insert_ne in H1; auto.
-        destruct (decide (ι0 = ι)); subst.
-        { 
-          setoid_rewrite lookup_insert in H1. by destruct_decide_eq.
-        }
-        setoid_rewrite lookup_insert_ne in H1; auto.
-        setoid_rewrite lookup_insert_ne; auto.
-      + intro. assert (ι = ι') by set_solver. subst.
-        simpl in H1. setoid_rewrite lookup_insert in H1. by destruct_decide_eq.
+  intros * H ι Hι. by apply (steps_lookup_None _ _ _ _ H) in Hι as [_ Hι].
 Qed.
 
 (** Case-splits on whether the PID looked up in a process pool is the one
-    inserted last (`ι0 ↦ _ ∥ _`), in the goal or in a hypothesis. The
-    `_manual` variants take the PIDs (and the hypothesis) explicitly. *)
+    inserted last (`ι0 ↦ _ ∥ _`), in the goal or in a hypothesis. *)
 (* TODO: generalize *)
 Ltac processpool_destruct :=
 match goal with
@@ -641,22 +636,6 @@ match goal with
   ]
 end.
 
-Ltac processpool_destruct_manual_hyp ι0 ι H :=
-  simpl in *; destruct (decide (ι0 = ι)); subst; [
-    setoid_rewrite lookup_insert in H; destruct_decide_eq
-  |
-    setoid_rewrite lookup_insert_ne in H; auto
-  ].
-
-Ltac processpool_destruct_manual ι0 ι :=
-  simpl in *; destruct (decide (ι0 = ι)); subst; [
-    setoid_rewrite lookup_insert; destruct_decide_eq
-  |
-    setoid_rewrite lookup_insert_ne; auto
-  ].
-
-
-
 (** If a PID is not associated with any process after a reduction sequence,
     then it was not associated with any process before the sequence
     either. *)
@@ -664,35 +643,8 @@ Lemma processes_dont_die_None :
   forall O l n n', n -[l]ₙ->* n' with O ->
     forall ι, n'.2 !! ι = None -> n.2 !! ι = None.
 Proof.
-  induction l using list_length_ind.
-  destruct (length l) eqn:Hl; intros.
-  * apply length_zero_iff_nil in Hl; subst. inv H0. auto.
-  * pose proof Hl.
-    destruct (exists_last (l := l) ltac:(intros ->; discriminate Hl)) as [l' [x Eq]].
-    clear Hl. subst.
-    apply closureNodeSem_trans_rev in H0 as [n0' [D1 D2]].
-    rewrite length_app in H2. simpl in *.
-    inv D2. inv H7.
-    eapply H in D1; eauto. lia. 
-    
-    inv H5; simpl.
-    1-3: simpl in *;
-         destruct (decide (ι0 = ι)); subst; [
-         setoid_rewrite lookup_insert in H1; try congruence
-         | 
-           setoid_rewrite lookup_insert_ne in H1; auto;
-           setoid_rewrite lookup_insert_ne; auto
-         ].
-    all: simpl in *; destruct (decide (ι = ι)); try congruence.
-    destruct (decide (ι = ι')); subst.
-    { setoid_rewrite lookup_insert in H1. by destruct_decide_eq. }
-    setoid_rewrite lookup_insert_ne in H1; auto.
-    destruct (decide (ι = ι0)); subst.
-    { setoid_rewrite lookup_insert in H1. by destruct_decide_eq. }
-    setoid_rewrite lookup_insert_ne in H1; auto.
-    setoid_rewrite lookup_insert_ne; auto.
+  intros * H ι Hι. by apply (steps_lookup_None _ _ _ _ H) in Hι as [Hι _].
 Qed.
-
 
 (** Processes are never removed from the pool (dead processes remain as
     `inr`). *)
@@ -700,24 +652,8 @@ Lemma processes_dont_die :
   forall O n n' l, n -[l]ₙ->* n' with O ->
     forall ι, n.2 !! ι <> None -> n'.2 !! ι <> None.
 Proof.
-  intros. induction H; auto.
-  apply IHclosureNodeSem. clear IHclosureNodeSem H1. inv H.
-  all: simpl in *.
-  1-3: repeat processpool_destruct; auto.
-  all: simpl in *; try by destruct_decide_eq.
-  destruct (decide (ι = ι')); subst.
-  { 
-    setoid_rewrite lookup_insert. by destruct_decide_eq.
-  }
-  setoid_rewrite lookup_insert_ne; last auto.
-  destruct (decide (ι = ι0)); subst.
-  { 
-    setoid_rewrite lookup_insert. by destruct_decide_eq.
-  }
- setoid_rewrite lookup_insert_ne; last auto.
- revert H0. setoid_rewrite lookup_insert_ne. intros H0. exact H0. symmetry. exact n0.
+  intros * H ι Hι Hn. by apply Hι, (processes_dont_die_None _ _ _ _ H).
 Qed.
-
 
 (** The previous property, phrased slightly differently: if a PID is
     associated with a process before a reduction sequence, then it is
@@ -726,11 +662,7 @@ Corollary processes_dont_die_Some :
   forall O n n' l, n -[l]ₙ->* n' with O ->
     forall ι p, n.2 !! ι = Some p -> exists p', n'.2 !! ι = Some p'.
 Proof.
-  intros.
-  epose proof (processes_dont_die _ _ _ _ H ι _).
-  Unshelve. 2: { intro D. rewrite D in H0. congruence. }
-  destruct (n'.2 !! ι). eexists. reflexivity.
-  congruence.
+  intros * H ι p Hp. apply not_eq_None_Some, (processes_dont_die _ _ _ _ H). by rewrite Hp.
 Qed.
 
 (** The PIDs of existing processes are not spawned. *)
@@ -739,57 +671,43 @@ Lemma no_spawn_on_Some :
     forall ι, n.2 !! ι <> None ->
       ι ∉ (PIDsOf spawnPIDOf l).
 Proof.
-  intros O n n' l H. induction H; intros; simpl; auto.
-  intro Ha. set_solver. inv H; simpl in *.
-  * assert ((ι ↦ p' ∥ prs) !! ι0 <> None). {
-      repeat processpool_destruct; auto.
-    }
-
-    now apply IHclosureNodeSem in H.
-  * assert ((ι ↦ p' ∥ prs) !! ι0 <> None). {
-      repeat processpool_destruct; auto.
-    }
-    now apply IHclosureNodeSem in H.
-  * assert ((ι ↦ p' ∥ Π) !! ι0 <> None). {
-      repeat processpool_destruct; auto.
-    }
-    apply IHclosureNodeSem in H. destruct a; auto.
-    destruct H3 as [? | [? | ?]]; congruence.
-  * clear H7. intro Ha. apply elem_of_cons in Ha as [|].
-    - subst. setoid_rewrite lookup_insert_ne in H1;
-      apply not_isUsedPool_insert_1 in H4 as [? ?]. 2: lia.
-      apply not_elem_of_dom in H. congruence.
-    - assert ((ι' ↦ inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false) ∥ ι ↦ p' ∥ Π) !! ι0 <> None). {
-      repeat processpool_destruct; auto.
-    }
-    apply IHclosureNodeSem in H; auto.
+  intros * H ι. induction H as [|n n1 n2 a ι0 l H _ IH]; intros Hι; [set_solver|].
+  intros [Ha|Hl]%PIDsOf_cons.
+  * apply (step_spawn_fresh _ _ _ _ _ H) in Ha as (_ & Hu & _). apply Hu. by left.
+  * revert Hl. apply IH. rewrite (step_lookup_None _ _ _ _ _ H). tauto.
 Qed.
 
+(** The PIDs targeted in the ether after a step are the ones which were
+    targeted before it, and the target of the send. *)
+Lemma step_isTargetedEther : forall O n n' a ι, n -[a | ι]ₙ-> n' with O ->
+  forall ι', isTargetedEther ι' n'.1 <-> isTargetedEther ι' n.1 \/ sendPIDOf a = Some ι'.
+Proof.
+  intros * H ι'. inv H; cbn.
+  * rewrite isTargetedEther_etherAdd_iff. naive_solver.
+  * rewrite (isTargetedEther_etherPop_iff _ _ _ _ _ _ H0). naive_solver.
+  * destruct_or!; subst; naive_solver.
+  * naive_solver.
+Qed.
 
+(** The version of `step_isTargetedEther` for reduction sequences. *)
+Lemma steps_isTargetedEther : forall O n n' l, n -[l]ₙ->* n' with O ->
+  forall ι, isTargetedEther ι n'.1 <-> isTargetedEther ι n.1 \/ ι ∈ PIDsOf sendPIDOf l.
+Proof.
+  intros * H ι. induction H.
+  * set_solver.
+  * rewrite IHclosureNodeSem, (step_isTargetedEther _ _ _ _ _ H), PIDsOf_cons. tauto.
+Qed.
 
 (** The PIDs targeted in the ether are not spawned. *)
 Lemma isTargetedEther_no_spawn :
   forall O n n' l, n -[l]ₙ->* n' with O ->
-    forall ι, (exists ι' l, n.1 !! (ι', ι) = Some l) ->
+    forall ι, isTargetedEther ι n.1 ->
       ι ∉ (PIDsOf spawnPIDOf l).
 Proof.
-  intros O n n' l H. induction H; intros; simpl. set_solver.
-  intro Ha. inv H; simpl in *.
-  * pose proof (isTargetedEther_etherAdd ether _ ι ι' t H1). apply IHclosureNodeSem in H.
-    congruence.
-  * apply (@isTargetedEther_etherPop _ ι0) in H2 as [H2 | H2]; try assumption.
-    now apply IHclosureNodeSem in H2.
-    subst. remember (ether', ι ↦ p' ∥ prs) as n.
-    assert (n.2 !! ι <> None). {
-      subst n. cbn. setoid_rewrite lookup_insert.
-      by destruct_decide_eq.
-    }
-    eapply no_spawn_on_Some in H0. 2: eassumption. congruence.
-  * destruct a; simpl in *; try now apply IHclosureNodeSem in Ha.
-    destruct H3 as [? | [? | ?]]; congruence.
-  * clear H7. apply elem_of_cons in Ha as [|].
-    subst. destruct_hyps. apply H5. left. by exists x, x0.
-    apply IHclosureNodeSem in H; auto.
+  intros * H ι. induction H as [|n n1 n2 a ι0 l H _ IH]; intros Hι; [set_solver|].
+  intros [Ha|Hl]%PIDsOf_cons.
+  * apply (step_spawn_fresh _ _ _ _ _ H) in Ha as (_ & _ & He). apply He. by left.
+  * revert Hl. apply IH, (step_isTargetedEther _ _ _ _ _ H). by left.
 Qed.
 
 (** Observed PIDs are not spawned. *)
@@ -798,14 +716,9 @@ Lemma no_spawn_on_O :
     forall ι, ι ∈ O ->
       ι ∉ (PIDsOf spawnPIDOf l).
 Proof.
-  intros O n n' l H. induction H; intros; simpl. set_solver.
-  intro Ha. inv H; simpl in *.
-  * apply IHclosureNodeSem in Ha. 2: assumption. congruence.
-  * apply IHclosureNodeSem in Ha. 2: assumption. congruence.
-  * destruct a; try (apply IHclosureNodeSem in Ha; [|assumption]; congruence).
-    destruct H3 as [? | [? | ?]]; congruence.
-  * clear H7. apply elem_of_cons in Ha as [|]. congruence.
-    apply IHclosureNodeSem in H; auto.
+  intros * H ι Hι. induction H as [|n n1 n2 a ι0 l H _ IH]; [set_solver|].
+  intros [Ha|Hl]%PIDsOf_cons; [|done].
+  by apply (step_spawn_fresh _ _ _ _ _ H) in Ha as [HO _].
 Qed.
 
 (** * Untaken PIDs *)
@@ -821,31 +734,11 @@ Theorem compatibility_of_reduction :
     forall ι, isUntaken ι n ->
       isUntaken ι n'.
 Proof.
-  intros. inv H.
-  * (* left. *) destruct H0. split.
-    - simpl in *. repeat processpool_destruct; congruence.
-    - simpl in *. now apply isTargetedEther_etherAdd.
-  * (* left. *) destruct H0. split.
-    - simpl in *. repeat processpool_destruct; congruence.
-    - simpl in *. eapply isTargetedEther_etherPop in H1 as [H1 | H1].
-      + eassumption.
-      + subst. by repeat processpool_destruct.
-      + assumption.
-  * (* left. *) destruct H0. split.
-    - simpl in *. repeat processpool_destruct; congruence.
-    - assumption.
-  * destruct H0. simpl in *.
-    repeat processpool_destruct; try congruence.
-    destruct (Nat.eq_dec ι0 ι').
-    - subst.
-      epose proof (isTargetedEther_no_spawn O (ether, ι ↦ p ∥ Π) (ether, ι' ↦ inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false) ∥ ι ↦ p' ∥ Π) [(ASpawn ι' v1 v2 link_flag, ι)] _ _ H0).
-      simpl in H7. set_solver.
-      Unshelve. econstructor. eapply n_spawn; try eassumption. constructor.
-    -(*  left. *) split.
-      + simpl. repeat processpool_destruct; congruence.
-      + simpl. assumption.
+  intros * H ι' [Hn Ht]. split.
+  * apply (step_lookup_None _ _ _ _ _ H). split; [done|]. intros Ha.
+    apply (step_spawn_fresh _ _ _ _ _ H) in Ha as (_ & _ & He). apply He. by left.
+  * apply (step_isTargetedEther _ _ _ _ _ H). by left.
 Qed.
-
 
 (** Reduction sequences preserve untaken PIDs. *)
 Corollary compatibility_of_reductions :
@@ -853,12 +746,9 @@ Corollary compatibility_of_reductions :
     forall ι, isUntaken ι n ->
       isUntaken ι n'.
 Proof.
-  intros O n n' l H. induction H; intros; auto.
-  apply (compatibility_of_reduction _ _ _ _ _ H) in H1(*  as [H1 | [H1_1 H1_2]] *).
-  * now apply IHclosureNodeSem in H1. 
+  intros * H ι. induction H; [done|]. intros Hι.
+  by eapply IHclosureNodeSem, compatibility_of_reduction.
 Qed.
-
-
 
 (** If a PID is untaken after a step, then either it was untaken before the
     step as well, or the step sent the first signal to it. *)
@@ -869,31 +759,8 @@ Theorem compatibility_of_reduction_rev :
       isUntaken ι n \/
       (sendPIDOf a = Some ι /\ ~isTargetedEther ι n.1 /\ n.2 !! ι = None).
 Proof.
-  intros. inv H.
-  * destruct H0.
-    destruct (Nat.eq_dec ι' ι0); simpl; subst.
-    - simpl in *.
-      destruct (isTargetedEther_dec ι0 ether).
-      + left. split. simpl. repeat processpool_destruct; congruence.
-        now simpl.
-      + right. split; simpl; auto.
-        split; auto. repeat processpool_destruct; congruence.
-    - left. split.
-      + simpl in *. repeat processpool_destruct; congruence.
-      + simpl in *. eapply isTargetedEther_etherAdd_rev. eassumption. assumption.
-  * destruct H0. left. split.
-    - simpl in *. repeat processpool_destruct; congruence.
-    - simpl in *. eapply isTargetedEther_etherPop_rev; eassumption.
-  * destruct H0. left. split.
-    - simpl in *. repeat processpool_destruct; congruence.
-    - assumption.
-  * clear H3 H4 H1. destruct H0. simpl in *.
-    destruct (Nat.eq_dec ι0 ι').
-    - subst. processpool_destruct.
-      congruence.
-    - left. split.
-      + simpl. repeat processpool_destruct; congruence.
-      + simpl. assumption.
+  intros * H ι' [[Hn _]%(step_lookup_None _ _ _ _ _ H) Ht%(step_isTargetedEther _ _ _ _ _ H)].
+  unfold isUntaken. destruct (isTargetedEther_dec ι' n.1); tauto.
 Qed.
 
 (** If a PID is untaken after a reduction sequence, then either it was
@@ -906,30 +773,8 @@ Corollary compatibility_of_reductions_rev :
       isUntaken ι n \/
       (ι ∈ (PIDsOf sendPIDOf l) /\ ~isTargetedEther ι n.1 /\ n.2 !! ι = None).
 Proof.
-  induction l using list_length_ind.
-  destruct (length l) eqn:Hl; intros.
-  * apply length_zero_iff_nil in Hl; subst. inv H0. auto.
-  * pose proof Hl.
-    destruct (exists_last (l := l) ltac:(intros ->; discriminate Hl)) as [l' [x Eq]].
-    clear Hl. subst.
-    apply closureNodeSem_trans_rev in H0 as [n0' [D1 D2]].
-    rewrite length_app in H2. simpl in *.
-    inv D2. inv H7. eapply compatibility_of_reduction_rev in H5.
-    2: eassumption.
-    destruct H5. 2: destruct H0.
-    - eapply H in D1. 2: lia. 2: eassumption.
-      destruct D1; auto. destruct_hyps.
-      right; split. 2: split; auto.
-      unfold PIDsOf. rewrite flat_map_app. simpl.
-      fold (PIDsOf spawnPIDOf l'). apply elem_of_app. now left.
-    - destruct_hyps. clear H H2 H1.
-      unfold isUntaken.
-      eapply processes_dont_die_None in D1 as P3. 2: eassumption.
-      destruct (isTargetedEther_dec ι n0.1).
-      + left. easy.
-      + right. split. 2: easy.
-        unfold PIDsOf. rewrite flat_map_app.
-        apply elem_of_app. simpl. right. rewrite H0. now constructor.
+  intros * H ι [[Hn _]%(steps_lookup_None _ _ _ _ H) Ht%(steps_isTargetedEther _ _ _ _ H)].
+  unfold isUntaken. destruct (isTargetedEther_dec ι n.1); tauto.
 Qed.
 
 (** Spawned PIDs are associated with processes. *)
@@ -939,54 +784,18 @@ Lemma included_spawn :
     forall ι : PID, ι ∈ (PIDsOf spawnPIDOf l) ->
       n'.2 !! ι <> None.
 Proof.
-  intros O l n n' H. induction H; intros.
-  * intro. inv H.
-  * inv H; simpl in *; try assumption.
-    1-3: apply IHclosureNodeSem; try assumption.
-    - firstorder; now subst.
-    - clear H5. apply elem_of_cons in H1 as [|].
-      2: apply IHclosureNodeSem; try assumption.
-      subst. apply processes_dont_die with (ι := ι') in H0; auto.
-      cbn. by repeat processpool_destruct.
+  intros * H ι Hι Hn. by apply (no_spawn_included_2 _ _ _ _ H) in Hn.
 Qed.
 
-(** A non-existing, non-spawned PID which was the target of a send is
-    targeted in the ether. *)
+(** The target of a send is targeted in the ether after the reduction
+    sequence. *)
 Lemma isUsedEther_after_send :
   forall O n n' l, n -[l]ₙ->* n' with O ->
     forall ι,
       ι ∈ (PIDsOf sendPIDOf l) ->
-      ι ∉ (PIDsOf spawnPIDOf l) ->
-      n.2 !! ι = None ->
       isTargetedEther ι n'.1.
 Proof.
-  intros O n n' l H. induction H; intros; simpl; auto.
-  * inv H.
-  * unfold PIDsOf in H2. simpl in H2. apply not_elem_of_app in H2.
-    fold (PIDsOf spawnPIDOf l) in *. destruct H2. inv H.
-    - simpl in *. apply elem_of_cons in H1 as [|].
-      + apply compatibility_of_reductions with (ι := ι0) in H0.
-        2: {
-          split; simpl. repeat processpool_destruct; congruence.
-          subst. unfold isTargetedEther. exists ι. unfold etherAdd.
-          break_match_goal; setoid_rewrite lookup_insert; auto.
-          all: destruct_decide_eq; by eexists.
-        }
-        destruct H0.
-        destruct H. congruence.
-      + apply IHclosureNodeSem; auto.
-        repeat processpool_destruct; congruence.
-    - simpl in *. apply IHclosureNodeSem; auto.
-      repeat processpool_destruct; congruence.
-    - simpl in *. apply IHclosureNodeSem; auto.
-      2: repeat processpool_destruct; congruence.
-      destruct a; simpl in *; auto.
-      destruct H6 as [? | [? | ?]]; congruence.
-    - simpl in *. clear H8.
-      apply IHclosureNodeSem; auto.
-      repeat processpool_destruct; try congruence.
-      set_solver.
- (* ι0 <> ι0 *)
+  intros * H ι Hι. apply (steps_isTargetedEther _ _ _ _ H). by right.
 Qed.
 
 (* Definition comp_pool (Π₁ Π₂ : ProcessPool) : ProcessPool :=
@@ -1049,6 +858,25 @@ Proof.
   now setoid_rewrite insert_union_l.
 Qed.
 
+(** Inserting a process into the right pool commutes with the union, if its
+    PID is not in the left pool. *)
+Lemma par_comp_assoc_pool_r (Π1 Π2 : ProcessPool) (ι : PID) (p : Process) :
+  Π1 !! ι = None -> Π1 ∪ (ι ↦ p ∥ Π2) = ι ↦ p ∥ (Π1 ∪ Π2).
+Proof.
+  intros. symmetry. by apply insert_union_r.
+Qed.
+
+(** A PID used in the union of two pools is used in one of them. *)
+Theorem isUsedPool_union_1 :
+  forall Π Π' ι, isUsedPool ι (Π ∪ Π') -> isUsedPool ι Π \/ isUsedPool ι Π'.
+Proof.
+  intros * [Hι|(ι' & p & [Hp|[_ Hp]]%lookup_union_Some_raw & Hι)].
+  * destruct (Π !! ι) eqn:Hp; [left; left; by rewrite Hp|]. right. left. intros Hp'.
+    apply Hι. by apply lookup_union_None.
+  * left. right. eauto.
+  * right. right. eauto.
+Qed.
+
 (** A step is preserved by extending the pool on the right, if the spawned
     PID is not used in the extension. *)
 Theorem reduction_is_preserved_by_comp_l :
@@ -1058,63 +886,14 @@ Theorem reduction_is_preserved_by_comp_l :
       (forall ι, spawnPIDOf a = Some ι -> ¬ isUsedPool ι Π2) ->
       (ether, Π ∪ Π2) -[a | ι]ₙ-> (ether', Π' ∪ Π2) with O.
 Proof.
-  intros. inv H; cbn.
-  * do 2 rewrite par_comp_assoc_pool. now apply n_send.
-  * do 2 rewrite par_comp_assoc_pool. now apply n_arrive.
-  * do 2 rewrite par_comp_assoc_pool. now apply n_other.
-  * do 3 rewrite par_comp_assoc_pool. econstructor; eauto.
-    specialize (H0 _ eq_refl).
-    (* TODO: separate thm *)
-    intro. destruct H.
-    {
-      assert (ι <> ι'). {
-        intro. subst.
-        apply H7. left. setoid_rewrite lookup_insert.
-        by destruct_decide_eq.
-      }
-      setoid_rewrite lookup_insert_ne in H. 2: auto.
-      setoid_rewrite lookup_union in H. apply H.
-      apply union_None. split.
-      * clear -H7 H1. unfold isUsedPool in H7.
-        apply eq_None_ne_Some_2. intros. intro. apply H7. left. intro.
-        setoid_rewrite lookup_insert_ne in H0. 2: auto.
-        by setoid_rewrite H0 in H.
-      * clear -H1 H0. unfold isUsedPool in H0.
-        apply eq_None_ne_Some_2. intros. intro. apply H0. left. intro.
-        by setoid_rewrite H2 in H.
-    }
-    {
-      destruct_hyps.
-      assert (x <> ι). {
-        intro. subst.
-        setoid_rewrite lookup_insert in H. inv H.
-        apply H7. right. do 2 eexists. split.
-        setoid_rewrite lookup_insert. rewrite decide_True.
-        destruct_decide_eq. eassumption. reflexivity. assumption.
-      }
-      setoid_rewrite lookup_insert_ne in H. 2: lia.
-      setoid_rewrite lookup_union in H. setoid_rewrite union_Some in H.
-      destruct H.
-      * apply H7. right. exists x, x0.
-        setoid_rewrite lookup_insert_ne. 2: lia. split; assumption.
-      * apply H0. right. exists x, x0. destruct_hyps. split; assumption.
-    }
-Qed.
-
-(** A PID used in the union of two pools is used in one of them. *)
-Theorem isUsedPool_union_1 :
-  forall Π Π' ι, isUsedPool ι (Π ∪ Π') -> isUsedPool ι Π \/ isUsedPool ι Π'.
-Proof.
-  intros.
-  destruct H.
-  * setoid_rewrite lookup_union in H.
-    apply not_eq_None_Some in H. apply union_is_Some in H. destruct H.
-    - left. left. intro. inv H. by setoid_rewrite H0 in H1.
-    - right. left. intro. inv H. by setoid_rewrite H0 in H1.
-  * destruct_hyps. setoid_rewrite lookup_union in H.
-    apply union_Some in H. intuition.
-    - left. right. do 2 eexists; split; eassumption.
-    - right. right. do 2 eexists; split; eassumption.
+  intros * (p & p' & Hp & H & Hι & He & HΠ)%step_lookup Π2 Hspawn.
+  apply step_lookup. exists p, p'. split_and!; try done.
+  * by apply lookup_union_Some_l.
+  * destruct (spawnPIDOf a) as [ι'|].
+    - destruct HΠ as (HO & HΠ & He' & p0 & Hp0 & ->). split_and!; try done.
+      + intros [|]%isUsedPool_union_1; [done|by eapply Hspawn].
+      + exists p0. split; [done|]. by rewrite !par_comp_assoc_pool.
+    - subst. by rewrite par_comp_assoc_pool.
 Qed.
 
 (*
@@ -1135,13 +914,13 @@ Proof.
     - setoid_rewrite delete_union in H.
       apply isUsedPool_union_1 in H. destruct H.
       + apply H7. apply isUsedPool_insert_2. by left.
-      + 
+      +
     -
     -
     (* set_solver. *)
 Abort.
 
-Corollary reductions_are_preserved_by_comp_l_with_O : 
+Corollary reductions_are_preserved_by_comp_l_with_O :
   forall O Π Π' ether ether' l,
     (ether, Π) -[l]ₙ->* (ether', Π') with O ->
     forall (Π2 : ProcessPool),
@@ -1178,7 +957,7 @@ Proof.
     admit. (* TODO: technical, create not_isUsedPool_insert_2! *)
 Abort.
 
-Corollary reductions_are_preserved_by_comp_r_with_O : 
+Corollary reductions_are_preserved_by_comp_r_with_O :
   forall O Π Π' ether ether' l,
     (ether, Π) -[l]ₙ->* (ether', Π') with O ->
     forall (Π2 : ProcessPool),
@@ -1240,55 +1019,15 @@ Theorem reduction_is_preserved_by_comp_r :
       (forall ι, spawnPIDOf a = Some ι -> ¬isUsedPool ι Π2) ->
       (ether, Π2 ∪ Π) -[a | ι]ₙ-> (ether', Π2 ∪ Π') with O.
 Proof.
-  intros. inv H; cbn.
-  * setoid_rewrite <- insert_union_r.
-    2-3: now apply not_elem_of_dom. now apply n_send.
-  * setoid_rewrite <- insert_union_r.
-    2-3: now apply not_elem_of_dom. now apply n_arrive.
-  * setoid_rewrite <- insert_union_r.
-    2-3: now apply not_elem_of_dom. now apply n_other.
-  * setoid_rewrite <- insert_union_r. setoid_rewrite <- insert_union_r.
-    2-4: try now apply not_elem_of_dom.
-    2: { specialize (H1 _ eq_refl). 
-         apply eq_None_ne_Some_2. intros ? ?. apply H1. left.
-         intro. by setoid_rewrite H in H2.
-       }
-    econstructor; eauto.
-    specialize (H1 _ eq_refl).
-    intro. destruct H.
-    {
-      assert (ι <> ι'). {
-        intro. subst.
-        apply H8. left. setoid_rewrite lookup_insert. by destruct_decide_eq.
-      }
-      setoid_rewrite lookup_insert_ne in H. 2: lia.
-      setoid_rewrite lookup_union in H. apply H.
-      apply union_None. split.
-      * clear -H2 H1. rename H1 into H8. unfold isUsedPool in H8.
-        apply eq_None_ne_Some_2. intros. intro. apply H8. left. intro.
-        by setoid_rewrite H0 in H.
-      * clear -H2 H8. rename H8 into H0. unfold isUsedPool in H0.
-        apply eq_None_ne_Some_2. intros. intro. apply H0. left. intro.
-        setoid_rewrite lookup_insert_ne in H1. 2: lia.
-        by setoid_rewrite H1 in H.
-    }
-    {
-      destruct_hyps.
-      assert (x <> ι). {
-        intro. subst.
-        setoid_rewrite lookup_insert in H. inv H.
-        apply H8. right. do 2 eexists. split.
-        setoid_rewrite lookup_insert. rewrite decide_True in H4 by reflexivity.
-        injection H4 as <-. rewrite decide_True. reflexivity. reflexivity.
-        exact H2.
-      }
-      setoid_rewrite lookup_insert_ne in H. 2: lia.
-      setoid_rewrite lookup_union in H. setoid_rewrite union_Some in H.
-      destruct H.
-      * apply H1. right. exists x, x0. split; assumption.
-      * apply H8. right. exists x, x0. destruct_hyps.
-        setoid_rewrite lookup_insert_ne. 2: lia. split; assumption.
-    }
+  intros * (p & p' & Hp & H & Hι & He & HΠ)%step_lookup Π2 HιΠ%not_elem_of_dom Hspawn.
+  apply step_lookup. exists p, p'. split_and!; try done.
+  * apply lookup_union_Some_raw. auto.
+  * destruct (spawnPIDOf a) as [ι'|].
+    - destruct HΠ as (HO & HΠ & He' & p0 & Hp0 & ->). specialize (Hspawn _ eq_refl). split_and!; try done.
+      + by intros [|]%isUsedPool_union_1.
+      + exists p0. split; [done|]. apply not_isUsedPool_lookup in Hspawn as [Hι' _].
+        by rewrite !par_comp_assoc_pool_r.
+    - subst. by rewrite par_comp_assoc_pool_r.
 Qed.
 
 (** Reduction sequences are preserved by extending the pool on the left, if
@@ -1324,45 +1063,22 @@ Qed.
 
 (** * PID renaming in nodes *)
 
-(** PID renaming commutes with adding a signal to the ether. *)
-Lemma etherAdd_renamePID :
-  forall ιs ιd s from to eth,
-    renamePIDEther from to (etherAdd ιs ιd s eth) =
-    etherAdd (renamePIDPID_sym from to ιs) (renamePIDPID_sym from to ιd) (renamePIDSignal from to s) (renamePIDEther from to eth).
+(** Lookup in a renamed process pool. *)
+Lemma lookup_renamePIDPool : forall p p' Π ι,
+  Π .[p ⇔ p']ₚₚ !! ι = renamePIDProc p p' <$> Π !! renamePIDPID_sym p p' ι.
 Proof.
-  intros. unfold etherAdd. unfold renamePIDEther at 2.
-  replace (renamePIDPID_sym from to ιs, renamePIDPID_sym from to ιd) with
-    (prod_map (renamePIDPID_sym from to) (renamePIDPID_sym from to) (ιs,ιd))
-    by reflexivity.
-  setoid_rewrite lookup_kmap; auto.
-  setoid_rewrite lookup_fmap. case_match.
-  * setoid_rewrite H. unfold renamePIDEther.
-    setoid_rewrite <- kmap_insert; auto. f_equal.
-    setoid_rewrite fmap_insert. by rewrite map_app.
-  * setoid_rewrite H. unfold renamePIDEther.
-    setoid_rewrite <- kmap_insert; auto. f_equal.
-    by setoid_rewrite fmap_insert.
+  intros. rewrite <- (renamePIDPID_sym_invol p p' ι) at 1.
+  unfold renamePIDPool. setoid_rewrite lookup_kmap; auto. apply lookup_fmap.
 Qed.
 
-(** PID renaming commutes with popping a signal from the ether. *)
-Lemma etherPop_renamePID :
-  forall eth ιs ιd from to,
-  fmap (prod_map (renamePIDSignal from to) (renamePIDEther from to)) (etherPop ιs ιd eth)
-  = etherPop (renamePIDPID_sym from to ιs) (renamePIDPID_sym from to ιd) eth .[ from ⇔ to ]ₑ.
+(** Lookup in a renamed ether. *)
+Lemma lookup_renamePIDEther : forall p p' eth ιs ιd,
+  eth .[p ⇔ p']ₑ !! (ιs, ιd) =
+  map (renamePIDSignal p p') <$> eth !! (renamePIDPID_sym p p' ιs, renamePIDPID_sym p p' ιd).
 Proof.
-  unfold etherPop, renamePIDEther. intros.
-  replace (renamePIDPID_sym from to ιs, renamePIDPID_sym from to ιd) with
-    (prod_map (renamePIDPID_sym from to) (renamePIDPID_sym from to) (ιs,ιd))
-    by reflexivity.
-  setoid_rewrite lookup_kmap; auto.
-  setoid_rewrite lookup_fmap. case_match; setoid_rewrite H; simpl. 2: by reflexivity.
-  destruct l; try reflexivity.
-  simpl. do 2 f_equal.
-  replace (renamePIDPID_sym from to ιs, renamePIDPID_sym from to ιd) with
-    (prod_map (renamePIDPID_sym from to) (renamePIDPID_sym from to) (ιs,ιd))
-    by reflexivity.
-  setoid_rewrite <- kmap_insert; auto. f_equal.
-  by setoid_rewrite fmap_insert.
+  intros. rewrite <- (renamePIDPID_sym_invol p p' ιs), <- (renamePIDPID_sym_invol p p' ιd) at 1.
+  unfold renamePIDEther.
+  setoid_rewrite (lookup_kmap (prod_map _ _) _ (_, _)); auto. apply lookup_fmap.
 Qed.
 
 (** PID renaming commutes with inserting a process into a pool. *)
@@ -1376,31 +1092,55 @@ Proof.
   f_equal. by setoid_rewrite fmap_insert.
 Qed.
 
+(** PID renaming commutes with inserting an entry into the ether. *)
+Lemma ether_insert_renamePID : forall eth ιs ιd l from to,
+  (<[(ιs, ιd) := l]>eth : Ether) .[ from ⇔ to ]ₑ =
+  <[(renamePIDPID_sym from to ιs, renamePIDPID_sym from to ιd) := map (renamePIDSignal from to) l]>
+    (eth .[ from ⇔ to ]ₑ).
+Proof.
+  intros. unfold renamePIDEther. setoid_rewrite fmap_insert. by setoid_rewrite kmap_insert; auto.
+Qed.
+
+(** PID renaming commutes with adding a signal to the ether. *)
+Lemma etherAdd_renamePID :
+  forall ιs ιd s from to eth,
+    renamePIDEther from to (etherAdd ιs ιd s eth) =
+    etherAdd (renamePIDPID_sym from to ιs) (renamePIDPID_sym from to ιd) (renamePIDSignal from to s) (renamePIDEther from to eth).
+Proof.
+  intros. unfold etherAdd. rewrite lookup_renamePIDEther, !renamePIDPID_sym_invol.
+  case_match; simpl; rewrite ether_insert_renamePID; by rewrite ?map_app.
+Qed.
+
+(** PID renaming commutes with popping a signal from the ether. *)
+Lemma etherPop_renamePID :
+  forall eth ιs ιd from to,
+  fmap (prod_map (renamePIDSignal from to) (renamePIDEther from to)) (etherPop ιs ιd eth)
+  = etherPop (renamePIDPID_sym from to ιs) (renamePIDPID_sym from to ιd) eth .[ from ⇔ to ]ₑ.
+Proof.
+  intros. unfold etherPop. rewrite lookup_renamePIDEther, !renamePIDPID_sym_invol.
+  destruct (eth !! (ιs, ιd)) as [[|s l]|]; simpl; try done.
+  by rewrite ether_insert_renamePID.
+Qed.
+
+(** A PID is targeted in the ether iff its swapped version is targeted in
+    the renamed ether. *)
+Lemma isTargetedEther_renamePID :
+  forall ι eth from to,
+    isTargetedEther ι eth <-> isTargetedEther (renamePIDPID_sym from to ι) (renamePIDEther from to eth).
+Proof.
+  intros. unfold isTargetedEther. setoid_rewrite lookup_renamePIDEther.
+  rewrite renamePIDPID_sym_invol. split.
+  * intros (ιs & l & Hl). exists (renamePIDPID_sym from to ιs).
+    rewrite renamePIDPID_sym_invol, Hl. by eexists.
+  * intros (ιs & l & (l' & Hl & _)%fmap_Some). eauto.
+Qed.
+
 (** `p` is targeted in the ether iff `p'` is targeted after swapping
     them. *)
 Lemma isTargetedEther_rename_new :
   forall p p' eth, isTargetedEther p eth <-> isTargetedEther p' (renamePIDEther p p' eth).
 Proof.
-  split; intro.
-  * unfold renamePIDEther, isTargetedEther in *.
-    destruct H as [ιs [l H]].
-    exists (renamePIDPID_sym p p' ιs), (map (renamePIDSignal p p') l).
-    apply lookup_kmap_Some. auto.
-    exists (ιs, p). split. cbn. unfold renamePIDPID_sym. rewrite Nat.eqb_refl. reflexivity.
-    rewrite lookup_fmap. setoid_rewrite H. reflexivity.
-  * unfold renamePIDEther, isTargetedEther in *.
-    destruct H as [ιs [l H]].
-    apply lookup_kmap_Some in H as [[ιs0 p0] [Eq H]]. inv Eq. 2: auto.
-    rewrite lookup_fmap in H.
-    destruct (eth !! (ιs0, p0)) eqn:P; setoid_rewrite P in H.
-    2: simpl in H;congruence.
-    inv H.
-    destruct (decide (p0 = p)).
-    - subst. do 2 eexists. eassumption.
-    - unfold renamePIDPID_sym in H2. apply Nat.eqb_neq in n. rewrite n in H2.
-      break_match_hyp; eqb_to_eq; subst.
-      + congruence.
-      + congruence.
+  intros. rewrite (isTargetedEther_renamePID p eth p p'). by rewrite renamePIDPID_sym_1.
 Qed.
 
 (** `p'` is targeted in the ether iff `p` is targeted after swapping
@@ -1408,27 +1148,7 @@ Qed.
 Lemma isTargetedEther_rename_old :
   forall p p' eth, isTargetedEther p' eth <-> isTargetedEther p (renamePIDEther p p' eth).
 Proof.
-  split; intro.
-  * unfold renamePIDEther, isTargetedEther in *.
-    destruct H as [ιs [l H]].
-    exists (renamePIDPID_sym p p' ιs), (map (renamePIDSignal p p') l).
-    apply lookup_kmap_Some. auto.
-    exists (ιs, p'). split. cbn. unfold renamePIDPID_sym. rewrite Nat.eqb_refl.
-    destruct (p' =? p) eqn:P. 2: reflexivity. eqb_to_eq. now subst.
-    rewrite lookup_fmap. setoid_rewrite H. reflexivity.
-  * unfold renamePIDEther, isTargetedEther in *.
-    destruct H as [ιs [l H]].
-    apply lookup_kmap_Some in H as [[ιs0 p0] [Eq H]]. inv Eq. 2: auto.
-    rewrite lookup_fmap in H.
-    destruct (eth !! (ιs0, p0)) eqn:P; setoid_rewrite P in H.
-    2: simpl in H;congruence.
-    inv H.
-    destruct (decide (p0 = p')).
-    - subst. do 2 eexists. eassumption.
-    - unfold renamePIDPID_sym in H2. apply Nat.eqb_neq in n. rewrite n in H2.
-      break_match_hyp; eqb_to_eq; subst.
-      + congruence.
-      + congruence.
+  intros. rewrite (isTargetedEther_renamePID p' eth p p'). by rewrite renamePIDPID_sym_r.
 Qed.
 
 (** PID renaming does not change whether other PIDs are targeted in the
@@ -1438,124 +1158,24 @@ Lemma isTargetedEther_rename_neq :
     ι <> p -> ι <> p' ->
     isTargetedEther ι eth <-> isTargetedEther ι (renamePIDEther p p' eth).
 Proof.
-  split; intro.
-  * unfold renamePIDEther, isTargetedEther in *.
-    destruct H1 as [ιs [l H1]].
-    exists (renamePIDPID_sym p p' ιs), (map (renamePIDSignal p p') l).
-    apply lookup_kmap_Some. auto.
-    exists (ιs, ι). split. cbn. unfold renamePIDPID_sym. apply Nat.eqb_neq in H, H0.
-    now rewrite H, H0.
-    rewrite lookup_fmap. setoid_rewrite H1. reflexivity.
-  * unfold renamePIDEther, isTargetedEther in *.
-    destruct H1 as [ιs [l H1]].
-    apply lookup_kmap_Some in H1 as [[ιs0 p0] [Eq H1]]. inv Eq. 2: auto.
-    rewrite lookup_fmap in H1.
-    destruct (eth !! (ιs0, p0)) eqn:P; setoid_rewrite P in H1.
-    2: simpl in H1;congruence.
-    inv H1.
-    unfold renamePIDPID_sym in *. repeat case_match; eqb_to_eq; subst; try congruence.
-    do 2 eexists. eassumption.
-Qed.
-
-(** A PID is targeted in the ether iff its swapped version is targeted in
-    the renamed ether. *)
-Corollary isTargetedEther_renamePID :
-  forall ι eth from to,
-    isTargetedEther ι eth <-> isTargetedEther (renamePIDPID_sym from to ι) (renamePIDEther from to eth).
-Proof.
-  intros. split; intro.
-  {
-    unfold renamePIDPID_sym. case_match; eqb_to_eq.
-    2: case_match; eqb_to_eq.
-    * subst. by apply isTargetedEther_rename_new.
-    * subst. by apply isTargetedEther_rename_old.
-    * subst. by apply isTargetedEther_rename_neq.
-  }
-  {
-    unfold renamePIDPID_sym in H. case_match; eqb_to_eq.
-    2: case_match; eqb_to_eq.
-    * subst. by apply isTargetedEther_rename_new in H.
-    * subst. by apply isTargetedEther_rename_old in H.
-    * subst. by apply isTargetedEther_rename_neq in H.
-  }
-Qed.
-
-(** PID renaming does not change whether other PIDs are used in a pool. *)
-Lemma isUsedPool_rename_neq :
-  ∀ (ι p p' : PID) (Π : ProcessPool),
-    ι ≠ p → ι ≠ p' → isUsedPool ι Π ↔ isUsedPool ι Π .[ p ⇔ p' ]ₚₚ.
-Proof.
-  intros. split; intro.
-  {
-    destruct H1.
-    * left. intro. setoid_rewrite lookup_kmap_None in H2; auto.
-      specialize (H2 ι). unfold renamePIDPID_sym in H2. repeat case_match; eqb_to_eq; try congruence.
-      specialize (H2 eq_refl).
-      setoid_rewrite lookup_fmap in H2. destruct (Π !! ι) eqn:P; setoid_rewrite P in H2.
-      simpl in H2. congruence.
-      congruence.
-    * right.
-      destruct_hyps.
-      exists (renamePIDPID_sym p p' x), (renamePIDProc p p' x0). split.
-      - setoid_rewrite lookup_kmap; auto.
-        setoid_rewrite lookup_fmap. by setoid_rewrite H1.
-      - destruct x0. 1: rewrite usedPIDsLiveProc_rename; destruct decide; set_solver.
-        by apply usedPIDsDeadProc_rename_neq.
-  }
-  {
-    destruct H1.
-    * left. intro. setoid_rewrite lookup_kmap_None in H1; auto.
-      apply H1. intros. unfold renamePIDPID_sym in H3. repeat case_match; eqb_to_eq; try congruence.
-      subst.
-      setoid_rewrite lookup_fmap. by setoid_rewrite H2.
-    * right.
-      destruct_hyps.
-      setoid_rewrite lookup_kmap_Some in H1; auto. destruct_hyps.
-      setoid_rewrite lookup_fmap in H3.
-      destruct (Π !! x1) eqn:P; setoid_rewrite P in H3; inv H3.
-      exists x1, p0. split.
-      - assumption.
-      - destruct p0. 1: rewrite usedPIDsLiveProc_rename in H2; destruct decide; set_solver.
-        by apply usedPIDsDeadProc_rename_neq in H2.
-  }
+  intros. rewrite (isTargetedEther_renamePID ι eth p p'). by rewrite renamePIDPID_sym_other.
 Qed.
 
 (** Renaming a PID to itself leaves an ether unchanged. *)
 Corollary renamePID_id_ether :
   forall eth p, renamePIDEther p p eth = eth.
 Proof.
-  intros. unfold renamePIDEther.
-  replace (prod_map _ _) with (id : PID * PID -> PID * PID).
-  2: { extensionality x. unfold prod_map. destruct x.
-       renamePIDPID_sym_case_match; try reflexivity. cbn in *. by inv H0. }
-  replace (kmap id) with (id : Ether -> Ether). 2: {
-    extensionality x. apply map_eq. intros.
-    replace i with (id i) at 2 by reflexivity.
-    setoid_rewrite lookup_kmap; auto.
-  }
-  unfold id.
-  rewrite <- (map_fmap_id eth) at 2.
-  apply map_fmap_ext. intros. unfold id.
-  rewrite <- (map_id x) at 2. f_equal.
-  extensionality s. by apply renamePID_id_sig.
+  intros. apply ether_eq. intros ιs ιd. rewrite lookup_renamePIDEther, !renamePIDPID_sym_id.
+  destruct (eth !! _) as [l|]; simpl; [|done]. f_equal.
+  rewrite <- (map_id l) at 2. apply map_ext. intros. apply renamePID_id_sig.
 Qed.
 
 (** Renaming a PID to itself leaves a pool unchanged. *)
 Corollary renamePID_id_pool :
   forall Π p, renamePIDPool p p Π = Π.
 Proof.
-  intros. unfold renamePIDPool.
-  replace (renamePIDPID_sym _ _) with (id : PID -> PID).
-  2: { extensionality x. renamePIDPID_sym_case_match; try reflexivity. }
-  replace (kmap id) with (id : ProcessPool -> ProcessPool). 2: {
-    extensionality x. apply map_eq. intros.
-    replace i with (id i) at 2 by reflexivity.
-    setoid_rewrite lookup_kmap; auto.
-  }
-  unfold id.
-  rewrite <- (map_fmap_id Π) at 2.
-  apply map_fmap_ext. intros. unfold id.
-  by apply renamePID_id_proc.
+  intros. apply pool_eq. intros ι. rewrite lookup_renamePIDPool, renamePIDPID_sym_id.
+  destruct (Π !! ι); simpl; by rewrite ?renamePID_id_proc.
 Qed.
 
 (** Renaming between PIDs that do not appear in an ether leaves it
@@ -1564,44 +1184,16 @@ Corollary does_not_appear_renamePID_ether :
   forall eth p p', ¬ appearsEther p eth -> ¬ appearsEther p' eth ->
     renamePIDEther p p' eth = eth.
 Proof.
-  intros. unfold renamePIDEther.
-  apply map_eq. intros. destruct i as [ιs ιd].
-  destruct (eth !! (ιs, ιd)) eqn:P; setoid_rewrite P.
-  {
-    apply lookup_kmap_Some; auto.
-    assert (ιs ≠ p /\ ιs ≠ p' /\ ιd ≠ p /\ ιd ≠ p'). {
-      split_and!; intro; subst.
-      * apply H. right. left. exists ιd. intro. congruence.
-      * apply H0. right. left. exists ιd. intro. congruence.
-      * apply H. left. by exists ιs, l.
-      * apply H0. left. by exists ιs, l.
-    }
-    exists (ιs, ιd). destruct_hyps. simpl.
-    unfold renamePIDPID_sym; repeat case_match; eqb_to_eq; subst; try congruence.
-    split. reflexivity.
-    rewrite lookup_fmap. setoid_rewrite P. simpl.
-    f_equal.
-    rewrite <- (map_id l) at 2.
-    apply map_ext_Forall. apply Forall_forall. intros.
-    apply isNotUsed_renamePID_sig.
-    intro. apply H. right. right. do 3 eexists. split. exact P.
-    apply elem_of_flat_union. eexists. split; eassumption.
-  }
-  {
-    apply lookup_kmap_None; auto.
-    intros. destruct i. cbn in H1. setoid_rewrite lookup_fmap.
-    unfold renamePIDPID_sym in H1.
-    repeat case_match; eqb_to_eq; subst; simpl in *; inv H1.
-    9: try by setoid_rewrite P.
-    all: try by (apply not_appearsEther_alt in H; destruct_hyps;
-      rewrite H1).
-    all: try by (apply not_appearsEther_alt in H0; destruct_hyps;
-      rewrite H1).
-    * apply not_appearsEther_alt in H; destruct_hyps.
-      by setoid_rewrite H.
-    * apply not_appearsEther_alt in H0; destruct_hyps.
-      by setoid_rewrite H0.
-  }
+  intros eth p p' Hp Hp'. rewrite not_appearsEther_lookup in Hp, Hp'.
+  apply ether_eq. intros ιs ιd. apply option_eq. intros l. rewrite lookup_renamePIDEther, fmap_Some.
+  split.
+  * intros (l' & Hl & ->).
+    destruct (Hp _ _ _ Hl) as (Hs & Hd & Hsig), (Hp' _ _ _ Hl) as (Hs' & Hd' & _).
+    rewrite (map_id_Forall _ _ _ Hsig) by (intros; by apply isNotUsed_renamePID_sig).
+    revert Hl. unfold renamePIDPID_sym in *. repeat case_match; eqb_to_eq; congruence.
+  * intros Hl. destruct (Hp _ _ _ Hl) as (Hs & Hd & Hsig), (Hp' _ _ _ Hl) as (Hs' & Hd' & _).
+    exists l. rewrite !renamePIDPID_sym_other by auto. split; [done|]. symmetry.
+    apply (map_id_Forall _ _ _ Hsig). intros; by apply isNotUsed_renamePID_sig.
 Qed.
 
 (** Renaming between PIDs that are not used in a pool leaves it
@@ -1610,37 +1202,65 @@ Corollary isNotUsed_renamePID_pool :
   forall Π p p', ¬ isUsedPool p Π -> ¬ isUsedPool p' Π ->
     renamePIDPool p p' Π = Π.
 Proof.
-  intros. unfold renamePIDPool.
-  apply map_eq. intros.
-  destruct (Π !! i) eqn:P; setoid_rewrite P.
-  {
-    apply lookup_kmap_Some; auto.
-    assert (i ≠ p /\ i ≠ p'). {
-      split_and!; intro; subst.
-      * apply H. left. intro. congruence.
-      * apply H0. left. intro. congruence.
-    }
-    exists i. destruct_hyps. simpl.
-    unfold renamePIDPID_sym; repeat case_match; eqb_to_eq; subst; try congruence.
-    split. reflexivity.
-    rewrite lookup_fmap. setoid_rewrite P. simpl.
-    f_equal.
-    apply isNotUsed_renamePID_proc.
-    * intro. apply H. right. do 2 eexists. split. exact P. assumption.
-    * intro. apply H0. right. do 2 eexists. split. exact P. assumption.
-  }
-  {
-    apply lookup_kmap_None; auto.
-    intros.
-    unfold renamePIDPID_sym in H1.
-    repeat case_match; eqb_to_eq; subst; simpl in *.
-    all: setoid_rewrite lookup_fmap.
-    3: try by setoid_rewrite P.
-    * destruct (Π !! p) eqn:Q; setoid_rewrite Q; auto.
-      exfalso. apply H. left. intro. congruence.
-    * destruct (Π !! p') eqn:Q; setoid_rewrite Q; auto.
-      exfalso. apply H0. left. intro. congruence.
-  }
+  intros Π p p' [Hp HΠp]%not_isUsedPool_lookup [Hp' HΠp']%not_isUsedPool_lookup.
+  apply pool_eq. intros ι. rewrite lookup_renamePIDPool.
+  destruct (decide (ι = p)) as [->|Hne]; [|destruct (decide (ι = p')) as [->|Hne']].
+  * rewrite renamePIDPID_sym_1, Hp, Hp'. done.
+  * rewrite renamePIDPID_sym_r, Hp, Hp'. done.
+  * rewrite renamePIDPID_sym_other by auto. destruct (Π !! ι) eqn:Hι; simpl; [|done].
+    f_equal. apply isNotUsed_renamePID_proc; eauto.
+Qed.
+
+(** PID renaming does not change whether other PIDs are used by a process. *)
+Lemma elem_of_usedPIDsProc_rename_neq : forall p ι from to,
+  ι <> from -> ι <> to ->
+  ι ∈ usedPIDsProc (renamePIDProc from to p) <-> ι ∈ usedPIDsProc p.
+Proof.
+  intros [p|d] ι from to Hf Ht.
+  * rewrite usedPIDsLiveProc_rename. destruct decide; set_solver.
+  * symmetry. by apply usedPIDsDeadProc_rename_neq.
+Qed.
+
+(** If a process uses `from`, then the renamed process uses `to`. *)
+Lemma elem_of_usedPIDsProc_rename_new : forall p from to,
+  from ∈ usedPIDsProc p -> to ∈ usedPIDsProc (renamePIDProc from to p).
+Proof.
+  intros [p|d] from to Hf.
+  * rewrite usedPIDsLiveProc_rename, decide_True by done. set_solver.
+  * by apply usedPIDsDeadProc_rename_new.
+Qed.
+
+(** If the renamed PID `from` is used by the renamed process, then the new PID
+    `to` was used by the original one. *)
+Lemma elem_of_usedPIDsProc_rename_old : forall p from to, from <> to ->
+  from ∈ usedPIDsProc (renamePIDProc from to p) -> to ∈ usedPIDsProc p.
+Proof.
+  intros [p|d] from to Hne Hf.
+  * rewrite usedPIDsLiveProc_rename in Hf. destruct decide; set_solver.
+  * by apply usedPIDsDeadProc_rename_old in Hf.
+Qed.
+
+(** The PIDs used in a renamed pool. *)
+Lemma isUsedPool_renamePIDPool : forall ι from to Π,
+  isUsedPool ι (Π .[from ⇔ to]ₚₚ) <->
+  Π !! renamePIDPID_sym from to ι <> None \/
+  exists ι' p, Π !! ι' = Some p /\ ι ∈ usedPIDsProc (renamePIDProc from to p).
+Proof.
+  intros. unfold isUsedPool. setoid_rewrite lookup_renamePIDPool. f_equiv.
+  * by rewrite fmap_None.
+  * split.
+    - intros (ι' & p & (q & Hq & ->)%fmap_Some & Hι). eauto.
+    - intros (ι' & p & Hp & Hι). exists (renamePIDPID_sym from to ι'), (renamePIDProc from to p).
+      by rewrite renamePIDPID_sym_invol, Hp.
+Qed.
+
+(** PID renaming does not change whether other PIDs are used in a pool. *)
+Lemma isUsedPool_rename_neq :
+  ∀ (ι p p' : PID) (Π : ProcessPool),
+    ι ≠ p → ι ≠ p' → isUsedPool ι Π ↔ isUsedPool ι Π .[ p ⇔ p' ]ₚₚ.
+Proof.
+  intros. rewrite isUsedPool_renamePIDPool, renamePIDPID_sym_other by auto.
+  by setoid_rewrite elem_of_usedPIDsProc_rename_neq.
 Qed.
 
 (** If the renamed PID `p` is used in the renamed pool, then the new PID
@@ -1649,23 +1269,10 @@ Lemma isUsedPool_rename_old :
   ∀ (p p' : PID) (Π : ProcessPool),
     isUsedPool p Π .[ p ⇔ p' ]ₚₚ -> isUsedPool p' Π .
 Proof.
-  intros.
-  destruct (decide (p = p')).
-  {
-    subst. by rewrite renamePID_id_pool in H.
-  }
-  destruct H.
-  * left. intro. setoid_rewrite lookup_kmap_None in H; auto.
-    apply H. intros. unfold renamePIDPID_sym in H1.
-    repeat case_match; eqb_to_eq; subst; try congruence.
-    rewrite lookup_fmap. by setoid_rewrite H0.
-  * destruct_hyps.
-    apply lookup_kmap_Some in H; auto. destruct_hyps. subst.
-    setoid_rewrite lookup_fmap in H1.
-    destruct (Π !! x1) eqn:P; setoid_rewrite P in H1; inv H1.
-    destruct p0. 1: rewrite usedPIDsLiveProc_rename in H0; destruct decide; set_solver.
-    apply usedPIDsDeadProc_rename_old in H0. right.
-    exists x1, (inr d). by split.
+  intros p p' Π. destruct (decide (p = p')) as [->|Hne]; [by rewrite renamePID_id_pool|].
+  rewrite isUsedPool_renamePIDPool, renamePIDPID_sym_1.
+  intros [Hp|(ι & q & Hq & Hp)]; [by left|]. right. exists ι, q. split; [done|].
+  by apply elem_of_usedPIDsProc_rename_old in Hp.
 Qed.
 
 (** If `p` is used in a pool, then `p'` is used in the renamed pool. *)
@@ -1673,24 +1280,9 @@ Lemma isUsedPool_rename_new_1 :
   ∀ (p p' : PID) (Π : ProcessPool),
     isUsedPool p Π -> isUsedPool p' Π .[ p ⇔ p' ]ₚₚ.
 Proof.
-  intros.
-  destruct H.
-  * left. intro. setoid_rewrite lookup_kmap_None in H0; auto.
-    specialize (H0 p). unfold renamePIDPID_sym in H0.
-    rewrite Nat.eqb_refl in H0.
-    repeat case_match; eqb_to_eq; try congruence; subst;
-    specialize (H0 eq_refl);
-    setoid_rewrite lookup_fmap in H0.
-    - destruct (Π !! _) eqn:P; setoid_rewrite P in H0.
-      simpl in H0. congruence.
-      congruence.
-  * right.
-    destruct_hyps.
-    exists (renamePIDPID_sym p p' x), (renamePIDProc p p' x0). split.
-    - setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. by setoid_rewrite H.
-    - destruct x0. 1: rewrite usedPIDsLiveProc_rename; destruct decide; set_solver.
-      by apply usedPIDsDeadProc_rename_new_1.
+  intros p p' Π. rewrite isUsedPool_renamePIDPool, renamePIDPID_sym_r.
+  intros [Hp|(ι & q & Hq & Hp)]; [by left|]. right. exists ι, q. split; [done|].
+  by apply elem_of_usedPIDsProc_rename_new.
 Qed.
 
 (** If `p'` is fresh in a pool, and it is used in the renamed pool, then `p`
@@ -1700,25 +1292,11 @@ Lemma isUsedPool_rename_new_2 :
     ¬isUsedPool p' Π ->
     isUsedPool p' Π .[ p ⇔ p' ]ₚₚ -> isUsedPool p Π.
 Proof.
-  intros.
-  destruct H0.
-  * left. intro. apply H0. apply lookup_kmap_None; auto.
-    intros. setoid_rewrite lookup_fmap.
-    unfold renamePIDPID_sym in H2. repeat case_match; eqb_to_eq; subst; try congruence.
-    by setoid_rewrite H1.
-  * right.
-    destruct_hyps.
-    setoid_rewrite lookup_kmap_Some in H0; auto. destruct_hyps.
-    setoid_rewrite lookup_fmap in H2.
-    destruct (Π !! x1) eqn:P; setoid_rewrite P in H2; inv H2.
-    exists x1, p0. split.
-    - assumption.
-    - destruct (gset_elem_of_dec p (usedPIDsProc p0)). assumption.
-      assert (p' ∉ usedPIDsProc p0). {
-        intro. apply H. right. do 2 eexists. split; eassumption.
-      }
-      rewrite isNotUsed_renamePID_proc in H1; auto.
-      congruence.
+  intros p p' Π [_ Hp']%not_isUsedPool_lookup.
+  rewrite isUsedPool_renamePIDPool, renamePIDPID_sym_r.
+  intros [Hp|(ι & q & Hq & Hp)]; [by left|]. right. exists ι, q. split; [done|].
+  destruct (decide (p ∈ usedPIDsProc q)); [done|].
+  rewrite isNotUsed_renamePID_proc in Hp; eauto. by apply (Hp' _ _ Hq) in Hp.
 Qed.
 
 (** If a PID is used in a pool after removing a process from it, then it was
@@ -1728,21 +1306,9 @@ Lemma isUsedPool_remove_1 :
     isUsedPool ι (Π -- ι') ->
     isUsedPool ι Π.
 Proof.
-  intros. destruct H.
-  * left. destruct (decide (ι = ι')).
-    {
-      intro. apply H. subst.  setoid_rewrite lookup_delete. by destruct_decide_eq.
-    }
-    intro. apply H.
-    apply lookup_delete_None. by right.
-  * destruct_hyps.
-    destruct (decide (x = ι')).
-    {
-      subst. setoid_rewrite lookup_delete in H. by destruct_decide_eq.
-    }
-    right.
-    exists x, x0. split. 2: assumption.
-    apply lookup_delete_Some in H. apply H.
+  intros Π ι ι' [Hι|(ι0 & p & Hp & Hι)].
+  * left. intros Hn. apply Hι, lookup_delete_None. by right.
+  * right. exists ι0, p. split; [|done]. by apply lookup_delete_Some in Hp as [_ Hp].
 Qed.
 
 (** A PID used in a pool stays used after removing another process which
@@ -1754,20 +1320,32 @@ Lemma isUsedPool_remove_2 :
     (forall p, Π !! ι' = Some p -> ι ∉ usedPIDsProc p) ->
     isUsedPool ι (Π -- ι').
 Proof.
-  intros. destruct H.
-  * left. 
-    intro.
-    apply lookup_delete_None in H2. destruct H2.
-    congruence.
-    by setoid_rewrite H2 in H.
-  * destruct_hyps.
-    destruct (decide (x = ι')).
-    {
-      subst. by apply H1 in H.
-    }
-    right.
-    exists x, x0. split. 2: assumption.
-    apply lookup_delete_Some. split; auto.
+  intros * [Hι|(ι0 & p & Hp & Hι)] Hne Hp'.
+  * left. by setoid_rewrite lookup_delete_ne.
+  * right. exists ι0, p. split; [|done]. apply lookup_delete_Some. split; [|done].
+    intros ->. by apply Hp' in Hp.
+Qed.
+
+(** The PIDs appearing in a renamed ether. *)
+Lemma appearsEther_renamePIDEther : forall ι from to eth,
+  appearsEther ι (eth .[from ⇔ to]ₑ) <->
+  exists ιs ιd l, eth !! (ιs, ιd) = Some l /\
+    (renamePIDPID_sym from to ι = ιs \/ renamePIDPID_sym from to ι = ιd \/
+     ι ∈ renamePIDSet from to (flat_union usedPIDsSignal l)).
+Proof.
+  intros. rewrite appearsEther_alt. setoid_rewrite lookup_renamePIDEther.
+  assert (forall l, flat_union usedPIDsSignal (map (renamePIDSignal from to) l) =
+            renamePIDSet from to (flat_union usedPIDsSignal l)) as Hl. {
+    intros. apply (flat_union_renamePIDSet (fun _ => True)); [by apply Forall_true|].
+    intros. apply usedPIDsSig_rename.
+  }
+  split.
+  * intros (ιs & ιd & l & (l' & Hl' & ->)%fmap_Some & Hι). rewrite Hl in Hι.
+    do 3 eexists. split; [exact Hl'|]. destruct Hι as [->|[->|Hι]]; auto.
+  * intros (ιs & ιd & l & Hl' & Hι).
+    exists (renamePIDPID_sym from to ιs), (renamePIDPID_sym from to ιd), (map (renamePIDSignal from to) l).
+    rewrite !renamePIDPID_sym_invol, Hl', Hl. split; [done|].
+    destruct Hι as [<-|[<-|Hι]]; rewrite ?renamePIDPID_sym_invol; auto.
 Qed.
 
 (** PID renaming does not change whether other PIDs appear in the ether. *)
@@ -1775,91 +1353,10 @@ Lemma appearsEther_rename_neq :
   ∀ (ι p p' : PID) (eth : Ether),
     ι ≠ p → ι ≠ p' → appearsEther ι eth ↔ appearsEther ι eth .[ p ⇔ p' ]ₑ.
 Proof.
-  intros. split; intro.
-  {
-    destruct H1. 2: destruct H1.
-    * destruct H1; destruct_hyps.
-      left. exists (renamePIDPID_sym p p' x).
-      replace ι with (renamePIDPID_sym p p' ι) by renamePIDPID_sym_case_match.
-      eexists.
-      unfold renamePIDEther.
-      setoid_rewrite lookup_kmap_Some; auto.
-      exists (x, ι). split. reflexivity.
-      setoid_rewrite lookup_fmap. setoid_rewrite H1. reflexivity.
-    * destruct_hyps.
-      right. left.
-      exists (renamePIDPID_sym p p' x).
-      intro. setoid_rewrite lookup_kmap_None in H2; auto.
-      specialize (H2 (ι, x)).
-      assert (renamePIDPID_sym p p' ι = ι) by renamePIDPID_sym_case_match.
-      cbn in H2. rewrite H3 in H2. specialize (H2 eq_refl).
-      setoid_rewrite lookup_fmap in H2.
-      destruct (eth !! _) eqn:P. 2: congruence.
-      by setoid_rewrite P in H2.
-    * destruct_hyps.
-      right. right. exists (renamePIDPID_sym p p' x), (renamePIDPID_sym p p' x0).
-      eexists. split.
-      - unfold renamePIDEther. setoid_rewrite lookup_kmap_Some; auto.
-        exists (x, x0). split. reflexivity.
-        setoid_rewrite lookup_fmap. by setoid_rewrite H1.
-      - apply elem_of_flat_union in H2. destruct_hyps.
-        apply elem_of_flat_union. eexists.
-        split. apply elem_of_map_iff. eexists. split. reflexivity. exact H2.
-        rewrite usedPIDsSig_rename. destruct decide; set_solver.
-  }
-  {
-    destruct H1. 2: destruct H1.
-    * destruct H1; destruct_hyps.
-      unfold renamePIDEther in H1.
-      setoid_rewrite lookup_kmap_Some in H1; auto; destruct_hyps.
-      destruct x1; inv H1.
-      renamePIDPID_sym_case_match_hyp H0; renamePIDPID_sym_case_match_hyp H.
-      setoid_rewrite lookup_fmap in H2. renamePIDPID_sym_case_match.
-      destruct (eth !! (n, n0)) eqn:P; setoid_rewrite P in H2; inv H2.
-      left. by do 2 eexists.
-    * destruct_hyps.
-      unfold renamePIDEther in H1.
-      replace ι with (renamePIDPID_sym p p' ι) in H1 by renamePIDPID_sym_case_match.
-      (* TODO: boiler plate, these separations are solved in a very similar way *)
-      destruct (decide (x = p)).
-      {
-        subst. replace (_, p) with (prod_map (renamePIDPID_sym p p') (renamePIDPID_sym p p') (ι, p')) in H1 by (cbn; by renamePIDPID_sym_case_match).
-        setoid_rewrite lookup_kmap in H1; auto; destruct_hyps.
-        setoid_rewrite lookup_fmap in H1.
-        destruct (eth !! (ι, p')) eqn:P; setoid_rewrite P in H1; cbn in H1; try congruence.
-        right. left.
-        exists p'. intro. by setoid_rewrite P in H2.
-      }
-      destruct (decide (x = p')).
-      {
-        subst. replace (_, p') with (prod_map (renamePIDPID_sym p p') (renamePIDPID_sym p p') (ι, p)) in H1 by (cbn; by renamePIDPID_sym_case_match).
-        setoid_rewrite lookup_kmap in H1; auto; destruct_hyps.
-        setoid_rewrite lookup_fmap in H1.
-        destruct (eth !! (ι, p)) eqn:P; setoid_rewrite P in H1; cbn in H1; try congruence.
-        right. left.
-        exists p. intro. by setoid_rewrite P in H2.
-      }
-      replace (_, x) with (prod_map (renamePIDPID_sym p p') (renamePIDPID_sym p p') (ι, x)) in H1 by (cbn; by renamePIDPID_sym_case_match).
-      setoid_rewrite lookup_kmap in H1; auto; destruct_hyps.
-      setoid_rewrite lookup_fmap in H1.
-      destruct (eth !! (ι, x)) eqn:P; setoid_rewrite P in H1; cbn in H1; try congruence.
-      right. left.
-      exists x. intro. by setoid_rewrite P in H2.
-    * destruct_hyps.
-      setoid_rewrite lookup_kmap_Some in H1; auto.
-      destruct_hyps. destruct x2. inv H1.
-      setoid_rewrite lookup_fmap in H3.
-      destruct (eth !! (n, n0)) eqn:P; setoid_rewrite P in H3; cbn in H3; try congruence.
-      inv H3.
-      right. right.
-      do 3 eexists. split.
-      exact P.
-      apply elem_of_flat_union in H2. destruct_hyps.
-      apply elem_of_map_iff in H1. destruct_hyps. subst x.
-      rewrite usedPIDsSig_rename in H2.
-      apply elem_of_flat_union. exists x0. split. assumption.
-      destruct decide; set_solver.
-  }
+  intros. rewrite appearsEther_renamePIDEther, appearsEther_alt, renamePIDPID_sym_other by auto.
+  assert (forall S, ι ∈ renamePIDSet p p' S <-> ι ∈ S) as HS by
+    (intros; unfold renamePIDSet; destruct decide; set_solver).
+  by setoid_rewrite HS.
 Qed.
 
 (** If the renamed PID `p` appears in the renamed ether, then the new PID
@@ -1868,40 +1365,10 @@ Lemma appearsEther_rename_old :
   ∀ (p p' : PID) (eth : Ether),
     appearsEther p eth .[ p ⇔ p' ]ₑ -> appearsEther p' eth.
 Proof.
-  intros.
-  destruct (decide (p = p')).
-  {
-    subst. by rewrite renamePID_id_ether in H.
-  }
-  destruct H. 2: destruct H.
-  * destruct H. destruct_hyps.
-    left. setoid_rewrite lookup_kmap_Some in H; auto.
-    destruct_hyps. destruct x1; inv H.
-    setoid_rewrite lookup_fmap in H0.
-    renamePIDPID_sym_case_match_hyp H3.
-    destruct (eth !! (n0, p')) eqn:P; setoid_rewrite P in H0.
-    exists n0. eexists. exact P. by simpl in H0.
-  * destruct_hyps.
-    replace (p, x) with (prod_map (renamePIDPID_sym p p') (renamePIDPID_sym p p') (p', renamePIDPID_sym p' p x)) in H.
-    2: cbn; renamePIDPID_sym_case_match; try reflexivity.
-    setoid_rewrite lookup_kmap in H; auto.
-    setoid_rewrite lookup_fmap in H. right. left.
-    destruct (eth !! (p', renamePIDPID_sym p' p x)) eqn:P; setoid_rewrite P in H; simpl in H; try congruence.
-    exists (renamePIDPID_sym p' p x). intro. congruence.
-  * destruct_hyps.
-    setoid_rewrite lookup_kmap_Some in H; auto.
-    destruct_hyps. destruct x2. inv H.
-    setoid_rewrite lookup_fmap in H1.
-    destruct (eth !! (n0, n1)) eqn:P; setoid_rewrite P in H1; cbn in H1; try congruence.
-    inv H1.
-    right. right.
-    do 3 eexists. split.
-    exact P.
-    apply elem_of_flat_union in H0. destruct_hyps.
-    apply elem_of_map_iff in H. destruct_hyps. subst x.
-    rewrite usedPIDsSig_rename in H0.
-    apply elem_of_flat_union. exists x0. split. assumption.
-    destruct decide; set_solver.
+  intros p p' eth. destruct (decide (p = p')) as [->|Hne]; [by rewrite renamePID_id_ether|].
+  rewrite appearsEther_renamePIDEther, appearsEther_alt, renamePIDPID_sym_1.
+  intros (ιs & ιd & l & Hl & Hp). exists ιs, ιd, l. split; [done|].
+  destruct Hp as [|[|Hp]]; auto. exfalso. revert Hp. unfold renamePIDSet. destruct decide; set_solver.
 Qed.
 
 (** If `p` appears in the ether, then `p'` appears in the renamed ether. *)
@@ -1909,36 +1376,9 @@ Lemma appearsEther_rename_new_1 :
   ∀ (p p' : PID) (eth : Ether),
     appearsEther p eth -> appearsEther p' eth .[ p ⇔ p' ]ₑ.
 Proof.
-  intros.
-  destruct H. 2: destruct H.
-  * destruct H; destruct_hyps.
-    left. exists (renamePIDPID_sym p p' x).
-    replace p' with (renamePIDPID_sym p p' p) at 2 by renamePIDPID_sym_case_match.
-    eexists.
-    unfold renamePIDEther.
-    setoid_rewrite lookup_kmap_Some; auto.
-    exists (x, p). split. cbn; by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_fmap. setoid_rewrite H. reflexivity.
-  * destruct_hyps.
-    right. left.
-    exists (renamePIDPID_sym p p' x).
-    intro. setoid_rewrite lookup_kmap_None in H0; auto.
-    specialize (H0 (p, x)).
-    assert (renamePIDPID_sym p p' p = p') by renamePIDPID_sym_case_match.
-    cbn in H0. rewrite H1 in H0. specialize (H0 eq_refl).
-    setoid_rewrite lookup_fmap in H0.
-    destruct (eth !! _) eqn:P. 2: congruence.
-    by setoid_rewrite P in H0.
-  * destruct_hyps.
-    right. right. exists (renamePIDPID_sym p p' x), (renamePIDPID_sym p p' x0).
-    eexists. split.
-    - unfold renamePIDEther. setoid_rewrite lookup_kmap_Some; auto.
-      exists (x, x0). split. reflexivity.
-      setoid_rewrite lookup_fmap. by setoid_rewrite H.
-    - apply elem_of_flat_union in H0. destruct_hyps.
-      apply elem_of_flat_union. eexists.
-      split. apply elem_of_map_iff. eexists. split. reflexivity. exact H0.
-      rewrite usedPIDsSig_rename. destruct decide; set_solver.
+  intros p p' eth. rewrite appearsEther_renamePIDEther, appearsEther_alt, renamePIDPID_sym_r.
+  intros (ιs & ιd & l & Hl & Hp). exists ιs, ιd, l. split; [done|].
+  destruct Hp as [|[|Hp]]; auto. unfold renamePIDSet. rewrite decide_True by done. set_solver.
 Qed.
 
 (** If `p'` does not appear in the ether, but it appears in the renamed
@@ -1948,41 +1388,36 @@ Lemma appearsEther_rename_new_2 :
     ¬appearsEther p' eth ->
     appearsEther p' eth .[ p ⇔ p' ]ₑ -> appearsEther p eth.
 Proof.
-  intros.
-  destruct H0. 2: destruct H0.
-  * destruct H0. destruct_hyps.
-    left. setoid_rewrite lookup_kmap_Some in H0; auto.
-    destruct_hyps. destruct x1; inv H0.
-    setoid_rewrite lookup_fmap in H1.
-    renamePIDPID_sym_case_match_hyp H4.
-    destruct (eth !! (n, p)) eqn:P; setoid_rewrite P in H1; inv H1.
-    exists n. eexists. exact P.
-  * destruct_hyps.
-    replace (p', x) with (prod_map (renamePIDPID_sym p p') (renamePIDPID_sym p p') (p, renamePIDPID_sym p' p x)) in H0.
-    2: cbn; renamePIDPID_sym_case_match; try reflexivity.
-    setoid_rewrite lookup_kmap in H0; auto.
-    setoid_rewrite lookup_fmap in H0. right. left.
-    destruct (eth !! (p, renamePIDPID_sym p' p x)) eqn:P; setoid_rewrite P in H0; simpl in H0; try congruence.
-    exists (renamePIDPID_sym p' p x). intro. congruence.
-  * destruct_hyps.
-    setoid_rewrite lookup_kmap_Some in H0; auto.
-    destruct_hyps. destruct x2. inv H0.
-    setoid_rewrite lookup_fmap in H2.
-    destruct (eth !! (n, n0)) eqn:P; setoid_rewrite P in H2; cbn in H2; try congruence.
-    inv H2.
-    right. right.
-    do 3 eexists. split.
-    exact P.
-    apply elem_of_flat_union in H1. destruct_hyps.
-    apply elem_of_map_iff in H0. destruct_hyps. subst x.
-    rewrite usedPIDsSig_rename in H1.
-    apply elem_of_flat_union. exists x0. split. assumption.
-    destruct decide. set_solver.
-    (* additional hypothesis is used here *)
-    exfalso. apply H.
-    right. right. do 3 eexists. split. eassumption.
-    apply elem_of_flat_union. eexists. split. eassumption.
-    set_solver.
+  intros p p' eth Hp'. rewrite appearsEther_alt in Hp'.
+  rewrite appearsEther_renamePIDEther, appearsEther_alt, renamePIDPID_sym_r.
+  intros (ιs & ιd & l & Hl & Hp). exists ιs, ιd, l. split; [done|].
+  destruct Hp as [|[|Hp]]; auto. unfold renamePIDSet in Hp. destruct decide; [auto|].
+  exfalso. apply Hp'. exists ιs, ιd, l. set_solver.
+Qed.
+
+(** PID renaming commutes with computing the spawned process. *)
+Lemma spawnedProc_renamePID : forall a ι from to p0, ι <> to ->
+  spawnedProc a ι = Some p0 ->
+  spawnedProc (renamePIDAct from to a) (renamePIDPID_sym from to ι) = Some (renamePIDProc from to p0).
+Proof.
+  intros * Hne H. destruct a; try done. unfold spawnedProc in *. cbn [renamePIDAct].
+  rewrite renamePID_mk_list. destruct (mk_list t2) as [l|]; [|done]. simpl option_map.
+  destruct (create_result (IApp t1) l) as [[r eff]|] eqn:Hr; [|done]. simplify_eq.
+  apply renamePID_create_result with (from := from) (to := to) in Hr. cbn [renamePIDFrameId] in Hr.
+  rewrite Hr. simpl. rewrite renamePIDPID_sym_neq by done. do 3 f_equal. f_equal.
+  destruct link; [by rewrite set_map_singleton_L|by rewrite set_map_empty].
+Qed.
+
+(** The effect of actions on the ether is preserved by renaming to a fresh
+    PID. *)
+Lemma etherStep_renamePID : forall a ι eth eth' from to, isActor a ι -> to ∉ usedPIDsAct a ->
+  etherStep a eth eth' ->
+  etherStep (renamePIDAct from to a) (eth .[from ⇔ to]ₑ) (eth' .[from ⇔ to]ₑ).
+Proof.
+  intros * Hι Hto H. destruct a; simpl in *; subst; try done.
+  * rewrite etherAdd_renamePID, !renamePIDPID_sym_neq by set_solver. done.
+  * rewrite <- !renamePIDPID_sym_neq by set_solver.
+    by rewrite <- etherPop_renamePID, H.
 Qed.
 
 (** The steps of the node semantics are preserved by renaming to a fresh
@@ -2000,96 +1435,28 @@ Theorem renamePID_is_preserved :
     -[renamePIDAct from to a | renamePIDPID_sym from to ι]ₙ->
       (renamePIDEther from to eth', renamePIDPool from to Π') with O.
 Proof.
-  intros ??????? H ?? H0 H1 H2 HO. inv H.
-  * simpl in *. rewrite etherAdd_renamePID.
-    do 2 rewrite pool_insert_renamePID.
-    rewrite <- renamePIDPID_sym_neq; auto. rewrite <- renamePIDPID_sym_neq; auto. apply n_send.
-    rewrite renamePIDPID_sym_neq, renamePIDPID_sym_neq; auto.
-    eapply renamePID_is_preserved_local in H7. exact H7.
-    all: try assumption.
-    intro. apply H2. apply isUsedPool_insert_2. right. by right.
-    all: set_solver.
-  * simpl in *. rewrite <- renamePIDPID_sym_neq, <- renamePIDPID_sym_neq; auto.
-    do 2 rewrite pool_insert_renamePID.
-    constructor.
-    2: {
-      eapply renamePID_is_preserved_local in H10.
-      rewrite renamePIDPID_sym_neq, renamePIDPID_sym_neq; auto. exact H10.
-      all: auto.
-      1-2: set_solver.
-      intro. apply H2. apply isUsedPool_insert_2. right. subst. by right.
-    }
-    rewrite <- etherPop_renamePID, H8. by simpl.
-    all: set_solver.
-  * simpl in *. do 2 rewrite pool_insert_renamePID.
-    constructor.
-    eapply renamePID_is_preserved_local in H8. exact H8.
-    all: auto.
-    intro. apply H2. apply isUsedPool_insert_2. right. by right.
-    simpl in *. destruct_or!; subst; simpl; intuition.
-    right. left. rewrite renamePIDPID_sym_neq; auto.
-    intro. apply H2. apply isUsedPool_insert_2. right. by left.
-  * simpl in *. do 3 rewrite pool_insert_renamePID.
-    rewrite <- renamePIDPID_sym_neq; auto. simpl.
-    replace (set_map (renamePIDPID from to) (if link_flag then {[ι]} else ∅)) with
-      (if link_flag then {[renamePIDPID_sym from to ι]} else ∅ : gset PID). 2: {
-      break_match_goal.
-      * rewrite renamePIDPID_sym_neq. by rewrite set_map_singleton_L.
-        intro. subst. apply H2. left. setoid_rewrite lookup_insert. by destruct_decide_eq.
-      * by rewrite set_map_empty.
-    }
-    econstructor.
-    - rewrite renamePID_mk_list, H7. reflexivity.
-    - unfold renamePIDPID_sym; intro. repeat case_match; eqb_to_eq; subst; auto.
-      all: set_solver.
-    - assert (ι' ≠ to) by set_solver.
-      clear H13.
-      apply not_isUsedPool_insert_1 in H9 as D. destruct D.
-      replace (_ ↦ _∥_) with (renamePIDPool from to (ι↦p∥Π0)).
-      2: { unfold renamePIDPool.
-           setoid_rewrite fmap_insert. setoid_rewrite kmap_insert; auto.
-         }
-      intro X. destruct (decide (ι' = from)).
-      {
-        unfold renamePIDPID_sym in X. subst. rewrite Nat.eqb_refl in X.
-        apply isUsedPool_rename_new_2 in X. congruence. assumption.
-      }
-      {
-        unfold renamePIDPID_sym in X. renamePIDPID_sym_case_match_hyp X.
-        apply isUsedPool_rename_neq in X; auto.
-      }
-    - assert (ι' ≠ to) by set_solver.
-      clear H13.
-      intro X. destruct (decide (ι' = from)).
-      {
-        unfold renamePIDPID_sym in X. subst. rewrite Nat.eqb_refl in X.
-        apply appearsEther_rename_new_2 in X. congruence. assumption.
-      }
-      {
-        unfold renamePIDPID_sym in X. renamePIDPID_sym_case_match_hyp X.
-        apply appearsEther_rename_neq in X; auto.
-      }
-    - cbn. destruct v1; try now inv H13.
-      case_match; inv H13; simpl; rewrite length_map, H.
-      (* arity mismatch: badarity carries the arguments *)
-      2: by rewrite renamePID_meta_to_cons.
-      do 2 f_equal. rewrite split_renamePID_subst_exp.
-      assert (list_subst
-                   (convert_to_closlist
-                      (map (λ '(id0, vl, e0), (id0, vl, renamePID from to e0)) ext) ++
-                    map (renamePIDVal from to) l) idsubst = renamePID_subst from to
-                   (list_subst (convert_to_closlist ext ++ l) idsubst)). {
-        rewrite renamePID_subst_list_subst. rewrite map_app.
-        f_equal. f_equal. unfold convert_to_closlist. do 2 rewrite map_map.
-        f_equal. extensionality x. by destruct x, p0.
-      }
-      by rewrite H3.
-    - eapply renamePID_is_preserved_local in H14.
-      rewrite renamePIDPID_sym_neq; auto. exact H14.
-      all: auto.
-      set_solver.
-      intro. apply H2. apply isUsedPool_insert_2. right. by right.
-    - set_solver.
+  intros * (p & p' & Hp & H & Hι & He & HΠ)%step_lookup from to Hto Heth Hpool HO.
+  pose proof (lookup_not_isUsedPool _ _ _ _ Hp Hpool) as Hne.
+  pose proof (proj2 (proj1 (not_isUsedPool_lookup _ _) Hpool) _ _ Hp) as Hp'.
+  apply step_lookup. exists (renamePIDProc from to p), (renamePIDProc from to p'). split_and!.
+  * by rewrite lookup_renamePIDPool, renamePIDPID_sym_invol, Hp.
+  * by apply renamePID_is_preserved_local.
+  * destruct a; simpl in *; try done; subst; by rewrite renamePIDPID_sym_neq.
+  * by eapply etherStep_renamePID.
+  * destruct a; simpl spawnPIDOf in *; cbn beta iota in *; try (subst; apply pool_insert_renamePID).
+    destruct HΠ as (HO' & HΠ' & He' & p0 & Hp0 & ->).
+    assert (ι0 <> to) as Hne' by set_solver. rewrite <- renamePIDPID_sym_neq by done.
+    unfold renamePIDPID_sym at 1 2 3. destruct (Nat.eqb_spec ι0 from) as [->|Hnf].
+    - split_and!; [done|..].
+      + intros Hu%isUsedPool_rename_new_2; done.
+      + intros Hu%appearsEther_rename_new_2; done.
+      + eexists. split; [by apply spawnedProc_renamePID|].
+        by rewrite !pool_insert_renamePID, renamePIDPID_sym_1.
+    - rewrite (proj2 (Nat.eqb_neq _ _) Hne'). split_and!; [done|..].
+      + by rewrite <- isUsedPool_rename_neq.
+      + by rewrite <- appearsEther_rename_neq.
+      + eexists. split; [by apply spawnedProc_renamePID|].
+        by rewrite !pool_insert_renamePID, (renamePIDPID_sym_other _ _ ι0).
 Qed.
 
 (** * Used PIDs during reduction *)
@@ -2103,13 +1470,33 @@ Theorem not_isUsedEther_step :
     (eth, Π) -[a | ι]ₙ-> (eth', Π') with O ->
     ¬appearsEther ι' eth'.
 Proof.
-  intros. inv H1; try assumption.
-  * intro. simpl in H0.
-    apply appearsEther_etherAdd_rev in H1; auto.
-    2: { simpl in *. intro. subst. apply H0. set_solver. }
-    1-2: set_solver.
-  * intro. eapply appearsEther_etherPop_rev in H7. 2: { eassumption. }
-    congruence.
+  intros * He Ha H. inv H; try done.
+  * rewrite appearsEther_etherAdd_iff. simpl in Ha. set_solver.
+  * intros He'. apply He. by eapply appearsEther_etherPop_rev.
+Qed.
+
+(** The PIDs used after a closing substitution come from the expression or from
+    the substituted values. *)
+Lemma list_subst_usedPIDs : forall e vs ι,
+  ι ∈ usedPIDsExp e.[list_subst vs idsubst] -> ι ∈ usedPIDsExp e \/ ι ∈ flat_union usedPIDsVal vs.
+Proof.
+  intros * [He|(n & v & Hv%list_subst_idsubst_inl & Hι)]%subst_usedPIDs; [by left|right].
+  apply elem_of_flat_union. eauto.
+Qed.
+
+(** The PIDs used in a flattened list of pairs. *)
+Lemma flatten_list_usedPIDs : forall l,
+  flat_union usedPIDsExp (flatten_list l) = flat_union (fun x => usedPIDsExp x.1 ∪ usedPIDsExp x.2) l.
+Proof. induction l as [|[e1 e2] l IH]; simpl; [done|]. by rewrite IH, (assoc_L (∪)). Qed.
+
+(** The closures created from a list of functions only use the PIDs of the
+    function bodies. *)
+Lemma convert_to_closlist_usedPIDs : forall ext,
+  flat_union usedPIDsVal (convert_to_closlist ext) ⊆ flat_union (fun x => usedPIDsExp x.2) ext.
+Proof.
+  intros ext ι (v & Hv & Hι)%elem_of_flat_union.
+  apply list_elem_of_fmap in Hv as ([[id vc] e] & -> & He). simpl in Hι.
+  apply elem_of_union in Hι as [Hι|Hι]; [|done]. apply elem_of_flat_union. by exists (id, vc, e).
 Qed.
 
 (** Sequential steps do not introduce new PIDs. NOTE: the reverse of this
@@ -2120,85 +1507,48 @@ Theorem not_isUsedProc_sequential :
     ⟨fs, r⟩ --> ⟨fs', r'⟩ ->
     ι' ∈ (usedPIDsStack fs ∪ usedPIDsRed r).
 Proof.
-  intros. inv H0; simpl in *; try rewrite app_nil_r in *; auto.
-  all: repeat (apply elem_of_union in H as [|]); try set_solver.
-  * rewrite flat_union_app in H; simpl in H.
-    apply elem_of_union in H as [|]; try set_solver.
-  * repeat (apply elem_of_union in H as [|]).
-    all: try set_solver.
-    pose proof create_result_usedPIDs _ _ _ _ (eq_sym H2).
+  intros * Hι H. inv H; simpl in *; rewrite ?flat_union_app, ?app_nil_r in *; try done.
+  all: try set_solver.
+  * (* cool, parameter list with no parameters *)
+    pose proof (create_result_usedPIDs _ _ _ _ (eq_sym H1)). set_solver.
+  * pose proof (create_result_usedPIDs _ _ _ _ (eq_sym H0)) as Hr. rewrite flat_union_app in Hr. set_solver.
+  * (* map *) rewrite flatten_list_usedPIDs in Hι. set_solver.
+  * (* let *) pose proof (list_subst_usedPIDs e2 vs ι'). set_solver.
+  * (* case *) pose proof (list_subst_usedPIDs e1 vs' ι'). pose proof (list_subst_usedPIDs e2 vs' ι').
+    pose proof (match_pattern_list_usedPIDs _ _ _ ι' H0). set_solver.
+  * (* binary segment *) unfold segment_to_bitstring in *. repeat case_match; simplify_eq; set_solver.
+  * (* letrec *) pose proof (list_subst_usedPIDs e (convert_to_closlist (map (fun '(x, y) => (0, x, y)) l)) ι').
+    pose proof (convert_to_closlist_usedPIDs (map (fun '(x, y) => (0, x, y)) l)) as Hl.
+    assert (flat_union (fun x => usedPIDsExp x.2) (map (fun '(x, y) => (0, x, y)) l) =
+            flat_union (fun x => usedPIDsExp x.2) l) as Heq by (clear; induction l as [|[]]; simpl; congruence).
     set_solver.
-  * repeat (apply elem_of_union in H as [|]).
-    all: try set_solver.
-    pose proof create_result_usedPIDs _ _ _ _ (eq_sym H1).
-    rewrite flat_union_app in H0.
-    set_solver.
-  * repeat (apply elem_of_union in H as [|]).
-    all: try set_solver.
-    rewrite elem_of_flat_union in H. destruct_hyps.
-    apply elem_of_union. right. apply elem_of_union. right.
-    apply elem_of_flat_union.
-    apply list_elem_of_In in H. apply in_flatten_list in H.
-    destruct_hyps. inv H; apply list_elem_of_In in H1.
-    - eexists; split. eassumption. set_solver.
-    - eexists; split. eassumption. set_solver.
-  * apply subst_usedPIDs in H as [|].
-    - set_solver.
-    - apply elem_of_union. right. destruct H as [n [v [P1 P2]]].
-      apply elem_of_flat_union. eexists; split. 2: eassumption.
-      by apply list_subst_idsubst_inl in P1.
-  * apply subst_usedPIDs in H as [|].
-    - set_solver.
-    - apply elem_of_union. right. destruct H as [n [v [P1 P2]]].
-      apply list_subst_idsubst_inl in P1.
-      eapply match_pattern_list_usedPIDs in H1.
-      2: { apply elem_of_flat_union. eexists; split; eassumption. }
-      assumption.
-  * apply subst_usedPIDs in H as [|].
-    - set_solver.
-    - apply elem_of_union. right. destruct H as [n [v [P1 P2]]].
-      apply list_subst_idsubst_inl in P1.
-      eapply match_pattern_list_usedPIDs in H1.
-      2: { apply elem_of_flat_union. eexists; split; eassumption. }
-      assumption.
-  * unfold segment_to_bitstring in H1. repeat case_match; invSome; simpl.
-    all: set_solver.
-  * apply subst_usedPIDs in H as [|].
-    - set_solver.
-    - apply elem_of_union. right. apply elem_of_union.
-      right. destruct H as [n [v [P1 P2]]].
-      apply list_subst_idsubst_inl in P1.
-      unfold convert_to_closlist in P1. rewrite map_map in P1.
-      apply elem_of_map_iff in P1 as [x [P1 P3]]. destruct x. simpl in *.
-      inv P1. simpl in *.
-      apply elem_of_union in P2 as [|].
-      + apply elem_of_flat_union. eexists; split; eassumption.
-      + apply elem_of_flat_union in H; destruct_hyps.
-        apply elem_of_map_iff in H; destruct_hyps. destruct x0. inv H0.
-        apply elem_of_flat_union. eexists; split; eassumption.
-  * apply subst_usedPIDs in H as [|].
-    - set_solver.
-    - apply elem_of_union. right. destruct H as [n [v [P1 P2]]].
-      apply elem_of_flat_union. eexists; split. 2: eassumption.
-      by apply list_subst_idsubst_inl in P1.
-  * apply subst_usedPIDs in H as [|].
-    - set_solver.
-    - apply elem_of_union. right. destruct H as [n [v [P1 P2]]].
-      replace (exclass_to_value class .: reason .: details .: idsubst) with
-              (list_subst [exclass_to_value class; reason; details] idsubst) in P1
-              by reflexivity.
-      apply list_subst_idsubst_inl in P1. apply list_elem_of_In in P1. 
-      inv P1. 2: inv H. 3: inv H0. 4: inv H.
-      + destruct class; inv P2.
-      + set_solver.
-      + set_solver.
+  * (* try, normal result *) pose proof (list_subst_usedPIDs e2 vs ι'). set_solver.
+  * (* try, exception *)
+    pose proof (list_subst_usedPIDs e3 [exclass_to_value class; reason; details] ι').
+    assert (usedPIDsVal (exclass_to_value class) = ∅) by (by destruct class). simpl in *. set_solver.
 Qed.
 
-(*
-  NOTE: the reverse of this theorem does not hold!
-*)
+(** The PIDs used by a process which terminated with the links `links` and the
+    reason `v`. *)
+Lemma usedPIDsDeadProc_gset_to_gmap : forall ι v (links : gset PID),
+  ι ∈ usedPIDsProc (inr (gset_to_gmap v links)) <->
+  ι ∈ links \/ (links <> ∅ /\ ι ∈ usedPIDsVal v).
+Proof.
+  intros. rewrite elem_of_usedPIDsDeadProc. setoid_rewrite lookup_gset_to_gmap_Some. split.
+  * intros (k & w & [Hk <-] & [->|Hι]); [by left|right]. split; [set_solver|done].
+  * intros [Hι|[[k Hk]%set_choose_L Hι]]; eauto 8.
+Qed.
+
+(** Removing a link of a dead process does not introduce new PIDs. *)
+Lemma usedPIDsDeadProc_delete : forall (d : DeadProcess) ι ι',
+  ι ∈ usedPIDsProc (inr (delete ι' d)) -> ι ∈ usedPIDsProc (inr d).
+Proof.
+  intros *. rewrite !elem_of_usedPIDsDeadProc.
+  intros (k & v & [_ Hk]%lookup_delete_Some & Hι). eauto.
+Qed.
+
 (** Process-local steps do not introduce new PIDs, except for the ones of the
-    action. *)
+    action. NOTE: the reverse of this theorem does not hold! *)
 Theorem not_isUsedProc_step :
   forall p p' a ι',
     ι' ∈ (usedPIDsProc p') ->
@@ -2206,124 +1556,46 @@ Theorem not_isUsedProc_step :
     p -⌈a⌉-> p' ->
     ι' ∈ (usedPIDsProc p).
 Proof.
-  intros. inv H1; try assumption.
-  * simpl in *.
-    repeat apply elem_of_union in H as [|]; try set_solver.
-    all: eapply not_isUsedProc_sequential with (ι' := ι') in H2; set_solver.
-  * simpl in *.
-    repeat apply elem_of_union in H as [|]; try set_solver.
-    apply elem_of_flat_union in H. destruct_hyps. apply elem_of_app in H as [|].
-    - apply elem_of_union. right. apply elem_of_flat_union. set_solver.
-    - set_solver.
-  * simpl in *.
-    unfold union_set in H. apply elem_of_union_list in H. destruct_hyps.
-    apply elem_of_elements in H.
-    apply elem_of_map_to_set in H. destruct_hyps. simpl in *.
-    apply lookup_gset_to_gmap_Some in H. destruct_hyps. subst.
-    apply elem_of_union in H1 as [|].
-    - simpl in *. set_solver.
-    - set_solver.
-  * simpl in *.
-    repeat apply elem_of_union in H as [|]; try set_solver.
-    apply elem_of_flat_union in H as [x [H_1 H_2]].
-    apply elem_of_app in H_1 as [? | ?].
-    - apply elem_of_union. right. apply elem_of_flat_union. set_solver.
-    - apply list_elem_of_singleton in H. subst. simpl in *.
-      set_solver.
-  * simpl in *. set_solver.
-  * simpl in *. set_solver.
-  * simpl in *. set_solver.
-  * simpl in *. set_solver.
-  * simpl in *. set_solver.
-  * simpl in *. set_solver.
-  * simpl in *.
-    unfold union_set in H. apply elem_of_union_list in H. destruct_hyps.
-    apply elem_of_elements in H.
-    apply elem_of_map_to_set in H. destruct_hyps. subst.
-    apply lookup_delete_Some in H as [? ?].
-    unfold union_set. apply elem_of_union_list. exists ({[x0]} ∪ usedPIDsVal x1).
-    split. 2: assumption.
-    apply elem_of_elements, elem_of_map_to_set. exists x0, x1. split.
-    2: reflexivity. assumption.
-  * simpl in *. set_solver.
-  * simpl in *. set_solver.
-  * simpl in *. set_solver.
-  * simpl in *.
-    repeat apply elem_of_union in H as [|]; try set_solver.
-    destruct mb. simpl in *. destruct l0; simpl in *. congruence. inv H2.
+  intros * Hp' Ha H. inv H; try done.
+  all: try (apply usedPIDsDeadProc_gset_to_gmap in Hp' as [Hp'|[_ Hp']]).
+  all: try by eapply usedPIDsDeadProc_delete.
+  all: simpl in *; rewrite ?flat_union_app; try set_solver.
+  * (* sequential step *)
+    assert (ι' ∈ usedPIDsStack fs' ∪ usedPIDsRed e' -> ι' ∈ usedPIDsStack fs ∪ usedPIDsRed e)
+      by (intros; by eapply not_isUsedProc_sequential).
     set_solver.
-  * simpl in *. set_solver.
-  * simpl in *.
-    repeat apply elem_of_union in H as [|]; try set_solver.
-    - destruct mb, l0; simpl in *. set_solver. inv H2. simpl in H.
-      rewrite flat_union_app in H.
-      set_solver.
-    - destruct mb, l0; simpl in *. set_solver. set_solver.
-  * simpl in *.
-    repeat apply elem_of_union in H as [|]; try set_solver.
-    - destruct mb, l0; simpl in *. set_solver. inv H2. simpl in H.
-      set_solver.
-    - destruct mb, l0; simpl in *. set_solver. inv H2. simpl in H.
-      rewrite flat_union_app in H. set_solver.
-  * simpl in *. set_solver.
-  * simpl in *. set_solver.
-  * simpl in *. set_solver.
-  * simpl in *.
-    repeat apply elem_of_union in H as [|]; try set_solver.
-    destruct flag; set_solver.
-  * simpl in *.
-    repeat apply elem_of_union in H as [|]; try set_solver.
-  * simpl in *.
-    unfold union_set in H. apply elem_of_union_list in H. destruct_hyps.
-    apply elem_of_elements in H.
-    apply elem_of_map_to_set in H. destruct_hyps. simpl in *.
-    apply lookup_gset_to_gmap_Some in H. destruct_hyps. subst.
-    apply elem_of_union in H1 as [|].
-    - simpl in *. set_solver.
-    - set_solver.
-  * simpl in *.
-    unfold union_set in H. apply elem_of_union_list in H. destruct_hyps.
-    apply elem_of_elements in H.
-    apply elem_of_map_to_set in H. destruct_hyps. simpl in *.
-    apply lookup_gset_to_gmap_Some in H. destruct_hyps. subst.
-    apply elem_of_union in H1 as [|].
-    - simpl in *. set_solver.
-    - destruct exc as [[c r] d], c; simpl in *; set_solver.
-Qed.
-
-(** A PID which is not used in a Core Erlang list is not used in its
-    elements. *)
-Lemma mk_list_not_usedPIDs :
-  forall v ι' l,
-  ι' ∉ (usedPIDsVal v) ->
-  mk_list v = Some l ->
-  ι' ∉ (flat_union usedPIDsVal l).
-Proof.
-  induction v; intros; inv H0; auto.
-  case_match; invSome. simpl in *. apply not_elem_of_union in H as [? ?].
-  eapply IHv2 in H1. 2: reflexivity.
-  set_solver.
+  * (* message arrival *) destruct mb. simpl in *. rewrite flat_union_app in Hp'. set_solver.
+  * (* exit arrival *) destruct mb. simpl in *. rewrite flat_union_app in Hp'. set_solver.
+  * (* recv_peek_message *) destruct mb as [? []]; simpl in *; simplify_eq; set_solver.
+  * (* recv_next *) destruct mb as [? []]; simpl in *; simplify_eq; simpl in *.
+    rewrite flat_union_app in Hp'. set_solver.
+  * (* remove_message *) destruct mb as [? []]; simpl in *; simplify_eq; simpl in *.
+    rewrite flat_union_app in Hp'. set_solver.
+  * (* set_flag *) destruct flag; set_solver.
+  * (* exceptional termination *) destruct exc as [[[] r] d]; set_solver.
 Qed.
 
 (** The PIDs of a Core Erlang list are the PIDs of its elements. *)
 Lemma mk_list_usedPIDs :
-  forall v ι' l,
-  mk_list v = Some l ->
-  ι' ∈ (usedPIDsVal v) <->
-  ι' ∈ (flat_union usedPIDsVal l).
+  forall v l, mk_list v = Some l -> usedPIDsVal v = flat_union usedPIDsVal l.
 Proof.
-  induction v; intros; split; intros; inv H.
-  * set_solver.
-  * set_solver.
-  * case_match; invSome. simpl in H0. simpl. set_solver.
-  * case_match; invSome. simpl in H0. simpl. set_solver.
+  induction v; intros vs Hvs; simpl in *; simplify_eq; [done|].
+  destruct (mk_list v2) as [vs'|]; simplify_eq. simpl. by rewrite (IHv2 vs').
 Qed.
 
+(** The PIDs used by a spawned process are the PID of the spawning process (for
+    `spawn_link`), or come from the arguments of the spawn. *)
+Lemma spawned_usedPIDs : forall v1 v2 l r eff ι (link_flag : bool) ι',
+  mk_list v2 = Some l -> create_result (IApp v1) l = Some (r, eff) ->
+  ι' ∈ usedPIDsProc (inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false)) ->
+  ι' = ι \/ ι' ∈ usedPIDsVal v1 ∪ usedPIDsVal v2.
+Proof.
+  intros * Hl Hr%create_result_usedPIDs Hι'. apply mk_list_usedPIDs in Hl. simpl in *.
+  destruct link_flag; set_solver.
+Qed.
 
-
-(* NOTE: the reverse of this theorem does not hold! *)
 (** A PID which is not used in the pool and by the action is not used in the
-    pool after the step. *)
+    pool after the step. NOTE: the reverse of this theorem does not hold! *)
 Theorem not_isUsedPool_step :
   forall O eth Π eth' Π' a ι ι',
     ¬isUsedPool ι' Π ->
@@ -2331,81 +1603,61 @@ Theorem not_isUsedPool_step :
     (eth, Π) -[a | ι]ₙ-> (eth', Π') with O ->
     ¬isUsedPool ι' Π'.
 Proof.
-  intros. inv H1; try assumption; intro; simpl in *.
-  * apply isUsedPool_insert_1 in H1.
-    apply H. apply isUsedPool_insert_2.
-    destruct_or!; auto.
-    right. right. eapply not_isUsedProc_step; try eauto.
-    by simpl.
-  * apply isUsedPool_insert_1 in H1.
-    apply H. apply isUsedPool_insert_2.
-    destruct_or!; auto.
-    right. right. eapply not_isUsedProc_step; try eauto.
-    by simpl.
-  * apply isUsedPool_insert_1 in H1.
-    apply H. apply isUsedPool_insert_2.
-    destruct_or! H1; auto.
-    right. right. eapply not_isUsedProc_step; try eauto.
-  * assert (ι <> ι') as HXX. {
-      intro. subst. apply H. left. setoid_rewrite lookup_insert.
-      by destruct_decide_eq.
+  intros * HΠ Ha H.
+  assert (forall p p' Π0, ¬isUsedPool ι' (ι ↦ p ∥ Π0) -> p -⌈a⌉-> p' ->
+            ¬isUsedPool ι' (ι ↦ p' ∥ Π0)) as Hstep. {
+    intros p p' Π0 Hp Hpp'. rewrite isUsedPool_insert in *.
+    intros [Hι'|[Hι'|Hι']]; apply Hp; auto. right. right. by eapply not_isUsedProc_step.
+  }
+  inv H; [by eapply Hstep..|].
+  assert (¬isUsedPool ι' (ι ↦ p' ∥ Π0)) as Hp' by by eapply Hstep.
+  rewrite isUsedPool_insert. intros [Hι'|[->|Hι']].
+  * by apply isUsedPool_remove_1 in Hι'.
+  * simpl in Ha. set_solver.
+  * eapply spawned_usedPIDs in Hι' as [->|Hι']; [| |eassumption..].
+    - apply Hp', isUsedPool_insert. auto.
+    - simpl in Ha. set_solver.
+Qed.
+
+(** A PID which is fresh in a node (not used in the pool, not appearing in
+    the ether, not observed) is not used by a step, except as the PID of a
+    newly spawned process. *)
+Lemma fresh_pid_is_not_in_step :
+  forall O n n' a ι,
+  n -[ a | ι ]ₙ-> n' with O ->
+  (forall p',
+    ¬ isUsedPool p' n.2 ->
+    ¬ appearsEther p' n.1 ->
+    p' ∉ O ->
+   p' ∉ (usedPIDsAct a) \/ (exists v1 v2 f, a = ASpawn p' v1 v2 f /\ p' ∉ usedPIDsVal v1 ∪ usedPIDsVal v2)).
+Proof.
+  intros * H ι' Hp He _. inv H; cbn in *; rewrite isUsedPool_insert in Hp.
+  * left. inv H0; simpl in *; try set_solver.
+    assert (ι'0 ∈ usedPIDsProc (inr links) /\ (ι' ∈ usedPIDsVal reason -> ι' ∈ usedPIDsProc (inr links))) as [? ?]
+      by (split; intros; apply elem_of_usedPIDsDeadProc; eauto).
+    set_solver.
+  * left. rewrite (appearsEther_etherPop_iff _ _ _ _ _ _ H0) in He.
+    assert (ι' <> ι1). {
+      intros ->. apply He. right. apply etherPop_Some in H0 as (l & _ & ->).
+      apply appearsEther_alt. exists ι1, ι, l. rewrite lookup_insert_ether, decide_True; auto.
     }
-    setoid_rewrite insert_insert in H1. destruct_decide_eq.
-    1: { by apply not_isUsedPool_insert_1 in H8 as [_ X]. }
-    apply isUsedPool_insert_1 in H1.
-    apply H. apply isUsedPool_insert_2; intuition.
-    - left.
-      unfold isUsedPool in *.
-      setoid_rewrite lookup_delete_None in H2.
-      setoid_rewrite lookup_delete_None. destruct_or!.
-      + left. intro. destruct H1. set_solver. apply H2. right.
-        setoid_rewrite lookup_insert_ne. assumption. set_solver.
-      + destruct H2 as [ι'1 [pp [H_1 H_2]]].
-        apply lookup_delete_Some in H_1 as [H_11 H_12].
-        destruct (decide (ι'1 = ι'0)).
-        ** subst. setoid_rewrite lookup_insert in H_12. inv H_12.
-           cbn in H_2. exfalso.
-           destruct v1; try now inv H12.
-           destruct_decide_eq. inv H2.
-           destruct Nat.eqb eqn:P; inv H12.
-           -- clear - H_2 H_11 H6 H0 HXX.
-              apply not_elem_of_union in H0 as [P1 P2]. simpl in P1.
-              apply not_elem_of_union in P1 as [P1 P3].
-              apply not_elem_of_union in P3 as [P3 P4].
-              simpl in H_2. rewrite union_empty_l_L in H_2.
-              repeat rewrite union_empty_r_L in H_2.
-              assert (ι'
-      ∈ usedPIDsExp e.[list_subst (convert_to_closlist ext ++ l) idsubst]) as H_2'. {
-                clear -H_2 HXX. case_match; set_solver.
-              }
-              apply subst_usedPIDs in H_2'.
-              destruct H_2'.
-              ++ congruence.
-              ++ destruct H as [n [v [P5 P6]]].
-                 apply list_subst_idsubst_inl in P5.
-                 apply elem_of_app in P5 as [|].
-                 *** unfold convert_to_closlist in H.
-                     apply elem_of_map_iff in H. destruct_hyps. destruct x, p.
-                     subst. simpl in P6.
-                     apply elem_of_union in P6 as [|]; try congruence.
-                     apply P4. apply elem_of_flat_union. eexists; split; eassumption.
-                 *** eapply mk_list_not_usedPIDs in H6. 2: eassumption.
-                     apply H6. apply elem_of_flat_union. eexists; split; eassumption.
-           -- case_match; simpl in *.
-              ++ clear - H_2 H0 H6 HXX.
-                 rewrite meta_to_cons_usedPIDs in H_2.
-                 assert (ι' ∉ usedPIDsVal v2) as Hv2 by set_solver.
-                 eapply mk_list_not_usedPIDs in Hv2. 2: eassumption.
-                 set_solver.
-              ++ clear - H_2 H0 H6 HXX.
-                 rewrite meta_to_cons_usedPIDs in H_2.
-                 assert (ι' ∉ usedPIDsVal v2) as Hv2 by set_solver.
-                 eapply mk_list_not_usedPIDs in Hv2. 2: eassumption.
-                 set_solver.
-        ** right. exists ι'1, pp. setoid_rewrite lookup_delete_Some.
-           intuition. setoid_rewrite lookup_insert_ne in H_12; auto.
-    - right. right. eapply not_isUsedProc_step; try eauto.
-      simpl. set_solver.
+    set_solver.
+  * left. destruct_or!; subst; set_solver.
+  * destruct (decide (ι' = ι'0)) as [->|Hne]; [right|left].
+    - do 3 eexists. split; [done|]. inv H5; set_solver.
+    - inv H5; set_solver.
+Qed.
+
+(** Fresh PIDs stay fresh after a step, unless they are spawned by it. *)
+Lemma fresh_step : forall O n n' a ι ι', n -[a | ι]ₙ-> n' with O ->
+  ι' ∉ O -> ¬isUsedPool ι' n.2 -> ¬appearsEther ι' n.1 -> spawnPIDOf a <> Some ι' ->
+  ¬isUsedPool ι' n'.2 /\ ¬appearsEther ι' n'.1.
+Proof.
+  intros O [eth Π] [eth' Π'] a ι ι' H HO Hp He Ha.
+  assert (ι' ∉ usedPIDsAct a) as Hι'. {
+    destruct (fresh_pid_is_not_in_step _ _ _ _ _ H ι') as [|(v1 & v2 & f & -> & _)]; done.
+  }
+  split; [by eapply not_isUsedPool_step|by eapply not_isUsedEther_step].
 Qed.
 
 (** Reduction sequences are preserved by renaming to a fresh PID. *)
@@ -2457,20 +1709,16 @@ Lemma ether_is_not_affected :
       n'.2 !! dest = None ->
       n.1 !! (source, dest) = n'.1 !! (source, dest).
 Proof.
-  intros O n n' l H. induction H; intros; try reflexivity.
-  setoid_rewrite <- IHclosureNodeSem.
-  2: { intros. apply H1. unfold PIDsOf. simpl. apply elem_of_app. now right. }
-  2: { assumption. }
-  inversion H; subst; simpl in *; try reflexivity.
-  * unfold etherAdd. destruct (decide ((ι, ι') = (source, dest))).
-    - inv e. exfalso. eapply H1. left. assumption.
-    - break_match_goal; setoid_rewrite lookup_insert_ne; try assumption; auto.
-  * unfold etherPop in H3. destruct (decide ((ι1, ι) = (source, dest))).
-    - inv e. exfalso. eapply processes_dont_die_Some in H0.
-      2: { setoid_rewrite lookup_insert. by destruct_decide_eq. }
-      by inv H0.
-    - break_match_hyp; try congruence. destruct l0; try congruence. inv H3.
-      setoid_rewrite lookup_insert_ne; auto.
+  intros * H Hsend ιs ιd Hd.
+  induction H as [|n n1 n2 a ι l H Hl IH]; [done|].
+  rewrite <- IH by (try done; intros; apply Hsend, PIDsOf_cons; auto). clear IH.
+  apply (steps_lookup_None _ _ _ _ Hl) in Hd as Hd'. destruct Hd' as [Hd' _]. inv H; cbn in *.
+  * rewrite lookup_etherAdd. case_decide; [|done]. simplify_eq. exfalso.
+    apply (Hsend ιd); [by left|done].
+  * apply etherPop_Some in H0 as (l' & _ & ->). rewrite lookup_insert_ether.
+    case_decide; [|done]. simplify_eq. rewrite lookup_insert_pool, decide_True in Hd' by done. done.
+  * done.
+  * done.
 Qed.
 
 (** Renaming the PID `from` to `to` and then back restores an ether in which
@@ -2478,89 +1726,10 @@ Qed.
 Corollary double_renamePID_ether :
   forall eth from to, ¬ appearsEther to eth -> renamePIDEther to from (renamePIDEther from to eth) = eth.
 Proof.
-  intros.
-  destruct (decide (from = to)).
-  {
-    subst. by do 2 rewrite renamePID_id_ether.
-  }
-  unfold renamePIDEther.
-  apply map_eq. intros. destruct i as [ιs ιd].
-  unfold appearsEther in H.
-  rewrite <- kmap_fmap; auto.
-  destruct (eth !! (ιs, ιd)) eqn:P; setoid_rewrite P.
-  * apply lookup_kmap_Some; auto.
-    assert (ιd ≠ to). {
-      intro. subst. apply H. left. by exists ιs, l.
-    }
-    destruct (decide (ιs = from)). 2: destruct (decide (ιs = to)).
-    - subst. destruct (decide (ιd = from)).
-      + subst. exists (to, to). cbn. split. by renamePIDPID_sym_case_match.
-        apply lookup_kmap_Some; auto.
-        exists (from, from). cbn. split. by renamePIDPID_sym_case_match.
-        do 2 setoid_rewrite lookup_fmap. setoid_rewrite P.
-        cbn. f_equal.
-        rewrite map_map. rewrite <- (map_id l) at 2. apply map_ext_in.
-        intros. apply double_renamePID_sig. intro.
-        apply H. right. right. do 3 eexists. split. exact P.
-        apply elem_of_flat_union.
-        apply list_elem_of_In in H1. exists a. split; assumption.
-      + subst. exists (to, ιd). cbn. split. by renamePIDPID_sym_case_match.
-        apply lookup_kmap_Some; auto.
-        exists (from, ιd). cbn. split. by renamePIDPID_sym_case_match.
-        do 2 setoid_rewrite lookup_fmap. setoid_rewrite P.
-        cbn. f_equal.
-        rewrite map_map. rewrite <- (map_id l) at 2. apply map_ext_in.
-        intros. apply double_renamePID_sig. intro.
-        apply H. right. right. do 3 eexists. split. exact P.
-        apply elem_of_flat_union.
-        apply list_elem_of_In in H1. exists a. split; assumption.
-    - subst. destruct (decide (ιd = from)).
-      + subst. exists (from, to). cbn. split. by renamePIDPID_sym_case_match.
-        apply lookup_kmap_Some; auto.
-        exists (to, from). cbn. split. by renamePIDPID_sym_case_match.
-        do 2 setoid_rewrite lookup_fmap. setoid_rewrite P.
-        cbn. f_equal.
-        rewrite map_map. rewrite <- (map_id l) at 2. apply map_ext_in.
-        intros. apply double_renamePID_sig. intro.
-        apply H. right. right. do 3 eexists. split. exact P.
-        apply elem_of_flat_union.
-        apply list_elem_of_In in H1. exists a. split; assumption.
-      + subst. exists (from, ιd). cbn. split. by renamePIDPID_sym_case_match.
-        apply lookup_kmap_Some; auto.
-        exists (to, ιd). cbn. split. by renamePIDPID_sym_case_match.
-        do 2 setoid_rewrite lookup_fmap. setoid_rewrite P.
-        cbn. f_equal.
-        rewrite map_map. rewrite <- (map_id l) at 2. apply map_ext_in.
-        intros. apply double_renamePID_sig. intro.
-        apply H. right. right. do 3 eexists. split. exact P.
-        apply elem_of_flat_union.
-        apply list_elem_of_In in H1. exists a. split; assumption.
-    - subst. destruct (decide (ιd = from)).
-      + subst. exists (ιs, to). cbn. split. by renamePIDPID_sym_case_match.
-        apply lookup_kmap_Some; auto.
-        exists (ιs, from). cbn. split. by renamePIDPID_sym_case_match.
-        do 2 setoid_rewrite lookup_fmap. setoid_rewrite P.
-        cbn. f_equal.
-        rewrite map_map. rewrite <- (map_id l) at 2. apply map_ext_in.
-        intros. apply double_renamePID_sig. intro.
-        apply H. right. right. do 3 eexists. split. exact P.
-        apply elem_of_flat_union.
-        apply list_elem_of_In in H1. exists a. split; assumption.
-      + subst. exists (ιs, ιd). cbn. split. by renamePIDPID_sym_case_match.
-        apply lookup_kmap_Some; auto.
-        exists (ιs, ιd). cbn. split. by renamePIDPID_sym_case_match.
-        do 2 setoid_rewrite lookup_fmap. setoid_rewrite P.
-        cbn. f_equal.
-        rewrite map_map. rewrite <- (map_id l) at 2. apply map_ext_in.
-        intros. apply double_renamePID_sig. intro.
-        apply H. right. right. do 3 eexists. split. exact P.
-        apply elem_of_flat_union.
-        apply list_elem_of_In in H1. exists a. split; assumption.
-  * apply lookup_kmap_None; auto. intros.
-    apply lookup_kmap_None; auto. intros.
-    do 2 rewrite lookup_fmap. destruct i, i0. cbn in *.
-    inv H0.
-    renamePIDPID_sym_case_match_hyp P; by setoid_rewrite P.
+  intros eth from to Hto. rewrite not_appearsEther_lookup in Hto.
+  apply ether_eq. intros ιs ιd. rewrite !lookup_renamePIDEther, !(renamePIDPID_sym_comm to from), !renamePIDPID_sym_invol.
+  destruct (eth !! (ιs, ιd)) as [l|] eqn:Hl; simpl; [|done]. apply Hto in Hl as (_ & _ & Hl).
+  f_equal. rewrite map_map. apply (map_id_Forall _ _ _ Hl). intros. by apply double_renamePID_sig.
 Qed.
 
 (** Renaming the PID `from` to `to` and then back restores a pool in which
@@ -2568,43 +1737,9 @@ Qed.
 Corollary double_renamePID_pool :
   forall Π from to, ¬ isUsedPool to Π -> renamePIDPool to from (renamePIDPool from to Π) = Π.
 Proof.
-  intros.
-  destruct (decide (from = to)).
-  {
-    subst. by do 2 rewrite renamePID_id_pool.
-  }
-  unfold renamePIDPool.
-  apply map_eq. intros.
-  unfold isUsedPool in H.
-  rewrite <- kmap_fmap; auto.
-  destruct (Π !! i) eqn:P; setoid_rewrite P.
-  * apply lookup_kmap_Some; auto.
-    assert (i ≠ to). {
-      intro. subst. apply H. left. intro. congruence.
-    }
-    destruct (decide (i = from)).
-    - subst. exists to. cbn. split. by renamePIDPID_sym_case_match.
-      apply lookup_kmap_Some; auto.
-      exists from. cbn. split. by renamePIDPID_sym_case_match.
-      do 2 setoid_rewrite lookup_fmap. setoid_rewrite P.
-      cbn. f_equal.
-      apply double_renamePID_proc. intro.
-      apply H. right. do 2 eexists. split. exact P.
-      assumption.
-    - subst. exists i. cbn. split. by renamePIDPID_sym_case_match.
-      apply lookup_kmap_Some; auto.
-      exists i. cbn. split. by renamePIDPID_sym_case_match.
-      do 2 setoid_rewrite lookup_fmap. setoid_rewrite P.
-      cbn. f_equal.
-      apply double_renamePID_proc. intro.
-      apply H. right. do 2 eexists. split. exact P.
-      assumption.
-  * apply lookup_kmap_None; auto. intros.
-    apply lookup_kmap_None; auto. intros.
-    do 2 rewrite lookup_fmap. cbn in *.
-    subst. unfold renamePIDPID_sym in P.
-    repeat case_match; eqb_to_eq; subst; try lia.
-    all: by setoid_rewrite P.
+  intros Π from to [_ Hto]%not_isUsedPool_lookup.
+  apply pool_eq. intros ι. rewrite !lookup_renamePIDPool, (renamePIDPID_sym_comm to from), renamePIDPID_sym_invol.
+  destruct (Π !! ι) eqn:Hι; simpl; [|done]. f_equal. apply double_renamePID_proc. eauto.
 Qed.
 
 (** Two independent PID renamings with different new PIDs can be applied to
@@ -2615,520 +1750,10 @@ Corollary renamePID_swap_ether :
     renamePIDEther from2 to2 (renamePIDEther from1 to1 eth) =
     renamePIDEther from1 to1 (renamePIDEther from2 to2 eth).
 Proof.
-  intros.
-  destruct (decide (from1 = to1)).
-  {
-    subst. by do 2 rewrite renamePID_id_ether.
-  }
-  destruct (decide (from2 = to2)).
-  {
-    subst. by do 2 rewrite renamePID_id_ether.
-  }
-  unfold renamePIDEther.
-  apply map_eq. intros. destruct i as [ιs ιd].
-  rewrite <- kmap_fmap; auto.
-  rewrite <- kmap_fmap; auto.
-  replace (map (renamePIDSignal from2 to2) <$> (map (renamePIDSignal from1 to1) <$> eth)) with
-    (map (renamePIDSignal from1 to1) <$> (map (renamePIDSignal from2 to2) <$> eth)).
-  2: {
-    do 2 rewrite <- map_fmap_compose. f_equal. unfold compose.
-    extensionality sigs.
-    do 2 rewrite map_map. f_equal.
-    extensionality s. rewrite renamePID_swap_sig; auto.
-  }
-  remember (map (renamePIDSignal from1 to1) <$> (map (renamePIDSignal from2 to2) <$> eth)) as E. clear HeqE.
-  (* TODO:boiler plate, the following cases are very similar *)
-  destruct (decide (ιs = from2)). 2: destruct (decide (ιs = to2)).
-  3: destruct (decide (ιs = from1)). 4: destruct (decide (ιs = to1)).
-  - subst. destruct (decide (ιd = to2)). 2: destruct (decide (ιd = from2)).
-    + subst.
-      assert ((from2, to2) = (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (to2, from2))).
-      {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      rewrite H3 at 1.
-      setoid_rewrite lookup_kmap; auto.
-      replace (to2, from2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to2, from2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      replace (from2, to2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from2, to2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-      rewrite H3. setoid_rewrite lookup_kmap; auto.
-    + subst.
-      assert ((from2, from2) = (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (to2, to2))).
-      {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      rewrite H3 at 1.
-      setoid_rewrite lookup_kmap; auto.
-      replace (to2, to2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to2, to2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      replace (from2, from2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from2, from2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-      rewrite H3. setoid_rewrite lookup_kmap; auto.
-    + subst.
-      assert ((from2, ιd) = (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (to2, ιd))).
-      {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      rewrite H3 at 1.
-      setoid_rewrite lookup_kmap; auto.
-      destruct (decide (ιd = to1)). 2: destruct (decide (ιd = from1)).
-      all: subst.
-      ** replace (to2, to1) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to2, from1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (from2, to1) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from2, from1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (from2, from1) with
-    (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (to2, from1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-      ** replace (to2, from1) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to2, to1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (from2, from1) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from2, to1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (from2, to1) with
-    (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (to2, to1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-     ** replace (to2, ιd) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to2, ιd)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (from2, ιd) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from2, ιd)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto. rewrite H3.
-         setoid_rewrite lookup_kmap; auto.
-  - subst. destruct (decide (ιd = to2)). 2: destruct (decide (ιd = from2)).
-    + subst.
-      assert ((to2, to2) = (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (from2, from2))).
-      {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      rewrite H3 at 1.
-      setoid_rewrite lookup_kmap; auto.
-      replace (from2, from2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from2, from2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      replace (to2, to2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to2, to2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-      rewrite H3. setoid_rewrite lookup_kmap; auto.
-    + subst.
-      assert ((to2, from2) = (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (from2, to2))).
-      {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      rewrite H3 at 1.
-      setoid_rewrite lookup_kmap; auto.
-      replace (from2, to2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from2, to2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      replace (to2, from2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to2, from2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-      rewrite H3. setoid_rewrite lookup_kmap; auto.
-    + subst.
-      assert ((to2, ιd) = (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (from2, ιd))).
-      {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      rewrite H3 at 1.
-      setoid_rewrite lookup_kmap; auto.
-      destruct (decide (ιd = to1)). 2: destruct (decide (ιd = from1)).
-      all: subst.
-      ** replace (from2, to1) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from2, from1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (to2, to1) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to2, from1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (to2, from1) with
-    (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (from2, from1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-      ** replace (from2, from1) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from2, to1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (to2, from1) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to2, to1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (to2, to1) with
-    (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (from2, to1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-     ** replace (from2, ιd) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from2, ιd)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (to2, ιd) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to2, ιd)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto. rewrite H3.
-         setoid_rewrite lookup_kmap; auto.
-  - subst. destruct (decide (ιd = to2)). 2: destruct (decide (ιd = from2)).
-    + subst.
-      assert ((from1, to2) = (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (from1, from2))).
-      {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      rewrite H3 at 1.
-      setoid_rewrite lookup_kmap; auto.
-      replace (from1, from2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to1, from2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-      replace (from1, to2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to1, to2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-      replace (to1, to2) with
-  (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (to1, from2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-    + subst.
-      assert ((from1, from2) = (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (from1, to2))).
-      {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      rewrite H3 at 1.
-      setoid_rewrite lookup_kmap; auto.
-      replace (from1, to2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to1, to2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-      replace (from1, from2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to1, from2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-      replace (to1, from2) with
-  (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (to1, to2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-    + subst.
-      assert ((from1, ιd) = (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (from1, ιd))).
-      {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      rewrite H3 at 1.
-      setoid_rewrite lookup_kmap; auto.
-      destruct (decide (ιd = to1)). 2: destruct (decide (ιd = from1)).
-      all: subst.
-      ** replace (from1, to1) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to1, from1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (to1, from1) with
-    (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (to1, from1)) at 2.
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-      ** replace (from1, from1) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to1, to1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (to1, to1) with
-    (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (to1, to1)) at 2.
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-     ** replace (from1, ιd) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (to1, ιd)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (to1, ιd) with
-    (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (to1, ιd)) at 2.
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-  - subst. destruct (decide (ιd = to2)). 2: destruct (decide (ιd = from2)).
-    + subst.
-      assert ((to1, to2) = (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (to1, from2))).
-      {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      rewrite H3 at 1.
-      setoid_rewrite lookup_kmap; auto.
-      replace (to1, from2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from1, from2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-      replace (to1, to2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from1, to2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-      replace (from1, to2) with
-  (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (from1, from2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-    + subst.
-      assert ((to1, from2) = (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (to1, to2))).
-      {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      rewrite H3 at 1.
-      setoid_rewrite lookup_kmap; auto.
-      replace (to1, to2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from1, to2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-      replace (to1, from2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from1, from2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-      replace (from1, from2) with
-  (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (from1, to2)).
-      2: {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      setoid_rewrite lookup_kmap; auto.
-    + subst.
-      assert ((to1, ιd) = (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (to1, ιd))).
-      {
-        unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-      }
-      rewrite H3 at 1.
-      setoid_rewrite lookup_kmap; auto.
-      destruct (decide (ιd = to1)). 2: destruct (decide (ιd = from1)).
-      all: subst.
-      ** replace (to1, to1) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from1, from1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (from1, from1) with
-    (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (from1, from1)) at 2.
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-      ** replace (to1, from1) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from1, to1)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (from1, to1) with
-    (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (from1, to1)) at 2.
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-     ** replace (to1, ιd) with
-    (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (from1, ιd)).
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-         replace (from1, ιd) with
-    (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (from1, ιd)) at 2.
-         2: {
-           unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-         }
-         setoid_rewrite lookup_kmap; auto.
-  - destruct (decide (ιd = to1)). 2: destruct (decide (ιd = from1)).
-    3: destruct (decide (ιd = to2)). 4: destruct (decide (ιd = from2)).
-    all: subst.
-    ** replace (ιs, to1) with
-  (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (ιs, to1)) at 1.
-       2: {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       setoid_rewrite lookup_kmap; auto.
-       replace (ιs, to1) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (ιs, from1)).
-       2: {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       setoid_rewrite lookup_kmap; auto.
-       replace (ιs, from1) with
-  (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (ιs, from1)) at 2.
-       2: {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       setoid_rewrite lookup_kmap; auto.
-    ** replace (ιs, from1) with
-  (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (ιs, from1)) at 1.
-       2: {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       setoid_rewrite lookup_kmap; auto.
-       replace (ιs, from1) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (ιs, to1)).
-       2: {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       setoid_rewrite lookup_kmap; auto.
-       replace (ιs, to1) with
-  (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (ιs, to1)) at 2.
-       2: {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       setoid_rewrite lookup_kmap; auto.
-    ** replace (ιs, to2) with
-  (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (ιs, from2)) at 1.
-       2: {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       setoid_rewrite lookup_kmap; auto.
-       replace (ιs, from2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (ιs, from2)).
-       2: {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       setoid_rewrite lookup_kmap; auto.
-       replace (ιs, to2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (ιs, to2)).
-       2: {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       setoid_rewrite lookup_kmap; auto.
-       replace (ιs, to2) with
-  (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (ιs, from2)).
-       2: {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       setoid_rewrite lookup_kmap; auto.
-    ** replace (ιs, from2) with
-  (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (ιs, to2)) at 1.
-       2: {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       setoid_rewrite lookup_kmap; auto.
-       replace (ιs, to2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (ιs, to2)).
-       2: {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       setoid_rewrite lookup_kmap; auto.
-       replace (ιs, from2) with
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (ιs, from2)).
-       2: {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       setoid_rewrite lookup_kmap; auto.
-       replace (ιs, from2) with
-  (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (ιs, to2)).
-       2: {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       setoid_rewrite lookup_kmap; auto.
-   ** assert ((ιs, ιd) =
-  (prod_map (renamePIDPID_sym from1 to1) (renamePIDPID_sym from1 to1) (ιs, ιd))).
-       {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       assert ((ιs, ιd) =
-  (prod_map (renamePIDPID_sym from2 to2) (renamePIDPID_sym from2 to2) (ιs, ιd))).
-       {
-         unfold prod_map. simpl. by renamePIDPID_sym_case_match.
-       }
-       rewrite H4 at 1. rewrite H3 at 1.
-       setoid_rewrite lookup_kmap; auto.
-       setoid_rewrite lookup_kmap; auto.
-       rewrite H3 at 2. rewrite H4 at 2.
-       setoid_rewrite lookup_kmap; auto.
-       setoid_rewrite lookup_kmap; auto.
+  intros. apply ether_eq. intros ιs ιd. rewrite !lookup_renamePIDEther.
+  rewrite !(renamePIDPID_sym_swap from1 from2) by auto.
+  destruct (eth !! _); simpl; [|done]. f_equal. rewrite !map_map.
+  apply map_ext. intros. by apply renamePID_swap_sig.
 Qed.
 
 (** Two independent PID renamings with different new PIDs can be applied to
@@ -3139,74 +1764,9 @@ Corollary renamePID_swap_pool :
     renamePIDPool from2 to2 (renamePIDPool from1 to1 Π) =
     renamePIDPool from1 to1 (renamePIDPool from2 to2 Π).
 Proof.
-  intros.
-  destruct (decide (from1 = to1)).
-  {
-    subst. by do 2 rewrite renamePID_id_pool.
-  }
-  destruct (decide (from2 = to2)).
-  {
-    subst. by do 2 rewrite renamePID_id_pool.
-  }
-  unfold renamePIDPool.
-  apply map_eq. intros.
-  rewrite <- kmap_fmap; auto.
-  rewrite <- kmap_fmap; auto.
-  replace (renamePIDProc from1 to1 <$> (renamePIDProc from2 to2 <$> Π)) with
-          (renamePIDProc from2 to2 <$> (renamePIDProc from1 to1 <$> Π)).
-  2: {
-    do 2 rewrite <- map_fmap_compose. f_equal. unfold compose.
-    extensionality proc. by rewrite renamePID_swap_proc.
-  }
-  remember (renamePIDProc from2 to2 <$> (renamePIDProc from1 to1 <$> Π)) as P. clear HeqP.
-  (* TODO:boiler plate, the following cases are very similar *)
-  destruct (decide (i = from2)). 2: destruct (decide (i = to2)).
-  3: destruct (decide (i = from1)). 4: destruct (decide (i = to1)).
-  - subst.
-    replace from2 with (renamePIDPID_sym from2 to2 to2) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace to2 with (renamePIDPID_sym from1 to1 to2) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace from2 with (renamePIDPID_sym from1 to1 from2) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace from2 with (renamePIDPID_sym from2 to2 to2) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-  - subst.
-    replace to2 with (renamePIDPID_sym from2 to2 from2) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace from2 with (renamePIDPID_sym from1 to1 from2) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace to2 with (renamePIDPID_sym from1 to1 to2) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace to2 with (renamePIDPID_sym from2 to2 from2) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-  - subst.
-    replace from1 with (renamePIDPID_sym from2 to2 from1) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace from1 with (renamePIDPID_sym from1 to1 to1) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace from1 with (renamePIDPID_sym from1 to1 to1) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace to1 with (renamePIDPID_sym from2 to2 to1) at 2 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-  - subst.
-    replace to1 with (renamePIDPID_sym from2 to2 to1) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace to1 with (renamePIDPID_sym from1 to1 from1) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace to1 with (renamePIDPID_sym from1 to1 from1) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace from1 with (renamePIDPID_sym from2 to2 from1) at 2 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-  - subst.
-    replace i with (renamePIDPID_sym from2 to2 i) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace i with (renamePIDPID_sym from1 to1 i) at 1 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace i with (renamePIDPID_sym from1 to1 i) at 2 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
-    replace i with (renamePIDPID_sym from2 to2 i) at 2 by renamePIDPID_sym_case_match.
-    setoid_rewrite lookup_kmap; auto.
+  intros. apply pool_eq. intros ι. rewrite !lookup_renamePIDPool.
+  rewrite (renamePIDPID_sym_swap from1 from2) by auto.
+  destruct (Π !! _); simpl; [|done]. f_equal. by apply renamePID_swap_proc.
 Qed.
 
 (** * Confluence *)
@@ -3214,1108 +1774,65 @@ Qed.
 (** Steps of different processes with compatible actions can be taken in
     either order, and they result in the same node. *)
 Lemma confluence :
-  forall O n n' ι a, n -[a | ι]ₙ-> n' with O -> forall n'' a' ι' 
+  forall O n n' ι a, n -[a | ι]ₙ-> n' with O -> forall n'' a' ι'
     (Spawns : compatiblePIDOf a a'),
    n -[a' | ι']ₙ-> n'' with O ->
   ι <> ι'
 ->
   exists n''', n' -[a' | ι']ₙ-> n''' with O /\ n'' -[a | ι]ₙ-> n''' with O.
 Proof.
-  intros O n n' ι a IH. inv IH; intros; subst.
-  * inv H0.
-    (* NOTE: define exists by hand, do not use `eexists`! *)
-    - exists (etherAdd ι'0 ι'1 t0 (etherAdd ι ι' t ether), ι'0 ↦ p'0 ∥ ι ↦ p' ∥ prs).
-      split.
-      + replace (ι ↦ p' ∥ prs) with (ι'0 ↦ p0 ∥ ι ↦ p' ∥ prs) at 1.
-        2: { 
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H4.
-             destruct (decide (ι'' = ι'0)).
-             * subst. setoid_rewrite lookup_insert at 1.
-               destruct_decide_eq.
-               setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne. all: auto.
-             * setoid_rewrite lookup_insert_ne at 1 in H4.
-               setoid_rewrite lookup_insert_ne at 1.
-               all: auto.
-           }
-        now constructor.
-      + setoid_rewrite insert_insert. destruct_decide_eq.
-        rewrite etherAdd_swap_1. 2: now auto.
-        replace (ι'0 ↦ p'0 ∥ prs0) with (ι ↦ p ∥ ι'0 ↦ p'0 ∥ prs) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H4.
-             destruct (decide (ι'' = ι)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne.
-               all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               setoid_rewrite lookup_insert_ne in H4 at 2; auto.
-               destruct (decide (ι'' = ι'0)).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in H4; auto.
-           }
-        now constructor.
-    - exists (etherAdd ι ι' t ether', ι'0 ↦ p'0 ∥ ι ↦ p' ∥ prs).
-      split.
-      + replace (ι ↦ p' ∥ prs) with (ι'0 ↦ p0 ∥ ι ↦ p' ∥ prs) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H3.
-             destruct (decide (ι'' = ι'0)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H3. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne. all: auto.
-             * setoid_rewrite lookup_insert_ne at 1 in H3.
-               setoid_rewrite lookup_insert_ne at 1.
-               all: auto.
-           }
-        constructor. 2: eauto.
-        now apply etherPop_etherAdd.
-      + setoid_rewrite insert_insert. destruct_decide_eq.
-        replace (ι'0 ↦ p'0 ∥ prs0) with (ι ↦ p ∥ ι'0 ↦ p'0 ∥ prs) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H3.
-             destruct (decide (ι'' = ι)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H3. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne.
-               all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               setoid_rewrite lookup_insert_ne in H3 at 2; auto.
-               destruct (decide (ι'' = ι'0)).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in H3; auto.
-           }
-        now constructor.
-    - exists (etherAdd ι ι' t ether, ι'0 ↦ p'0 ∥ ι ↦ p' ∥ prs).
-      split.
-      + replace (ι ↦ p' ∥ prs) with (ι'0 ↦ p0 ∥ ι ↦ p' ∥ prs) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H3.
-             destruct (decide (ι'' = ι'0)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H3. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne. all: auto.
-             * setoid_rewrite lookup_insert_ne at 1 in H3.
-               setoid_rewrite lookup_insert_ne at 1.
-               all: auto.
-           }
-        apply n_other; eauto.
-      + setoid_rewrite insert_insert. destruct_decide_eq.
-        replace (ι'0 ↦ p'0 ∥ Π) with (ι ↦ p ∥ ι'0 ↦ p'0 ∥ prs) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H3.
-             destruct (decide (ι'' = ι)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H3. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne.
-               all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               setoid_rewrite lookup_insert_ne in H3 at 2; auto.
-               destruct (decide (ι'' = ι'0)).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in H3; auto.
-           }
-        now constructor.
-    - exists (etherAdd ι ι' t ether, 
-              ι'1 ↦ inl ([], r, emptyBox, if link_flag then {[ι'0]} else ∅, false) ∥ ι'0 ↦ p'0 ∥ ι ↦ p' ∥ prs).
-      split.
-      + replace (ι ↦ p' ∥ prs) with (ι'0 ↦ p0 ∥ ι ↦ p' ∥ prs) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H3.
-             destruct (decide (ι'' = ι'0)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H3. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne. all: auto.
-             * setoid_rewrite lookup_insert_ne at 1 in H3.
-               setoid_rewrite lookup_insert_ne at 1.
-               all: auto.
-           }
-        eapply n_spawn; try eassumption.
-        ** simpl in Spawns. clear -Spawns H H5 H6 H1 H3 H7.
-           rename H into D.
-           assert (ι'1 <> ι'0) as X. {
-             intro. subst. apply H6. left.
-             setoid_rewrite lookup_insert. by destruct_decide_eq.
-           }
-           intro. setoid_rewrite H3 in H6.
-           apply H6. apply isUsedPool_insert_1 in H. destruct_or!.
-           -- setoid_rewrite delete_insert_ne in H; auto.
-              apply isUsedPool_insert_1 in H. destruct_or!.
-              ++ apply isUsedPool_insert_2. left.
-                 setoid_rewrite delete_delete in H.
-                 by apply isUsedPool_remove_1 in H.
-              ++ subst. left.
-                 setoid_rewrite lookup_insert. by destruct_decide_eq.
-              ++ right. exists ι, p.
-                 split. setoid_rewrite lookup_insert. by destruct_decide_eq.
-                 clear -D H. inv D; simpl in *; try set_solver.
-                 unfold union_set in H. apply elem_of_union_list in H.
-                 destruct_hyps. apply elem_of_elements in H.
-                 apply elem_of_map_to_set in H. destruct_hyps.
-                 apply lookup_delete_Some in H. destruct_hyps. subst.
-                 apply elem_of_union_list. exists ({[x0]} ∪ usedPIDsVal x1).
-                 split. 2: set_solver.
-                 apply elem_of_elements, elem_of_map_to_set. exists x0, x1. by split.
-           -- congruence.
-           -- rewrite <- H3. right. exists ι'0, p0. split. setoid_rewrite lookup_insert.
-              by destruct_decide_eq. assumption.
-        ** (* in this case, the pool includes the given PID *)
-           intro. apply appearsEther_etherAdd_rev in H0; try congruence.
-           -- intro. subst. 
-              apply H6. rewrite H3. left. setoid_rewrite lookup_insert. by destruct_decide_eq.
-           -- intro. apply H6. rewrite H3. right.
-              exists ι, p. split. setoid_rewrite lookup_insert. by destruct_decide_eq.
-              clear -H2 H. inv H; simpl. 1-4: set_solver.
-              apply elem_of_union_list. simpl in *.
-              exists ({[ι']} ∪ usedPIDsVal reason). split. 2: set_solver.
-              apply elem_of_elements, elem_of_map_to_set. exists ι', reason. by split.
-      + destruct (decide (ι = ι'1)). {
-          exfalso. subst.
-          apply map_eq_iff with (i := ι'1) in H3.
-          setoid_rewrite lookup_insert in H3. do 2 destruct_decide_eq.
-          apply H6. left.
-          setoid_rewrite lookup_insert_ne; auto. congruence.
-        }
-        setoid_rewrite insert_insert with (j := ι). destruct_decide_eq.
-        setoid_rewrite insert_insert with (j := ι). destruct_decide_eq.
-        replace (ι'1 ↦ inl ([], r, emptyBox, if link_flag then {[ι'0]} else ∅, false) ∥ ι'0 ↦ p'0 ∥ Π) with
-          (ι ↦ p ∥ ι'1 ↦ inl ([], r, emptyBox, if link_flag then {[ι'0]} else ∅, false) ∥ ι'0 ↦ p'0 ∥ prs).
-        2: { apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H3.
-             destruct (decide (ι'' = ι)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H3. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne.
-               setoid_rewrite lookup_insert_ne.
-               all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               setoid_rewrite lookup_insert_ne in H3 at 2; auto.
-               destruct (decide (ι'' = ι'1)).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 destruct (decide (ι'' = ι'0)).
-                 + subst. setoid_rewrite lookup_insert. by destruct_decide_eq.
-                 + setoid_rewrite lookup_insert_ne in H3; auto.
-                   setoid_rewrite lookup_insert_ne; auto.
-           }
-        now constructor.
-  * inv H1.
-    - exists (etherAdd ι' ι'0 t0 ether', ι' ↦ p'0 ∥ ι ↦ p' ∥ prs).
-      split.
-      + replace (ι ↦ p' ∥ prs) with (ι' ↦ p0 ∥ ι ↦ p' ∥ prs) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H5.
-             destruct (decide (ι'' = ι')).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H5. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne. all: auto.
-             * setoid_rewrite lookup_insert_ne at 1 in H5.
-               setoid_rewrite lookup_insert_ne at 1.
-               all: auto.
-           }
-        now constructor.
-      + setoid_rewrite insert_insert. destruct_decide_eq.
-        replace (ι' ↦ p'0 ∥ prs0) with (ι ↦ p ∥ ι' ↦ p'0 ∥ prs) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H5.
-             destruct (decide (ι'' = ι)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H5. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne.
-               all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               setoid_rewrite lookup_insert_ne in H5 at 2; auto.
-               destruct (decide (ι'' = ι')).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in H5; auto.
-           }
-        constructor; auto.
-        now apply etherPop_etherAdd.
-    - assert (exists ether'', etherPop ι2 ι' ether'  = Some (t0, ether''))
-                                 as [ether'' Eq].
-      {
-         unfold etherPop in H, H5. do 2 break_match_hyp; try congruence.
-         break_match_hyp. 2: congruence.
-         inv Heql0. destruct l1; try congruence. inv H.
-         unfold etherPop. setoid_rewrite lookup_insert_ne. 2: intro D; inv D; auto.
-         setoid_rewrite Heqo. eexists. reflexivity.
-      }
-      exists (ether'', ι' ↦ p'0 ∥ ι ↦ p' ∥ prs ).
-      split.
-      + replace (ι ↦ p' ∥ prs) with (ι' ↦ p0 ∥ ι ↦ p' ∥ prs) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H4.
-             destruct (decide (ι'' = ι')).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne. all: auto.
-             * setoid_rewrite lookup_insert_ne at 1 in H4.
-               setoid_rewrite lookup_insert_ne at 1.
-               all: auto.
-           }
-        constructor; auto.
-      + setoid_rewrite insert_insert. destruct_decide_eq.
-        replace (ι' ↦ p'0 ∥ prs0) with (ι ↦ p ∥ ι' ↦ p'0 ∥ prs) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H4.
-             destruct (decide (ι'' = ι)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne.
-               all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               setoid_rewrite lookup_insert_ne in H4 at 2; auto.
-               destruct (decide (ι'' = ι')).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in H4; auto.
-           }
-        constructor; auto.
-        clear -H H5 H2 Eq. unfold etherPop in *.
-        repeat break_match_hyp; try congruence. do 3 invSome.
-        setoid_rewrite lookup_insert_ne. 2: intro D; inv D; auto.
-        setoid_rewrite Heqo1. do 2 f_equal.
-        setoid_rewrite insert_insert at 1. destruct_decide_eq. f_equal.
-        setoid_rewrite lookup_insert_ne in Heqo. 2: intro D; inv D; auto.
-        setoid_rewrite Heqo in Heqo0. now inv Heqo0.
-    - exists (ether', ι' ↦ p'0 ∥ ι ↦ p' ∥ prs).
-      split.
-      + replace (ι ↦ p' ∥ prs) with (ι' ↦ p0 ∥ ι ↦ p' ∥ prs) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H4.
-             destruct (decide (ι'' = ι')).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne. all: auto.
-             * setoid_rewrite lookup_insert_ne at 1 in H4.
-               setoid_rewrite lookup_insert_ne at 1.
-               all: auto.
-           }
-        now constructor.
-      + setoid_rewrite insert_insert. destruct_decide_eq.
-        replace (ι' ↦ p'0 ∥ Π) with (ι ↦ p ∥ ι' ↦ p'0 ∥ prs) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H4.
-             destruct (decide (ι'' = ι)).
-             * subst. setoid_rewrite lookup_insert at 1.
-               setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne.
-               all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               setoid_rewrite lookup_insert_ne in H4 at 2; auto.
-               destruct (decide (ι'' = ι')).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in H4; auto.
-           }
-        now apply n_arrive.
-    - exists (ether', ι'0 ↦ inl ([],r, emptyBox, if link_flag then {[ι']} else ∅, false) ∥ ι' ↦ p'0 ∥ ι ↦ p' ∥ prs).
-      split.
-      + replace (ι ↦ p' ∥ prs) with (ι' ↦ p0 ∥ ι ↦ p' ∥ prs) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H4.
-             destruct (decide (ι'' = ι')).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne. all: auto.
-             * setoid_rewrite lookup_insert_ne at 1 in H4.
-               setoid_rewrite lookup_insert_ne at 1.
-               all: auto.
-           }
-        eapply n_spawn; eauto.
-        ** clear -H H0 H6 H7 H2 H4 H8.
-           rename H into Heth.
-           rename H0 into D.
-           assert (ι'0 ≠ ι') as X. {
-             intro. subst.
-             apply H7. left. setoid_rewrite lookup_insert. by destruct_decide_eq.
-           }
-           intro.
-           apply isUsedPool_insert_1 in H. destruct_or!.
-           -- setoid_rewrite delete_insert_ne in H.
-              apply isUsedPool_insert_1 in H. destruct_or!.
-              ++ apply H7. rewrite H4. setoid_rewrite delete_delete in H. apply isUsedPool_insert_2.
-                 left. by apply isUsedPool_remove_1 in H.
-              ++ apply H7. rewrite H4. subst. left. setoid_rewrite lookup_insert.
-                 by destruct_decide_eq.
-              ++ (* Check whether ι'0 came from the ether: *)
-                 destruct (decide (ι'0 ∈ usedPIDsProc p)). {
-                    apply H7. rewrite H4. right.
-                    exists ι, p. split; auto. setoid_rewrite lookup_insert.
-                    by destruct_decide_eq.
-                 }
-                 clear -n H H4 H8 D Heth.
-                 inv D; simpl in *; try rewrite flat_union_app in *; simpl in *.
-                 2: set_solver.
-                 *** destruct (decide (ι'0 ∈ usedPIDsVal v)). 2: set_solver.
-                     apply H8. right. right. exists ι1, ι.
-                     clear -Heth e0. unfold etherPop in Heth.
-                     repeat case_match; try congruence.
-                     exists l. subst. split; auto. simpl.
-                     inv Heth. set_solver.
-                 (* for links: *)
-                 *** apply not_elem_of_union in n as [n _].
-                     apply not_elem_of_union in n as [n _].
-                     apply not_elem_of_union in n as [_ n].
-                     apply elem_of_union_list in H. destruct_hyps.
-                     apply elem_of_elements, elem_of_map_to_set in H. destruct_hyps.
-                     subst.
-                     rewrite lookup_gset_to_gmap in H. unfold guard in H.
-                     case_match; clear H1; inv H.
-                     apply elem_of_union in H0 as [|]. set_solver.
-                     apply H8. do 2 right. exists ι1, ι.
-                     unfold etherPop in Heth. repeat case_match; try congruence.
-                     eexists. split. reflexivity. simpl. inv Heth. set_solver.
-                 *** destruct (decide (ι'0 = ι1)).
-                     2: destruct (decide (ι'0 ∈ usedPIDsVal reason)).
-                     3: { clear-n0 n1 n H. set_solver. }
-                     {
-                       subst. apply H8. right. left. exists ι.
-                       clear-Heth. unfold etherPop in Heth.
-                       repeat case_match; try congruence.
-                     }
-                     {
-                       apply H8. right. right. exists ι1, ι.
-                       clear -Heth e0. unfold etherPop in Heth.
-                       repeat case_match; try congruence.
-                       exists l. subst. split; auto. simpl.
-                       inv Heth. set_solver.
-                     }
-                 *** destruct (decide (ι'0 = ι1)). 2: set_solver.
-                     subst. apply H8. right. left. exists ι.
-                     clear-Heth. unfold etherPop in Heth.
-                     repeat case_match; try congruence.
-                 *** clear -H n. apply n. clear n. set_solver.
-              ++ intro. subst. congruence.
-           -- congruence.
-           -- apply H7. right. exists ι', p0. split. setoid_rewrite lookup_insert.
-              by destruct_decide_eq.
-              assumption.
-        ** intro. cbn in Spawns.
-           apply H8. eapply appearsEther_etherPop_rev. exact H1.
-           eassumption.
-      + assert (ι <> ι'0). {
-          apply map_eq_iff with (i := ι) in H4.
-          setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-          intro. subst.
-          apply H7. left.
-          setoid_rewrite lookup_insert_ne; auto. congruence.
-        }
-        setoid_rewrite insert_insert with (j := ι). destruct_decide_eq.
-        setoid_rewrite insert_insert with (j := ι). destruct_decide_eq.
-        replace (ι'0 ↦ inl ([], r, emptyBox, if link_flag then {[ι']} else ∅, false) ∥ ι' ↦ p'0 ∥ Π) with
-          (ι ↦ p ∥ ι'0 ↦ inl ([], r, emptyBox, if link_flag then {[ι']} else ∅, false) ∥ ι' ↦ p'0 ∥ prs).
-        2: { apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H4.
-             destruct (decide (ι'' = ι)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne.
-               setoid_rewrite lookup_insert_ne.
-               all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               setoid_rewrite lookup_insert_ne in H4 at 2; auto.
-               destruct (decide (ι'' = ι'0)).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 destruct (decide (ι'' = ι')).
-                 + subst. setoid_rewrite lookup_insert. by destruct_decide_eq.
-                 + setoid_rewrite lookup_insert_ne in H4; auto.
-                   setoid_rewrite lookup_insert_ne; auto.
-           }
-        now constructor.
-  * inv H1.
-    - exists (etherAdd ι' ι'0 t ether, ι' ↦ p'0 ∥ ι ↦ p' ∥ Π).
-      split.
-      + replace (ι ↦ p' ∥ Π) with (ι' ↦ p0 ∥ ι ↦ p' ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H5.
-             destruct (decide (ι'' = ι')).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H5. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne. all: auto.
-             * setoid_rewrite lookup_insert_ne at 1 in H5.
-               setoid_rewrite lookup_insert_ne at 1.
-               all: auto.
-           }
-        now constructor.
-      + setoid_rewrite insert_insert. destruct_decide_eq.
-        replace (ι' ↦ p'0 ∥ prs) with (ι ↦ p ∥ ι' ↦ p'0 ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H5.
-             destruct (decide (ι'' = ι)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H5. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne.
-               all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               setoid_rewrite lookup_insert_ne in H5 at 2; auto.
-               destruct (decide (ι'' = ι')).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in H5; auto.
-           }
-        now constructor.
-    - exists (ether', ι' ↦ p'0 ∥ ι ↦ p' ∥ Π ).
-      split.
-      + replace (ι ↦ p' ∥ Π) with (ι' ↦ p0 ∥ ι ↦ p' ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H4.
-             destruct (decide (ι'' = ι')).
-             * subst.
-               setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert. do 2 destruct_decide_eq.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-           }
-        constructor; auto.
-      + setoid_rewrite insert_insert. destruct_decide_eq.
-        replace (ι' ↦ p'0 ∥ prs) with (ι ↦ p ∥ ι' ↦ p'0 ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H4.
-             destruct (decide (ι'' = ι)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne.
-               all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               setoid_rewrite lookup_insert_ne in H4 at 2; auto.
-               destruct (decide (ι'' = ι')).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in H4; auto.
-           }
-        now constructor.
-    - exists (ether, ι' ↦ p'0 ∥ ι ↦ p' ∥ Π).
-      split.
-      + replace (ι ↦ p' ∥ Π) with (ι' ↦ p0 ∥ ι ↦ p' ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H4.
-             destruct (decide (ι'' = ι')).
-             * subst.
-               setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert. do 2 destruct_decide_eq.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-           }
-        now constructor.
-      + setoid_rewrite insert_insert. destruct_decide_eq.
-        replace (ι' ↦ p'0 ∥ Π0) with (ι ↦ p ∥ ι' ↦ p'0 ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H4.
-             destruct (decide (ι'' = ι)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne.
-               all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               setoid_rewrite lookup_insert_ne in H4 at 2; auto.
-               destruct (decide (ι'' = ι')).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in H4; auto.
-           }
-        now constructor.
-    - exists (ether, ι'0 ↦ inl ([], r, emptyBox, if link_flag then {[ι']} else ∅, false) ∥ ι' ↦ p'0 ∥ ι ↦ p' ∥ Π).
-      split.
-      + replace (ι ↦ p' ∥ Π) with (ι' ↦ p0 ∥ ι ↦ p' ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H4.
-             destruct (decide (ι'' = ι')).
-             * subst.
-               setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert. do 2 destruct_decide_eq.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-           }
-        eapply n_spawn; eauto.
-        ** clear -H6 H7 H2 H4 H8 H0 H.
-           assert (ι'0 ≠ ι') as X. {
-             intro. subst. apply H7. left. setoid_rewrite lookup_insert.
-             by destruct_decide_eq.
-           }
-           intro. apply isUsedPool_insert_1 in H1. destruct_or! H1.
-           -- setoid_rewrite delete_insert_ne in H1; auto.
-              apply isUsedPool_insert_1 in H1. destruct_or! H1.
-              ++ setoid_rewrite delete_delete in H1.
-                 apply isUsedPool_remove_1 in H1; auto.
-                 rewrite H4 in H7.
-                 apply H7. apply isUsedPool_insert_2; auto.
-              ++ subst. apply H7. rewrite H4. left. setoid_rewrite lookup_insert.
-                 by destruct_decide_eq.
-              ++ eapply not_isUsedProc_step in H. 2: exact H1.
-                 apply H7. rewrite H4. right. do 2 eexists.
-                 split. setoid_rewrite lookup_insert. by destruct_decide_eq. assumption.
-                 assert (ι <> ι'0) as X1. {
-                   intro. subst. apply H7. rewrite H4.
-                   left. setoid_rewrite lookup_insert.
-                   by destruct_decide_eq.
-                 }
-                 destruct_or! H0; subst; simpl; clear -X1; set_solver.
-           -- subst. congruence.
-           -- apply H7. right. exists ι', p0. split. setoid_rewrite lookup_insert.
-              by destruct_decide_eq.
-              assumption.
-      + assert (ι <> ι'0). {
-          apply map_eq_iff with (i := ι) in H4.
-          setoid_rewrite lookup_insert in H4. destruct_decide_eq.
-          clear -H4 H7. destruct_decide_eq. apply elem_of_dom_2 in H4.
-          apply not_isUsedPool_insert_1 in H7. set_solver.
-        }
-        setoid_rewrite insert_insert with (j := ι). destruct_decide_eq.
-        setoid_rewrite insert_insert with (j := ι). destruct_decide_eq.
-        replace (ι'0 ↦ inl ([], r, emptyBox, if link_flag then {[ι']} else ∅, false) ∥ ι' ↦ p'0 ∥ Π0) with
-          (ι ↦ p ∥ ι'0 ↦ inl ([], r, emptyBox, if link_flag then {[ι']} else ∅, false) ∥ ι' ↦ p'0 ∥ Π).
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H4.
-             destruct (decide (ι'' = ι)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H4. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne.
-               setoid_rewrite lookup_insert_ne.
-               all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               setoid_rewrite lookup_insert_ne in H4 at 2; auto.
-               destruct (decide (ι'' = ι'0)).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 destruct (decide (ι'' = ι')).
-                 + subst. setoid_rewrite lookup_insert. by destruct_decide_eq.
-                 + setoid_rewrite lookup_insert_ne in H4; auto.
-                   setoid_rewrite lookup_insert_ne; auto.
-           }
-        now constructor.
-  * inv H5.
-    - exists (etherAdd ι'0 ι'1 t ether, ι'0 ↦ p'0 ∥
-                                        ι' ↦ inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false) ∥
-                                        ι ↦ p' ∥ Π).
-      split.
-      + replace (ι' ↦ inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false) ∥ ι ↦ p' ∥ Π) with 
-                (ι'0 ↦ p0 ∥ ι' ↦ inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false) ∥ ι ↦ p' ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H9.
-             destruct (decide (ι'' = ι'0)).
-             * subst.
-               setoid_rewrite lookup_insert in H9. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert.
-               destruct (decide (ι'0 = ι')).
-               - subst. apply not_isUsedPool_insert_1 in H1 as [? _].
-                 apply not_elem_of_dom in H1. congruence.
-               - do 2 destruct_decide_eq. setoid_rewrite lookup_insert_ne.
-                 all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-           }
-        constructor; now eauto.
-      + assert (ι'0 <> ι'). {
-          apply map_eq_iff with (i := ι') in H9.
-          setoid_rewrite lookup_insert_ne at 2 in H9. 2: by apply not_isUsedPool_insert_1 in H1 as [_ ?].
-          destruct (decide (ι'0 = ι')); auto. subst.
-          setoid_rewrite lookup_insert in H9.
-          clear -H9 H1. apply not_isUsedPool_insert_1 in H1 as [? _].
-          apply not_elem_of_dom in H. by destruct_decide_eq.
-        }
-        setoid_rewrite insert_insert with (j := ι'). destruct_decide_eq.
-        setoid_rewrite insert_insert with (j := ι). destruct_decide_eq.
-        replace (ι'0 ↦ p'0 ∥ prs) with
-          (ι ↦ p ∥ ι'0 ↦ p'0 ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H9.
-             destruct (decide (ι'' = ι)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H9. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne; auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               setoid_rewrite lookup_insert_ne in H9 at 2; auto.
-               destruct (decide (ι'' = ι'0)).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in H9; auto.
-           }
-         eapply n_spawn; eauto.
-        ** simpl in *.
-           clear H3.
-           assert (ι' <> ι) as X. {
-             intro. subst. apply H1. left.
-             setoid_rewrite lookup_insert. by destruct_decide_eq.
-           }
-           intro.
-           apply H1. apply isUsedPool_insert_1 in H3. destruct_or!.
-           -- setoid_rewrite delete_insert_ne in H3; auto.
-              apply isUsedPool_insert_1 in H3. destruct_or!.
-              ++ apply isUsedPool_insert_2. left.
-                 by apply isUsedPool_remove_1 in H3.
-              ++ subst. congruence.
-              ++ right. rewrite <- H9. exists ι'0, p0.
-                 split. setoid_rewrite lookup_insert. by destruct_decide_eq.
-                 clear -H12 H3. inv H12; simpl in *. 1-4: set_solver.
-                 apply elem_of_union_list in H3. destruct_hyps.
-                 apply elem_of_elements, elem_of_map_to_set in H. destruct_hyps. subst.
-                 apply lookup_delete_Some in H as [? ?].
-                 apply elem_of_union_list. exists ({[x0]} ∪ usedPIDsVal x1).
-                 split. 2: set_solver.
-                 apply elem_of_elements, elem_of_map_to_set.
-                 exists x0, x1. by split.
-           -- congruence.
-           -- right. exists ι, p. split. setoid_rewrite lookup_insert. by destruct_decide_eq.
-              assumption.
-        ** intro. apply appearsEther_etherAdd_rev in H7; try by auto.
-           intro. rewrite <- H9 in H1. apply H1.
-           right. exists ι'0, p0. split. setoid_rewrite lookup_insert. by destruct_decide_eq.
-           clear -H8 H12. inv H12; simpl in *. 1-4: set_solver.
-           apply elem_of_union_list. exists ({[ι'1]} ∪ usedPIDsVal reason). split. 2: set_solver.
-      apply elem_of_elements, elem_of_map_to_set.
-      exists ι'1, reason. by split.
-    - exists (ether', ι'0 ↦ p'0 ∥ ι' ↦ inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false) 
-                          ∥ ι ↦ p' ∥ Π ).
-      split.
-      + replace (ι' ↦ inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false) ∥ ι ↦ p' ∥ Π) with 
-                (ι'0 ↦ p0 ∥ ι' ↦ inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false) ∥ ι ↦ p' ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H8.
-             destruct (decide (ι'' = ι'0)).
-             * subst.
-               setoid_rewrite lookup_insert in H8. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert. do 2 destruct_decide_eq.
-               - subst. exfalso.
-                 apply H1. left. setoid_rewrite lookup_insert_ne; auto.
-                 congruence.
-               - setoid_rewrite lookup_insert_ne.
-                 all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-           }
-        constructor; auto.
-      + assert (ι'0 <> ι'). {
-          apply map_eq_iff with (i := ι') in H8.
-          setoid_rewrite lookup_insert_ne at 2 in H8. 2: by apply not_isUsedPool_insert_1 in H1 as [_ ?].
-          destruct (decide (ι'0 = ι')); auto. subst.
-          setoid_rewrite lookup_insert in H8.
-          clear -H8 H1. apply not_isUsedPool_insert_1 in H1 as [? _].
-          apply not_elem_of_dom in H. by destruct_decide_eq.
-        }
-        setoid_rewrite insert_insert with (j := ι'). destruct_decide_eq.
-        setoid_rewrite insert_insert with (j := ι). destruct_decide_eq.
-        replace (ι'0 ↦ p'0 ∥ prs) with
-          (ι ↦ p ∥ ι'0 ↦ p'0 ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H8.
-             destruct (decide (ι'' = ι)).
-             * subst. setoid_rewrite lookup_insert at 1. destruct_decide_eq.
-               setoid_rewrite lookup_insert in H8. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne; auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               setoid_rewrite lookup_insert_ne in H8 at 2; auto.
-               destruct (decide (ι'' = ι'0)).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in H8; auto.
-           }
-         eapply n_spawn; eauto.
-         ** rename H9 into Heth.
-           rename H13 into D.
-           assert (ι ≠ ι') as X. {
-             intro. subst.
-             apply H1. left. setoid_rewrite lookup_insert. by destruct_decide_eq.
-           }
-           intro.
-           apply isUsedPool_insert_1 in H7. destruct_or!.
-           -- setoid_rewrite delete_insert_ne in H7.
-              apply isUsedPool_insert_1 in H7. destruct_or!.
-              ++ apply H1. apply isUsedPool_insert_2.
-                 left. by apply isUsedPool_remove_1 in H7.
-              ++ congruence.
-              ++ (* Check whether ι' came from the ether: *)
-                 destruct (decide (ι' ∈ usedPIDsProc p0)). {
-                    apply H1. rewrite <- H8. right.
-                    exists ι'0, p0. split; auto. setoid_rewrite lookup_insert.
-                    by destruct_decide_eq.
-                 }
-                 inv D; simpl in *; try rewrite flat_union_app in *; simpl in *.
-                 *** destruct (decide (ι' ∈ usedPIDsVal v)). 2: set_solver.
-                     apply H2. right. right. exists ι1, ι'0.
-                     clear -Heth e0. unfold etherPop in Heth.
-                     repeat case_match; try congruence.
-                     exists l. subst. split; auto. simpl.
-                     inv Heth. set_solver.
-                 (* for links: *)
-                 *** apply not_elem_of_union in n1 as [n1 _].
-                     apply not_elem_of_union in n1 as [n1 _].
-                     apply not_elem_of_union in n1 as [_ n1].
-                     apply elem_of_union_list in H7. destruct_hyps.
-                     apply elem_of_elements, elem_of_map_to_set in H7. destruct_hyps.
-                     subst.
-                     rewrite lookup_gset_to_gmap in H7. unfold guard in H7.
-                     case_match; clear H10 H3; inv H7.
-                     apply elem_of_union in H9 as [|]. set_solver.
-                     apply H2. do 2 right. exists ι1, ι'0.
-                     unfold etherPop in Heth. repeat case_match; try congruence.
-                     eexists. split. reflexivity. simpl. inv Heth. set_solver.
-                 *** destruct (decide (ι' = ι1)).
-                     2: destruct (decide (ι' ∈ usedPIDsVal reason)).
-                     3: { clear-n0 n1 n2 n3 n H7. set_solver. }
-                     {
-                       subst. apply H2. right. left. exists ι'0.
-                       clear-Heth. unfold etherPop in Heth.
-                       repeat case_match; try congruence.
-                     }
-                     {
-                       apply H2. right. right. exists ι1, ι'0.
-                       clear -Heth e0. unfold etherPop in Heth.
-                       repeat case_match; try congruence.
-                       exists l. subst. split; auto. simpl.
-                       inv Heth. set_solver.
-                     }
-                 *** destruct (decide (ι' = ι1)). 2: set_solver.
-                     subst. apply H2. right. left. exists ι'0.
-                     clear-Heth. unfold etherPop in Heth.
-                     repeat case_match; try congruence.
-                 *** set_solver.
-              ++ intro. subst. congruence.
-           -- congruence.
-           -- apply H1. right. exists ι, p. split. setoid_rewrite lookup_insert.
-              by destruct_decide_eq.
-              assumption.
-         ** intro. eapply appearsEther_etherPop_rev in H9. 2: eassumption.
-            congruence.
-    - exists (ether, ι'0 ↦ p'0 ∥ ι' ↦ inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false)
-                               ∥ ι ↦ p' ∥ Π).
-      split.
-      + replace (ι' ↦ inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false) ∥ ι ↦ p' ∥ Π) with 
-                (ι'0 ↦ p0 ∥ ι' ↦ inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false) ∥ ι ↦ p' ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H8.
-             destruct (decide (ι'' = ι'0)).
-             * subst.
-               setoid_rewrite lookup_insert in H8. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert. do 2 destruct_decide_eq.
-               - subst.
-                 exfalso.
-                 apply H1. left.
-                 setoid_rewrite lookup_insert_ne; auto. congruence.
-               - setoid_rewrite lookup_insert_ne.
-                 all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-           }
-        now constructor.
-      + assert (ι'0 <> ι'). {
-          apply map_eq_iff with (i := ι') in H8.
-          setoid_rewrite lookup_insert_ne at 2 in H8. 2: by apply not_isUsedPool_insert_1 in H1 as [_ ?].
-          destruct (decide (ι'0 = ι')); auto. subst.
-          setoid_rewrite lookup_insert in H8.
-          clear -H8 H1. apply not_isUsedPool_insert_1 in H1 as [? _].
-          apply not_elem_of_dom in H. by destruct_decide_eq.
-        }
-        setoid_rewrite insert_insert with (j := ι'). destruct_decide_eq.
-        setoid_rewrite insert_insert with (j := ι). destruct_decide_eq.
-        replace (ι'0 ↦ p'0 ∥ Π0) with
-          (ι ↦ p ∥ ι'0 ↦ p'0 ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H8.
-             destruct (decide (ι'' = ι)).
-             * subst.
-               setoid_rewrite lookup_insert in H8. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert. do 2 destruct_decide_eq.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               destruct (decide (ι'' = ι'0)).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in H8; auto.
-           }
-         eapply n_spawn; eauto.
-         ** assert (ι ≠ ι') as X. {
-             intro. subst. apply H1. left. setoid_rewrite lookup_insert. by destruct_decide_eq.
-           }
-           intro. apply isUsedPool_insert_1 in H7. destruct_or! H7.
-           -- setoid_rewrite delete_insert_ne in H7; auto.
-              apply isUsedPool_insert_1 in H7. destruct_or! H7.
-              ++ apply isUsedPool_remove_1 in H7; auto.
-                 apply H1. apply isUsedPool_insert_2; auto.
-              ++ congruence.
-              ++ eapply not_isUsedProc_step in H9. 2: exact H7.
-                 apply H1. rewrite <- H8. right. do 2 eexists.
-                 split. setoid_rewrite lookup_insert. by destruct_decide_eq. assumption.
-                 destruct_or! H13; subst; simpl; clear -H5; set_solver.
-           -- subst. congruence.
-           -- apply H1. right. exists ι, p. split. setoid_rewrite lookup_insert. by destruct_decide_eq.
-              assumption.
-    - (** cannot be sure to generate different spawn PID-s *)
-      exists (ether, ι'1 ↦ inl ([], r0, emptyBox, if link_flag0 then {[ι'0]} else ∅, false) ∥ ι'0 ↦ p'0 ∥ ι' ↦ inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false) ∥ ι ↦ p' ∥ Π).
-      assert (ι'0 ≠ ι') as X1. {
-        intro. subst. apply H1. rewrite <- H8. left. setoid_rewrite lookup_insert.
-        by destruct_decide_eq.
-      }
-      assert (ι'1 ≠ ι') as X2. {
-        intro. subst. simpl in Spawns. congruence.
-      }
-      assert (ι'1 ≠ ι) as X3. {
-        intro. subst. apply H11. rewrite H8. left. setoid_rewrite lookup_insert.
-        by destruct_decide_eq.
-      }
-      assert (ι'1 ≠ ι'0) as X4. {
-        intro. subst. apply H11. left. setoid_rewrite lookup_insert. by destruct_decide_eq.
-      }
-      assert (ι' ≠ ι) as X5. {
-        intro. subst. apply H1. left. setoid_rewrite lookup_insert. by destruct_decide_eq.
-      }
-      split.
-      + replace (ι' ↦ inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false) ∥ ι ↦ p' ∥ Π) with
-                (ι'0 ↦ p0 ∥ ι' ↦ inl ([], r, emptyBox, if link_flag then {[ι]} else ∅, false) ∥ ι ↦ p' ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H8.
-             destruct (decide (ι'' = ι'0)).
-             * subst.
-               setoid_rewrite lookup_insert in H8. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert.
-               destruct (decide (ι'0 = ι')).
-               - subst. exfalso.
-                 apply H1. left.
-                 setoid_rewrite lookup_insert_ne; auto.
-               - do 2 destruct_decide_eq. setoid_rewrite lookup_insert_ne.
-                 all: auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-           }
-        eapply n_spawn; try eassumption.
-        intro. apply isUsedPool_insert_1 in H5. destruct_or!.
-        ** setoid_rewrite delete_insert_ne in H5; auto.
-           apply isUsedPool_insert_1 in H5. destruct_or!.
-           -- setoid_rewrite delete_insert_ne in H5; auto.
-              setoid_rewrite delete_insert_ne in H5; auto.
-              apply isUsedPool_insert_1 in H5. destruct_or!.
-              ++ apply H11. rewrite H8. apply isUsedPool_insert_2. left.
-                 setoid_rewrite delete_delete in H5; auto.
-                 apply isUsedPool_remove_1 in H5; auto.
-                 setoid_rewrite delete_delete in H5; auto.
-                 apply isUsedPool_remove_1 in H5; auto.
-              ++ congruence.
-              ++ apply H11. rewrite H8.
-                 right. exists ι, p. split.
-                 1: by setoid_rewrite lookup_insert; destruct_decide_eq.
-                 clear -H5 X2 H4. inv H4; simpl in *; set_solver.
-           -- congruence.
-           -- cbn in H5. apply H11. rewrite H8. right.
-              exists ι, p. split. setoid_rewrite lookup_insert. by destruct_decide_eq.
-              clear -H5 H4 H3 H X2 X3. inv H4.
-              { (* spawn *)
-                simpl in *.
-                case_match; inv H3.
-                ++ simpl in *.
-                   do 3 rewrite union_empty_r_L in H5.
-                   rewrite union_empty_l_L in H5.
-                   apply subst_usedPIDs in H5 as [|]. set_solver.
-                   destruct_hyps. apply list_subst_idsubst_inl in H1.
-                   apply elem_of_app in H1 as [|].
-                   *** apply elem_of_map_iff in H1. destruct_hyps. destruct x1, p.
-                       subst. simpl in *. apply elem_of_union in H2 as [|]. 2: set_solver.
-                       assert (ι'1 ∈ flat_union (λ x0 : nat * nat * Exp, usedPIDsExp x0.2) ext). {
-                         apply elem_of_flat_union. eexists. split. exact H3.
-                         assumption.
-                       }
-                       set_solver.
-                   *** epose proof (proj2 (mk_list_usedPIDs _ ι'1 _ H) _).
-                       set_solver.
-                       Unshelve. apply elem_of_flat_union. eexists; split; eassumption.
-                ++ simpl in *.
-                   pose proof meta_to_cons_usedPIDs l as Hmeta.
-                   pose proof mk_list_usedPIDs _ ι'1 _ H. set_solver.
-              }
-              { (* spawn_link *)
-                simpl in *.
-                case_match; inv H3.
-                ++ simpl in *.
-                   do 2 rewrite union_empty_r_L in H5.
-                   rewrite union_empty_l_L in H5.
-                   assert (ι'1 ∈ usedPIDsExp e.[list_subst (convert_to_closlist ext ++ l) idsubst]) as H5' by set_solver.
-                   apply subst_usedPIDs in H5' as [|]. set_solver.
-                   destruct_hyps. apply list_subst_idsubst_inl in H1.
-                   apply elem_of_app in H1 as [|].
-                   *** apply elem_of_map_iff in H1. destruct_hyps. destruct x1, p.
-                       subst. simpl in *. apply elem_of_union in H2 as [|]. 2: set_solver.
-                       assert (ι'1 ∈ flat_union (λ x0 : nat * nat * Exp, usedPIDsExp x0.2) ext). {
-                         apply elem_of_flat_union. eexists. split. exact H3.
-                         assumption.
-                       }
-                       set_solver.
-                   *** epose proof (proj2 (mk_list_usedPIDs _ ι'1 _ H) _).
-                       set_solver.
-                       Unshelve. apply elem_of_flat_union. eexists; split; eassumption.
-                ++ simpl in *.
-                   pose proof meta_to_cons_usedPIDs l as Hmeta.
-                   pose proof mk_list_usedPIDs _ ι'1 _ H. set_solver.
-              }
-        ** congruence.
-        ** apply H11. right. exists ι'0, p0. split. setoid_rewrite lookup_insert. by destruct_decide_eq.
-           assumption.
-      + setoid_rewrite insert_insert with (j := ι'). destruct_decide_eq.
-        setoid_rewrite insert_insert with (j := ι'). destruct_decide_eq.
-        setoid_rewrite insert_insert with (j := ι). destruct_decide_eq.
-        setoid_rewrite insert_insert with (j := ι). destruct_decide_eq.
-        replace (ι'1 ↦ inl ([], r0, emptyBox, if link_flag0 then {[ι'0]} else ∅, false) ∥ ι'0 ↦ p'0 ∥ Π0) with
-          (ι ↦ p ∥ ι'1 ↦ inl ([], r0, emptyBox, if link_flag0 then {[ι'0]} else ∅, false) ∥ ι'0 ↦ p'0 ∥ Π) at 1.
-        2: {
-             apply map_eq_iff.
-             intros ι''.
-             apply map_eq_iff with (i := ι'') in H8.
-             destruct (decide (ι'' = ι)).
-             * subst.
-               setoid_rewrite lookup_insert in H8. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert. do 2 destruct_decide_eq.
-               setoid_rewrite lookup_insert_ne; auto.
-             * setoid_rewrite lookup_insert_ne at 1; auto.
-               destruct (decide (ι'' = ι'1)).
-               - subst.
-                 setoid_rewrite lookup_insert; auto. destruct_decide_eq.
-               - setoid_rewrite lookup_insert_ne; auto.
-                 destruct (decide (ι'' = ι'0)).
-                 + subst.
-                   setoid_rewrite lookup_insert; auto. by destruct_decide_eq.
-                 + setoid_rewrite lookup_insert_ne in H8; auto.
-                   setoid_rewrite lookup_insert_ne; auto.
-           }
-         eapply n_spawn; eauto.
-         intro. apply isUsedPool_insert_1 in H5. destruct_or!.
-          ** setoid_rewrite delete_insert_ne in H5; auto.
-             apply isUsedPool_insert_1 in H5. destruct_or!.
-             -- setoid_rewrite delete_insert_ne in H5; auto.
-                setoid_rewrite delete_insert_ne in H5; auto.
-                apply isUsedPool_insert_1 in H5. destruct_or!.
-                ++ apply H1. apply isUsedPool_insert_2. left.
-                   apply isUsedPool_remove_1 in H5; auto.
-                   apply isUsedPool_remove_1 in H5; auto.
-                ++ congruence.
-                ++ apply H1. rewrite <- H8.
-                   right. exists ι'0, p0. split.
-                   1: by setoid_rewrite lookup_insert; destruct_decide_eq.
-                   clear -H5 X2 H17. inv H17; simpl in *; set_solver.
-             -- congruence.
-             -- cbn in H5. apply H1. rewrite <- H8. right.
-                exists ι'0, p0. split. by setoid_rewrite lookup_insert; destruct_decide_eq.
-                clear -H5 H17 H13 H9 X2 X1. inv H17. 
-                { (* spawn *)
-                  simpl in *.
-                  case_match; inv H13.
-                  ++ simpl in *.
-                     do 3 rewrite union_empty_r_L in H5.
-                     rewrite union_empty_l_L in H5.
-                     apply subst_usedPIDs in H5 as [|]. set_solver.
-                     destruct_hyps. apply list_subst_idsubst_inl in H0.
-                     apply elem_of_app in H0 as [|].
-                     *** apply elem_of_map_iff in H0. destruct_hyps. destruct x1, p.
-                         subst. simpl in *. apply elem_of_union in H1 as [|]. 2: set_solver.
-                         assert (ι' ∈ flat_union (λ x0 : nat * nat * Exp, usedPIDsExp x0.2) ext). {
-                           apply elem_of_flat_union. eexists. split. exact H2.
-                           assumption.
-                         }
-                         set_solver.
-                     *** epose proof (proj2 (mk_list_usedPIDs _ ι' _ H9) _).
-                         set_solver.
-                         Unshelve. apply elem_of_flat_union. eexists; split; eassumption.
-                  ++ simpl in *.
-                     pose proof meta_to_cons_usedPIDs l0 as Hmeta.
-                     pose proof mk_list_usedPIDs _ ι' _ H9. set_solver.
-                }
-                { (* spawn_link *)
-                  simpl in *.
-                  case_match; inv H13.
-                  ++ simpl in *.
-                     do 2 rewrite union_empty_r_L in H5.
-                     rewrite union_empty_l_L in H5.
-                     assert (ι' ∈ usedPIDsExp e.[list_subst (convert_to_closlist ext ++ l0) idsubst]) as H5' by set_solver.
-                     apply subst_usedPIDs in H5' as [|]. set_solver.
-                     destruct_hyps. apply list_subst_idsubst_inl in H0.
-                     apply elem_of_app in H0 as [|].
-                     *** apply elem_of_map_iff in H0. destruct_hyps. destruct x1, p.
-                         subst. simpl in *. apply elem_of_union in H1 as [|]. 2: set_solver.
-                         assert (ι' ∈ flat_union (λ x0 : nat * nat * Exp, usedPIDsExp x0.2) ext). {
-                           apply elem_of_flat_union. eexists. split. exact H2.
-                           assumption.
-                         }
-                         set_solver.
-                     *** epose proof (proj2 (mk_list_usedPIDs _ ι' _ H9) _).
-                         set_solver.
-                         Unshelve. apply elem_of_flat_union. eexists; split; eassumption.
-                  ++ simpl in *.
-                     pose proof meta_to_cons_usedPIDs l0 as Hmeta.
-                     pose proof mk_list_usedPIDs _ ι' _ H9. set_solver.
-                }
-          ** congruence.
-          ** apply H1. right. exists ι, p. split. by setoid_rewrite lookup_insert; destruct_decide_eq.
-             assumption.
+  intros O [eth Π] [eth1 Π1] ι a H1 [eth2 Π2] a' ι' Hcomp H2 Hne.
+  (* the spawned PIDs stay fresh *)
+  assert (forall ι0, spawnPIDOf a = Some ι0 -> spawnPIDOf a' <> Some ι0) as Hspawn
+    by (destruct a, a'; naive_solver).
+  assert (forall ι0, spawnPIDOf a = Some ι0 -> ¬isUsedPool ι0 Π2 /\ ¬appearsEther ι0 eth2) as Hf2. {
+    intros ι0 Ha. destruct (step_spawn_fresh _ _ _ _ _ H1 _ Ha) as (HO & Hp & He).
+    eapply (fresh_step _ _ _ _ _ _ H2); eauto.
+  }
+  assert (forall ι0, spawnPIDOf a' = Some ι0 -> ¬isUsedPool ι0 Π1 /\ ¬appearsEther ι0 eth1) as Hf1. {
+    intros ι0 Ha. destruct (step_spawn_fresh _ _ _ _ _ H2 _ Ha) as (HO & Hp & He).
+    eapply (fresh_step _ _ _ _ _ _ H1); eauto. intros Ha'. by eapply Hspawn.
+  }
+  apply step_lookup in H1 as (p1 & p1' & Hp1 & Hs1 & Ha1 & He1 & HΠ1).
+  apply step_lookup in H2 as (p2 & p2' & Hp2 & Hs2 & Ha2 & He2 & HΠ2).
+  destruct (etherStep_comm _ _ _ _ _ _ _ Hne Ha1 Ha2 He1 He2) as (eth3 & He1' & He2').
+  enough (exists Π3,
+    match spawnPIDOf a' with
+    | Some ι0 => exists p0, spawnedProc a' ι' = Some p0 /\ Π3 = ι0 ↦ p0 ∥ ι' ↦ p2' ∥ Π1
+    | None => Π3 = ι' ↦ p2' ∥ Π1
+    end /\
+    match spawnPIDOf a with
+    | Some ι0 => exists p0, spawnedProc a ι = Some p0 /\ Π3 = ι0 ↦ p0 ∥ ι ↦ p1' ∥ Π2
+    | None => Π3 = ι ↦ p1' ∥ Π2
+    end /\ Π1 !! ι' = Some p2 /\ Π2 !! ι = Some p1) as (Π3 & HΠ1' & HΠ2' & Hp2' & Hp1'). {
+    exists (eth3, Π3). split; apply step_lookup.
+    * exists p2, p2'. destruct (spawnPIDOf a') eqn:Ha'; naive_solver.
+    * exists p1, p1'. destruct (spawnPIDOf a) eqn:Ha; naive_solver.
+  }
+  destruct (spawnPIDOf a) as [ι1|], (spawnPIDOf a') as [ι2|].
+  * destruct HΠ1 as (_ & HΠ & _ & p3 & -> & ->), HΠ2 as (_ & HΠ' & _ & p4 & -> & ->).
+    pose proof (Hspawn _ eq_refl).
+    pose proof (lookup_not_isUsedPool _ _ _ _ Hp1 HΠ). pose proof (lookup_not_isUsedPool _ _ _ _ Hp2 HΠ).
+    pose proof (lookup_not_isUsedPool _ _ _ _ Hp1 HΠ'). pose proof (lookup_not_isUsedPool _ _ _ _ Hp2 HΠ').
+    eexists. split_and!; [by eexists|eexists; split; [done|]|..].
+    - apply pool_eq. intros. rewrite !lookup_insert_pool. repeat case_decide; congruence.
+    - rewrite !lookup_insert_pool. by repeat case_decide.
+    - rewrite !lookup_insert_pool. by repeat case_decide.
+  * destruct HΠ1 as (_ & HΠ & _ & p3 & -> & ->). subst Π2.
+    pose proof (lookup_not_isUsedPool _ _ _ _ Hp1 HΠ). pose proof (lookup_not_isUsedPool _ _ _ _ Hp2 HΠ).
+    eexists. split_and!; [done|eexists; split; [done|]|..].
+    - apply pool_eq. intros. rewrite !lookup_insert_pool. repeat case_decide; congruence.
+    - rewrite !lookup_insert_pool. by repeat case_decide.
+    - rewrite !lookup_insert_pool. by repeat case_decide.
+  * destruct HΠ2 as (_ & HΠ & _ & p3 & -> & ->). subst Π1.
+    pose proof (lookup_not_isUsedPool _ _ _ _ Hp1 HΠ). pose proof (lookup_not_isUsedPool _ _ _ _ Hp2 HΠ).
+    eexists. split_and!; [eexists; split; [done|reflexivity]|..].
+    - apply pool_eq. intros. rewrite !lookup_insert_pool. repeat case_decide; congruence.
+    - rewrite !lookup_insert_pool. by repeat case_decide.
+    - rewrite !lookup_insert_pool. by repeat case_decide.
+  * subst. eexists. split_and!; [done|by apply insert_pool_comm|..].
+    - rewrite !lookup_insert_pool. by case_decide.
+    - rewrite !lookup_insert_pool. by case_decide.
 Qed.
 
 (** * Further properties of composition and freshness *)
@@ -4439,9 +1956,9 @@ Proof.
             setoid_rewrite lookup_insert. split. reflexivity. assumption.
           - rewrite <- H0 in H2. apply not_isUsedPool_insert_1 in H6 as D.
             destruct D.
-          
-          
-          
+
+
+
             setoid_rewrite lookup_insert_ne in H2. 2: lia.
             exists x, x0.
             setoid_rewrite lookup_insert_ne. 2: lia.
@@ -4468,130 +1985,23 @@ Lemma reductions_preserve_O_dom :
     O ## dom n.2 ->
     O ## dom n'.2.
 Proof.
-  induction l; intros; inv H. assumption.
-  apply IHl in H6. assumption.
-  clear IHl H6. inv H4; simpl in *; setoid_rewrite dom_insert; setoid_rewrite dom_insert in H0; try assumption.
-  clear H5. setoid_rewrite dom_insert. set_solver.
+  intros * H HO ι Hι. apply not_elem_of_dom, (steps_lookup_None _ _ _ _ H). split.
+  * apply not_elem_of_dom. set_solver.
+  * by eapply no_spawn_on_O.
 Qed.
 
 (** The spawned PIDs of an action log are among its used PIDs. *)
 Lemma spawnPIDs_subset_all :
   forall l, list_to_set (PIDsOf spawnPIDOf l) ⊆ flat_union (fun '(a, ι) => {[ι]} ∪ usedPIDsAct a) l.
 Proof.
-  induction l; simpl; auto.
-  destruct a; simpl in *. case_match; simpl.
-  destruct a; inv H.
-  cbn. set_solver.
-  set_solver.
+  induction l as [|[a ι] l IH]; simpl; [done|]. destruct a; set_solver.
 Qed.
 
 (** The send targets of an action log are among its used PIDs. *)
 Lemma sendPIDs_subset_all :
   forall l, list_to_set (PIDsOf sendPIDOf l) ⊆ flat_union (fun '(a, ι) => {[ι]} ∪ usedPIDsAct a) l.
 Proof.
-  induction l; simpl; auto.
-  destruct a; simpl in *. case_match; simpl.
-  destruct a; inv H.
-  cbn. set_solver.
-  set_solver.
-Qed.
-
-(** A PID which is fresh in a node (not used in the pool, not appearing in
-    the ether, not observed) is not used by a step, except as the PID of a
-    newly spawned process. *)
-Lemma fresh_pid_is_not_in_step :
-  forall O n n' a ι,
-  n -[ a | ι ]ₙ-> n' with O ->
-  (forall p',
-    ¬ isUsedPool p' n.2 ->
-    ¬ appearsEther p' n.1 ->
-    p' ∉ O ->
-   p' ∉ (usedPIDsAct a) \/ (exists v1 v2 f, a = ASpawn p' v1 v2 f /\ p' ∉ usedPIDsVal v1 ∪ usedPIDsVal v2)).
-Proof.
-  intros. inv H; simpl in *. 1-3: left; intro.
-  * assert (p' = ι \/ (p' = ι' \/ p' ∈ usedPIDsSignal t)) by set_solver.
-    destruct H4.
-    - subst. apply H0. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-    - apply H0. clear -H3 H4.
-      right. exists ι, p. split. by setoid_rewrite lookup_insert; destruct_decide_eq.
-      inv H3; simpl in *. 1-4: set_solver.
-      apply elem_of_union_list. exists ({[ι']} ∪ usedPIDsVal reason). split. 2: set_solver.
-      apply elem_of_elements, elem_of_map_to_set.
-      exists ι', reason. by split.
-  * destruct (decide (ι = p')).
-    - subst. apply H0. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-    - apply not_appearsEther_alt in H1. destruct_hyps.
-      unfold etherPop in H3. case_match. 2: congruence.
-      destruct l. 1: congruence.
-      inv H3. destruct (decide (p' = ι1)).
-      + subst. specialize (H5 ι). congruence.
-      + apply H6 in H7. simpl in H7. set_solver.
-  * destruct_or!; subst; simpl in *; try set_solver.
-    apply H0. left. assert (p' = ι) by set_solver. subst.
-    by setoid_rewrite lookup_insert; destruct_decide_eq.
-  * destruct (decide (ι' = p')).
-    - subst. right. do 3 eexists. split. reflexivity.
-      intro. apply H0. right. exists ι, p. split. by setoid_rewrite lookup_insert; destruct_decide_eq.
-      inv H8; set_solver.
-    - left. intro.
-      apply H0. right. exists ι, p. split. by setoid_rewrite lookup_insert; destruct_decide_eq.
-      inv H8; simpl in *; clear-H n; set_solver.
-Qed.
-
-(** A PID which does not appear in the ether and is not used by the action
-    does not appear in the ether after the step. *)
-Theorem appearsEther_step :
-  forall O n n' a ι,
-  n -[ a | ι ]ₙ-> n' with O ->
-  forall ι',
-    ι' ∉ usedPIDsAct a ->
-    ¬appearsEther ι' n.1 ->
-    ¬appearsEther ι' n'.1.
-Proof.
-  intros. inv H; simpl in *; auto.
-  * intro. apply H1.
-    destruct H. 2: destruct H.
-    - left. apply isTargetedEther_etherAdd_rev in H; auto. intro. subst.
-      set_solver.
-    - destruct_hyps. unfold etherAdd in H. case_match.
-      + destruct (decide ((ι, ι'0) = (ι', x))).
-        ** inv e. setoid_rewrite lookup_insert in H.
-           right. left. exists x. by rewrite H3.
-        ** setoid_rewrite lookup_insert_ne in H; auto.
-           right. left. by exists x.
-      + destruct (decide ((ι, ι'0) = (ι', x))).
-        ** inv e. set_solver.
-        ** setoid_rewrite lookup_insert_ne in H; auto.
-           right. left. by exists x.
-    - destruct_hyps. unfold etherAdd. unfold etherAdd in H.
-      case_match.
-      + destruct (decide ((ι, ι'0) = (x, x0))).
-        ** inv e. setoid_rewrite lookup_insert in H. destruct_decide_eq. inv H.
-           right. right. exists x, x0, l.
-           split. assumption.
-           rewrite flat_union_app in H3. set_solver.
-        ** setoid_rewrite lookup_insert_ne in H; auto.
-           right. right. exists x, x0, x1.
-           split; assumption.
-      + destruct (decide ((ι, ι'0) = (x, x0))).
-        ** inv e. setoid_rewrite lookup_insert in H. destruct_decide_eq. inv H. set_solver.
-        ** setoid_rewrite lookup_insert_ne in H; auto.
-           right. right. exists x, x0, x1.
-           split; assumption.
-  * unfold etherPop in H2. case_match. 2: congruence.
-    case_match. 1: congruence.
-    inv H2. intro. apply H1. destruct H2. 2: destruct H2.
-    - left. destruct H2. destruct_hyps.
-      setoid_rewrite lookup_insert_ne in H2. 2: set_solver.
-      by exists x, x0.
-    - destruct_hyps. setoid_rewrite lookup_insert_ne in H2. 2: set_solver.
-      right. left. by exists x.
-    - destruct_hyps. destruct (decide ((ι1, ι) = (x, x0))).
-      + inv e. setoid_rewrite lookup_insert in H2. destruct_decide_eq. inv H2.
-        right. right. do 3 eexists. split. exact H.
-        simpl. set_solver.
-      + setoid_rewrite lookup_insert_ne in H2. 2: auto.
-        right. right. do 3 eexists. split; eassumption.
+  induction l as [|[a ι] l IH]; simpl; [done|]. destruct a; set_solver.
 Qed.
 
 (** * Deciding the used PIDs *)
@@ -4610,191 +2020,15 @@ Definition usedInEther : PID -> Ether -> bool :=
     then true
     else false.
 
-(** `usedInEther` is false for PIDs that do not appear in the ether. *)
-Lemma usedInEtherCorrect: forall ι' ether, ¬appearsEther ι' ether -> usedInEther ι' ether = false.
-Proof.
-  intros. unfold usedInEther. unfold appearsEther in H.
-  destruct (gset_elem_of_dec ι' (allPIDsEther ether)); try auto.
-  unfold allPIDsEther in e. unfold isTargetedEther in H.
-  apply not_or_and in H. destruct H. apply not_or_and in H0. destruct H0.
-  unfold flat_union in e.
-  induction ether using map_first_key_ind.
-  * setoid_rewrite map_to_list_empty in e. simpl in e. inv e.
-  * assert ((map_to_list (<[i:=x]> m) = ((i, x) ::map_to_list m))).
-    { apply map_to_list_insert_first_key; assumption. }
-    setoid_rewrite H4 in e. clear H4. simpl in e.
-    apply elem_of_union in e. destruct e.
-    + destruct i. clear IHether. apply elem_of_union in H4. destruct H4.
-      - apply elem_of_union in H4. destruct H4.
-        ** apply elem_of_singleton in H4. subst ι'.
-           apply not_ex_all_not with (n := p0) in H0.
-           setoid_rewrite lookup_insert in H0. destruct_decide_eq. unfold not in H0.
-           exfalso. apply H0. discriminate.
-        ** apply elem_of_singleton in H4. subst ι'.
-           apply not_ex_all_not with (n := p) in H.
-           apply not_ex_all_not with (n := x) in H.
-           setoid_rewrite lookup_insert in H. by destruct_decide_eq.
-      - clear H H0.
-        apply not_ex_all_not with (n := p) in H1.
-        apply not_ex_all_not with (n := p0) in H1.
-        apply not_ex_all_not with (n := x) in H1.
-        setoid_rewrite lookup_insert in H1. destruct_decide_eq.
-        apply not_and_or in H1. destruct H1; try congruence.
-        unfold flat_union in H.
-        contradiction.
-    + apply IHether; try assumption.
-      - clear -H H2.
-        intros contra. destruct contra. destruct H0.
-        apply not_ex_all_not with (n := x0) in H.
-        apply not_ex_all_not with (n := x1) in H.
-        destruct (decide (i = (x0, ι'))).
-        ** subst i. setoid_rewrite H0 in H2. discriminate.
-        ** setoid_rewrite (lookup_insert_ne _ _ _ _ n) in H.
-           setoid_rewrite H0 in H. congruence.
-      - clear -H0 H2.
-        intros contra. destruct contra.
-        apply not_ex_all_not with (n := x0) in H0.
-        destruct (decide (i = (ι', x0))).
-        ** subst i. apply H. assumption.
-        ** setoid_rewrite (lookup_insert_ne _ _ _ _ n) in H0.
-           apply H0 in H. assumption.
-      - clear -H1 H2. intros contra. destruct contra. do 3 destruct H.
-        apply H1. exists x0, x1, x2. split;[|assumption].
-        destruct (decide (i = (x0, x1))).
-        ** subst i. setoid_rewrite H2 in H. discriminate.
-        ** setoid_rewrite (lookup_insert_ne _ _ _ _ n). assumption.
-Qed.
+(** `usedInEther` is false exactly for the PIDs that do not appear in the
+    ether. *)
+Lemma usedInEther_false : forall ι eth, usedInEther ι eth = false <-> ¬appearsEther ι eth.
+Proof. intros. unfold usedInEther. rewrite <- elem_of_allPIDsEther. by destruct gset_elem_of_dec. Qed.
 
-(** PIDs for which `usedInEther` is false do not appear in the ether. *)
-Lemma usedInEtherComplete: forall ι' ether, usedInEther ι' ether = false -> ¬appearsEther ι' ether.
-Proof.
-  intros. unfold usedInEther in H.
-  destruct (gset_elem_of_dec ι' (allPIDsEther ether)); try discriminate.
-  unfold allPIDsEther in n. clear H.
-  unfold flat_union in n.
-  unfold appearsEther. intros contra. destruct contra.
-  + unfold isTargetedEther in H. destruct H, H.
-    induction ether using map_first_key_ind.
-    - inv H.
-    - assert ((map_to_list (<[i:=x1]> m) = ((i, x1) ::map_to_list m))).
-      { apply map_to_list_insert_first_key; assumption. }
-      setoid_rewrite H2 in n. simpl in n. clear H2.
-      setoid_rewrite elem_of_union in n.
-      apply not_or_and in n. destruct n.
-      apply IHether in H3; auto.
-      clear IHether.
-      destruct (decide (i = (x, ι'))).
-      ** subst i.
-         setoid_rewrite elem_of_union in H2.
-         apply not_or_and in H2. destruct H2.
-         setoid_rewrite elem_of_union in H2. apply not_or_and in H2. destruct H2.
-         setoid_rewrite elem_of_singleton in H5. contradiction.
-      ** setoid_rewrite (lookup_insert_ne _ _ _ _ n) in H. assumption. 
-  + destruct H.
-    - destruct H.
-      induction ether using map_first_key_ind.
-      ** setoid_rewrite lookup_empty in H. contradiction.
-      ** assert ((map_to_list (<[i:=x0]> m) = ((i, x0) ::map_to_list m))).
-         { apply map_to_list_insert_first_key; assumption. }
-         setoid_rewrite H2 in n. simpl in n. clear H2.
-         setoid_rewrite elem_of_union in n.
-         apply not_or_and in n. destruct n.
-         apply IHether in H3; auto.
-         clear IHether.
-         destruct (decide (i = (ι', x))).
-         ++ subst i.
-            setoid_rewrite elem_of_union in H2. apply not_or_and in H2. destruct H2.
-            setoid_rewrite elem_of_union in H2. apply not_or_and in H2. destruct H2.
-            setoid_rewrite elem_of_singleton in H2. contradiction.
-         ++ setoid_rewrite (lookup_insert_ne _ _ _ _ n) in H. assumption.
-    - destruct H, H, H, H.
-      unfold flat_union in H0.
-      induction ether using map_first_key_ind.
-      ** inv H.
-      ** assert ((map_to_list (<[i:=x2]> m) = ((i, x2) ::map_to_list m))).
-         { apply map_to_list_insert_first_key; assumption. }
-         setoid_rewrite H3 in n. clear H3. simpl in n.
-         setoid_rewrite elem_of_union in n. apply not_or_and in n. destruct n.
-         apply IHether in H4; auto.
-         clear IHether.
-         destruct (decide (i = (x, x0))).
-         ++ subst i.
-            setoid_rewrite elem_of_union in H3. apply not_or_and in H3. destruct H3.
-            setoid_rewrite lookup_insert in H. by destruct_decide_eq.
-         ++ setoid_rewrite (lookup_insert_ne _ _ _ _ n) in H. assumption.
-Qed.
-
-(** `usedInPool` is false for PIDs that are not used in the pool. *)
-Lemma usedInPoolCorrect: forall prs ι', ¬ isUsedPool ι' prs -> usedInPool ι' prs = false.
-Proof.
-  intros. unfold usedInPool. unfold isUsedPool in H.
-  destruct (gset_elem_of_dec ι' (allPIDsPool prs)); try auto.
-  unfold allPIDsPool in e.
-  apply not_or_and in H. destruct H.
-  unfold flat_union in e.
-  induction prs using map_first_key_ind.
-  * setoid_rewrite map_to_list_empty in e. simpl in e. inv e.
-  * assert ((map_to_list (<[i:=x]> m) = ((i, x) ::map_to_list m))).
-    { apply map_to_list_insert_first_key; assumption. }
-    setoid_rewrite H3 in e. clear H3. simpl in e.
-    apply elem_of_union in e. destruct e.
-    + clear IHprs. apply elem_of_union in H3. destruct H3.
-      - apply elem_of_singleton in H3. subst ι'.
-        setoid_rewrite lookup_insert in H. destruct_decide_eq.
-        exfalso. apply H. discriminate.
-      - apply not_ex_all_not with (n := i) in H0.
-        apply not_ex_all_not with (n := x) in H0.
-        setoid_rewrite lookup_insert in H0. destruct_decide_eq.
-        apply not_and_or in H0. destruct H0; contradiction.
-    + apply IHprs; auto; clear IHprs.
-      - clear -H. intros contra.
-        destruct (decide (i = ι')).
-        ** subst i. setoid_rewrite lookup_insert in H. destruct_decide_eq.
-           apply H. discriminate.
-        ** setoid_rewrite (lookup_insert_ne _ _ _ _ n) in H. contradiction.
-      - clear -H1 H0. intros contra.
-        destruct contra, H, H.
-        destruct (decide (i = x0)).
-        ** subst i. setoid_rewrite H in H1. congruence.
-        ** apply H0. exists x0, x1. split;auto.
-           setoid_rewrite (lookup_insert_ne _ _ _ _ n). assumption.
-Qed.
-
-(** PIDs for which `usedInPool` is false are not used in the pool. *)
-Lemma usedInPoolComplete: forall prs ι', usedInPool ι' prs = false -> ¬ isUsedPool ι' prs.
-Proof.
-  intros. unfold usedInPool in H.
-  destruct (gset_elem_of_dec ι' (allPIDsPool prs)); try discriminate. clear H.
-  unfold allPIDsPool in n. unfold isUsedPool.
-  unfold flat_union in n.
-  intros contra. destruct contra.
-  * induction prs using map_first_key_ind.
-    + setoid_rewrite lookup_empty in H. contradiction.
-    + assert ((map_to_list (<[i:=x]> m) = ((i, x) ::map_to_list m))).
-      { apply map_to_list_insert_first_key; assumption. }
-      setoid_rewrite H2 in n. clear H2. simpl in n.
-      setoid_rewrite elem_of_union in n. apply not_or_and in n. destruct n.
-      apply IHprs in H3; auto.
-      clear IHprs.
-      destruct (decide (i = ι')).
-      - subst i. setoid_rewrite elem_of_union in H2.
-        apply not_or_and in H2. destruct H2. setoid_rewrite elem_of_singleton in H2. contradiction.
-      - setoid_rewrite (lookup_insert_ne _ _ _ _ n) in H. assumption.
-  * destruct H, H, H.
-    induction prs using map_first_key_ind.
-    + inv H.
-    + assert ((map_to_list (<[i:=x1]> m) = ((i, x1) ::map_to_list m))).
-      { apply map_to_list_insert_first_key; assumption. }
-      setoid_rewrite H3 in n. clear H3. simpl in n.
-      setoid_rewrite elem_of_union in n. apply not_or_and in n. destruct n.
-      apply IHprs in H4; auto.
-      clear IHprs.
-      destruct (decide (i = x)).
-      - subst i. setoid_rewrite lookup_insert in H. destruct_decide_eq. inv H.
-        setoid_rewrite elem_of_union in H3. apply not_or_and in H3. destruct H3.
-        contradiction.
-      - setoid_rewrite (lookup_insert_ne _ _ _ _ n) in H. assumption.
-Qed.
+(** `usedInPool` is false exactly for the PIDs that are not used in the
+    pool. *)
+Lemma usedInPool_false : forall ι Π, usedInPool ι Π = false <-> ¬isUsedPool ι Π.
+Proof. intros. unfold usedInPool. rewrite <- elem_of_allPIDsPool. by destruct gset_elem_of_dec. Qed.
 
 (** * Steps of nodes *)
 
@@ -4823,16 +2057,14 @@ Theorem etherAdd_step :
       (forall ι', spawnPIDOf a = Some ι' -> ιs <> ι' /\ ιd <> ι' /\ (ι' ∉ usedPIDsSignal s)) ->
       (ι = ιs -> sendPIDOf a <> Some ιd) -> (* The addition to the ether should not be in conflict with the (send) action taken *)
       (etherAdd ιs ιd s A.1, A.2) -[a | ι]ₙ-> (etherAdd ιs ιd s B.1, B.2) with O.
-Proof with by setoid_rewrite lookup_insert; destruct_decide_eq.
-  intros. inv H; simpl in *; try constructor; auto.
-  * destruct (decide (ιs = ι)). destruct (decide (ιd = ι')).
-    - subst. exfalso. by apply (H1 eq_refl).
-    - rewrite etherAdd_swap_2; auto. by apply n_send.
-    - rewrite etherAdd_swap_1; auto. by apply n_send.
-  * by apply etherPop_etherAdd.
-  * econstructor; try eassumption.
-    intro. apply appearsEther_etherAdd_rev in H. congruence.
-    1-3: apply (H0 ι' eq_refl).
+Proof.
+  intros [eth Π] [eth' Π'] O ι a (p & p' & Hp & H & Hι & He & HΠ)%step_lookup ιs ιd s Hspawn Hsend.
+  apply step_lookup. exists p, p'. split_and!; try done.
+  * destruct a; simpl in *; subst; try done.
+    - apply etherAdd_swap. naive_solver.
+    - by apply etherPop_etherAdd.
+  * destruct (spawnPIDOf a) as [ι'|]; [|done]. destruct HΠ as (HO & HΠ & He' & Hp0).
+    split_and!; try done. rewrite appearsEther_etherAdd_iff. naive_solver.
 Qed.
 
 (** A step of a node does not change the dead processes, apart from removing
@@ -4849,30 +2081,14 @@ Theorem dead_processes_stay_dead :
                                   end
                              else d)).
 Proof.
-  intros. inv H; simpl in *.
-  * case_match; clear H.
-    - subst. setoid_rewrite lookup_insert.
-      setoid_rewrite lookup_insert in H0. destruct_decide_eq. inv H0. by inv H1.
-    - setoid_rewrite lookup_insert_ne; auto.
-      setoid_rewrite lookup_insert_ne in H0; auto.
-  * case_match; clear H.
-    - subst. setoid_rewrite lookup_insert in H0. destruct_decide_eq. inv H0. inv H2.
-    - setoid_rewrite lookup_insert_ne; auto.
-      setoid_rewrite lookup_insert_ne in H0; auto.
-  * case_match; clear H.
-    - subst. setoid_rewrite lookup_insert in H0. destruct_decide_eq. inv H0.
-      destruct_or!; subst; inv H1.
-    - setoid_rewrite lookup_insert_ne; auto.
-      setoid_rewrite lookup_insert_ne in H0; auto.
-  * clear H5. destruct decide.
-    - subst. setoid_rewrite lookup_insert in H0. destruct_decide_eq. inv H0. inv H6.
-    - setoid_rewrite lookup_insert_ne; auto.
-      setoid_rewrite lookup_insert_ne; auto.
-      setoid_rewrite lookup_insert_ne in H0; auto.
-      intro. subst.
-      apply H3. left. setoid_rewrite lookup_insert_ne; auto.
-      setoid_rewrite lookup_insert_ne in H0; auto.
-      by setoid_rewrite H0.
+  intros O [eth Π] [eth' Π'] a ι (p & p' & Hp & H & _ & _ & HΠ)%step_lookup ι' d Hd. simpl in *.
+  destruct (spawnPIDOf a) as [ι0|] eqn:Ha.
+  * destruct HΠ as (_ & Hι0 & _ & p0 & _ & ->).
+    pose proof (lookup_not_isUsedPool _ _ _ _ Hd Hι0).
+    rewrite !lookup_insert_pool, decide_False by done. case_decide; [|done].
+    subst. pose proof (eq_trans (eq_sym Hp) Hd) as [= ->]. by inv H.
+  * subst Π'. rewrite lookup_insert_pool. case_decide; [|done].
+    subst. pose proof (eq_trans (eq_sym Hp) Hd) as [= ->]. by inv H.
 Qed.
 
 (** Non-arrival steps of a live process are deterministic: two such steps of
@@ -4885,99 +2101,19 @@ Theorem livingNonArrivalDet: forall eth pp n' n'' a a' pid O,
   (eth, pp) -[a | pid]ₙ-> n'  with O ->
   (eth, pp) -[a'| pid]ₙ-> n'' with O ->
   (forall src dst sig p, a = ASend src dst sig -> pp !! src <> Some (inr p)) ->
-  (forall fpid fpid' v1 v1' v2 v2' b b', 
+  (forall fpid fpid' v1 v1' v2 v2' b b',
       a = ASpawn fpid v1 v2 b -> a' = ASpawn fpid' v1' v2' b' -> fpid = fpid') ->
   a = a'.
 Proof.
-  intros. revert H4. intros Hsp.
-  inv H1.
-  * inv H2.
-    + clear H H0.
-      apply insert_eq in H5. subst.
-      inv H9; inv H8; try reflexivity.
-      specialize (H3 pid ι' (SExit reason true) links eq_refl).
-      setoid_rewrite lookup_insert_eq in H3. congruence.
-    + specialize (H0 ι0 pid t0). congruence.
-    + clear H H0.
-      apply insert_eq in H4. subst.
-      destruct H10.
-      - subst.
-        inv H9; inv H5; inv H7.
-      - destruct H.
-        ** subst. inv H9; inv H5.
-        ** subst. inv H9; inv H5.
-    + clear H H0.
-      apply insert_eq in H4. subst.
-      inv H9; inv H14.
-  * specialize (H ι0 pid t). congruence.
-  * inv H2.
-    + clear H H0.
-      apply insert_eq in H5. subst.
-      destruct H10.
-      - subst. inv H6; inv H9;inv H.
-      - destruct H.
-        ** subst. inv H6; inv H9.
-        ** subst. inv H6; inv H9.
-    + specialize (H0 ι0 pid t). congruence. 
-    + clear H H0.
-      apply insert_eq in H4. subst.
-      destruct H10.
-      - subst. destruct H11.
-        ** subst. reflexivity.
-        ** destruct H.
-           ++ subst. inv H6; inv H5; inv H.
-           ++ subst. inv H6; inv H5; inv H. rewrite <- H8 in H1. discriminate.
-      - destruct H.
-        ** subst. destruct H11.
-           ++ subst. inv H6; inv H5; inv H7.
-           ++ destruct H.
-              -- subst. reflexivity.
-              -- subst. inv H6; inv H5.
-        ** destruct H11.
-           ++ subst. inv H6; inv H5;[inv H8|inv H8| |inv H7|inv H7]. rewrite <- H8 in H. discriminate.
-           ++ destruct H0.
-              -- subst. inv H6; inv H5.
-              -- subst. reflexivity.
-    + clear H H0.
-      apply insert_eq in H4. subst.
-      destruct H10.
-      - subst. inv H6; inv H15; inv H.
-      - destruct H.
-        ** subst. inv H6; inv H15.
-        ** subst. inv H6; inv H15.
-  * inv H2.
-    + clear H H0.
-      apply insert_eq in H5. subst.
-      inv H13; inv H14.
-    + specialize (H0 ι0 pid t). congruence.
-    + clear H H0.
-      apply insert_eq in H4. subst.
-      destruct H15.
-      - subst. inv H5; inv H14; inv H.
-      - destruct H.
-        ** subst. inv H5; inv H14.
-        ** subst. inv H5; inv H14.
-    + clear H H0.
-      apply insert_eq in H4. subst.
-      specialize (Hsp ι' ι'0 v1 v0 v2 v3 link_flag link_flag0 eq_refl eq_refl). subst.
-      inv H19; inv H14; try reflexivity.
+  intros eth Π [eth1 Π1] [eth2 Π2] a a' ι O Ha Ha' H1 H2 Hlive Hspawn.
+  apply step_lookup in H1 as (p & p1 & Hp & H1 & Hι & _), H2 as (p' & p2 & Hp' & H2 & Hι' & _).
+  simplify_eq. destruct p as [p|d].
+  * pose proof (living_step_det _ _ _ _ _ H1 H2 Ha Ha') as Hdet.
+    destruct a, a'; simpl in *; naive_solver.
+  * inv H1. simpl in Hι. subst. by destruct (Hlive _ _ _ d eq_refl).
 Qed.
 
 (** * Evaluating arrivals later *)
-
-(** The actions after which the arrival of a signal to the acting process
-    can still be evaluated (`chain_arrive_later`). Arrive and ε actions
-    create non-confluent reductions with any other reduction of the same
-    process. *)
-Definition isChainable (a : Action) : Prop :=
-match a with
- | AArrive _ _ _ | ε | ASend _ _ SLink | ASend _ _ SUnlink
- | ASpawn _ _ _ false => False (* normal spaws are not chainable, because
-                                  they potentially create a process that
-                                  communicates to an observable node, without
-                                  killing it on exit arrival *)
- | _ => True
-end.
 
 (** `optional_update Π a ιbase s` is the pool `Π`, extended with the effect
     of `a` taken by the process `ιbase`, when `ιbase` was terminated by the
@@ -5019,6 +2155,13 @@ end.
    empty mailbox).
 *)
 
+(** The source of a popped signal appears in the ether. *)
+Lemma appearsEther_source : forall ιs ιd eth s eth',
+  etherPop ιs ιd eth = Some (s, eth') -> appearsEther ιs eth.
+Proof.
+  intros * (l & Hl & _)%etherPop_Some. right. left. exists ιd. by rewrite Hl.
+Qed.
+
 (** If the process `ι` can take a chainable step `a` and a signal can arrive
     to it, then the arrival can be evaluated after `a` too, and the results
     are joinable: either by taking `a` after the arrival, or (if the arrival
@@ -5034,2166 +2177,39 @@ Theorem chain_arrive_later :
      ) \/ (* For spawns, there is a new process, moreover, for spawn_links the dead process has a new link in the list of links! *)
      C -[ a | ι ]ₙ-> D with O) (* For most actions, arrives are confluent *).
 Proof.
-  intros * HD1 ? HD2.
-  inv HD2. 2: { destruct_or!; congruence. }
-  inv H7.
-  (* message arrival *)
-  * rename ι0 into ι. inv HD1.
-    - put (lookup ι : ProcessPool -> option _) on H2 as P.
-      setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-      inv H5.
-     (* message send *)
-     (* TODO: proofs for these cases are almost identical *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             constructor.
-           }
-        right.
-        assert (ι
-    ↦ inl
-    (FParams (ICall (VLit "erlang"%string) (VLit "!"%string)) [VPid ι'] []
-    :: fs0, RValSeq [v0], mailboxPush mb v, links, flag) ∥ prs = ι
-    ↦ inl
-    (FParams (ICall (VLit "erlang"%string) (VLit "!"%string)) [VPid ι'] []
-    :: fs0, RValSeq [v0], mailboxPush mb v, links, flag) ∥ prs0). {
-               apply map_eq. intros.
-               clear -H2.
-               put (lookup i : ProcessPool -> _) on H2 as HH.
-               destruct (decide (i = ι)).
-               * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-               * setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in HH; auto.
-             }
-             setoid_rewrite H0.
-             eapply n_send. by constructor.
-      (* exit send *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             constructor.
-           }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "exit"%string)) [
-        VPid ι'] [] :: fs0, RValSeq [v0], mailboxPush mb v, links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "exit"%string)) [
-        VPid ι'] [] :: fs0, RValSeq [v0], mailboxPush mb v, links, flag) ∥ prs0). {
-               apply map_eq. intros.
-               clear -H2.
-               put (lookup i : ProcessPool -> _) on H2 as HH.
-               destruct (decide (i = ι)).
-               * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-               * setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in HH; auto.
-             }
-             setoid_rewrite H0.
-             eapply n_send. by constructor.
-      (* link send *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             constructor.
-           }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "link"%string)) [] []
-      :: fs0, RValSeq [VPid ι'], mailboxPush mb v, links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "link"%string)) [] []
-      :: fs0, RValSeq [VPid ι'], mailboxPush mb v, links, flag) ∥ prs0). {
-               apply map_eq. intros.
-               clear -H2.
-               put (lookup i : ProcessPool -> _) on H2 as HH.
-               destruct (decide (i = ι)).
-               * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-               * setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in HH; auto.
-             }
-             setoid_rewrite H0.
-             eapply n_send. by constructor.
-      (* unlink send *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             constructor.
-           }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "unlink"%string)) [] []
-      :: fs0, RValSeq [VPid ι'], mailboxPush mb v, links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "unlink"%string)) [] []
-      :: fs0, RValSeq [VPid ι'], mailboxPush mb v, links, flag) ∥ prs0). {
-               apply map_eq. intros.
-               clear -H2.
-               put (lookup i : ProcessPool -> _) on H2 as HH.
-               destruct (decide (i = ι)).
-               * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-               * setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in HH; auto.
-             }
-             setoid_rewrite H0.
-             eapply n_send. by constructor.
-    (* arrivals - cannot happen *)
-    - inv H.
-    (* local actions *)
-    - put (lookup ι : ProcessPool -> option _) on H1 as P.
-      setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-(* case separation is needed at this point, because
- exists can't be instantiated first, also ε actions
- could terminate a process -> no chaining
-
-TODO: this cases a lot of boiler plate
-*)
-      destruct_or! H7; subst; inv H2.
-      (* silent steps *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι ↦ inl (fs, e, mailboxPush mb v, links, flag) ∥ prs = ι ↦ inl (fs, e, mailboxPush mb v, links, flag) ∥ Π). {
-               apply map_eq. intros.
-               clear -H1.
-               put (lookup i : ProcessPool -> _) on H1 as HH.
-               destruct (decide (i = ι)).
-               * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-               * setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in HH; auto.
-             }
-             setoid_rewrite H0.
-             eapply n_other. by constructor. by left.
-      (* recv_peek_message - success *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_peek_message") [] [] :: fs0, RBox,
-      mailboxPush mb v, links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_peek_message") [] [] :: fs0, RBox,
-      mailboxPush mb v, links, flag) ∥ Π). {
-               apply map_eq. intros.
-               clear -H1.
-               put (lookup i : ProcessPool -> _) on H1 as HH.
-               destruct (decide (i = ι)).
-               * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-               * setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in HH; auto.
-             }
-             setoid_rewrite H0.
-             eapply n_other. eapply p_recv_peek_message_ok.
-             { destruct mb; clear-H9. simpl.
-               destruct l0; inv H9. reflexivity. }
-             by left.
-      (* recv_next *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_next") [] [] :: fs0, RBox,
-      mailboxPush mb v, links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_next") [] [] :: fs0, RBox,
-      mailboxPush mb v, links, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other.
-        econstructor.
-        {
-          clear -H9. destruct mb. simpl in *.
-          destruct l0; invSome. by simpl.
-        }
-        by left.
-      (* removeMessage *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "remove_message") [] [] :: fs0, RBox,
-      mailboxPush mb v, links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "remove_message") [] [] :: fs0, RBox,
-      mailboxPush mb v, links, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other.
-        econstructor.
-        {
-          clear -H9. destruct mb. simpl in *.
-          destruct l0; invSome. simpl.
-          by rewrite app_assoc.
-        }
-        by left.
-      (* recv_wait_timeout infinity *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [VLit "infinity"%string],
-      mailboxPush (oldmb, msg :: newmb) v, links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [VLit "infinity"%string],
-      mailboxPush (oldmb, msg :: newmb) v, links, flag) ∥ Π). {
-               apply map_eq. intros.
-               clear -H1.
-               put (lookup i : ProcessPool -> _) on H1 as HH.
-               destruct (decide (i = ι)).
-               * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-               * setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in HH; auto.
-             }
-             setoid_rewrite H0.
-             eapply n_other. by constructor. by left.
-      (* recv_wait_timeout 0 *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      VLit 0%Z], mailboxPush mb v, links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      VLit 0%Z], mailboxPush mb v, links, flag) ∥ Π). {
-               apply map_eq. intros.
-               clear -H1.
-               put (lookup i : ProcessPool -> _) on H1 as HH.
-               destruct (decide (i = ι)).
-               * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-               * setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in HH; auto.
-             }
-             setoid_rewrite H0.
-             eapply n_other. by constructor. by left.
-      (* recv_wait_timeout error *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      v0], mailboxPush mb v, links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      v0], mailboxPush mb v, links, flag) ∥ Π). {
-               apply map_eq. intros.
-               clear -H1.
-               put (lookup i : ProcessPool -> _) on H1 as HH.
-               destruct (decide (i = ι)).
-               * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-               * setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in HH; auto.
-             }
-             setoid_rewrite H0.
-             eapply n_other. by constructor. by left.
-      (* trap_exit exception *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "process_flag"%string))
-        [VLit "trap_exit"%string] [] :: fs0, RValSeq [v0], mailboxPush mb v, links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "process_flag"%string))
-        [VLit "trap_exit"%string] [] :: fs0, RValSeq [v0], mailboxPush mb v, links, flag) ∥ Π). {
-               apply map_eq. intros.
-               clear -H1.
-               put (lookup i : ProcessPool -> _) on H1 as HH.
-               destruct (decide (i = ι)).
-               * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-               * setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in HH; auto.
-             }
-             setoid_rewrite H0.
-             eapply n_other. by constructor. by left.
-      (* self *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "self"%string)) [] []
-      :: fs0, RBox, mailboxPush mb v, links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "self"%string)) [] []
-      :: fs0, RBox, mailboxPush mb v, links, flag) ∥ Π). {
-               apply map_eq. intros.
-               clear -H1.
-               put (lookup i : ProcessPool -> _) on H1 as HH.
-               destruct (decide (i = ι)).
-               * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-               * setoid_rewrite lookup_insert_ne; auto.
-                 setoid_rewrite lookup_insert_ne in HH; auto.
-             }
-             setoid_rewrite H0.
-             eapply n_other. by constructor. by right; left.
-      (* recv_peek_message - fail - This cannot be proved
-         after pushing a message, peekMessage won't fail anymore *)
-      + inv H.
-      (* normal termination *)
-      + inv H. (* arrive can't be chained on a dead process *)
-      (* exceptional termination *)
-      + inv H. (* arrive can't be chained on a dead process *)
-      (* setflag *)
-      + inv H.
-    (* spawns *)
-    - inv H11.
-      (* spawn *)
-      {
-        eexists. split.
-        1: {
-          setoid_rewrite insert_insert. destruct_decide_eq. 1: {
-            exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          }
-          constructor. eassumption.
-          constructor. }
-        right.
-        assert (ι ↦ inl (fs, e, mailboxPush mb v, links, flag) ∥ prs = ι ↦ inl (fs, e, mailboxPush mb v, links, flag) ∥  Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        setoid_rewrite insert_insert. destruct_decide_eq. 1: {
-          exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-        }
-        eapply n_spawn; try eassumption.
-        1: {
-          rewrite <- H0. rewrite H1 in H4.
-          clear -H4 H5 H6.
-          intro. apply isUsedPool_insert_1 in H as [H | [H | H]].
-          * apply H4. apply isUsedPool_insert_2. by left.
-          * subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * simpl in H. rewrite flat_union_app in H. simpl in H.
-            assert (ι' ∉ usedPIDsVal v). {
-              intro. apply H5.
-              unfold etherPop in H6. repeat case_match; try congruence.
-              subst. inv H6.
-              right. right. do 3 eexists. split. exact H1.
-              set_solver.
-            }
-            apply H4. right. exists ι. eexists.
-            split. by setoid_rewrite lookup_insert; destruct_decide_eq.
-            simpl. set_solver.
-        }
-        1: {
-          clear -H5 H6.
-          intro. eapply appearsEther_etherPop_rev in H; eauto.
-        }
-        put (lookup ι : ProcessPool -> option _) on H1 as P.
-        setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-      }
-      { (* spawn_link - the proof is the same *)
-         eexists. split.
-        1: {
-          setoid_rewrite insert_insert. destruct_decide_eq. 1: {
-            exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          }
-          constructor. eassumption.
-          constructor. }
-        right.
-        assert (ι ↦ inl (fs, e, mailboxPush mb v, links, flag) ∥ prs = ι ↦ inl (fs, e, mailboxPush mb v, links, flag) ∥  Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        setoid_rewrite insert_insert. destruct_decide_eq. 1: {
-          exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-        }
-        eapply n_spawn; try eassumption.
-        1: {
-          rewrite <- H0. rewrite H1 in H4.
-          clear -H4 H5 H6.
-          intro. apply isUsedPool_insert_1 in H as [H | [H | H]].
-          * apply H4. apply isUsedPool_insert_2. by left.
-          * subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * simpl in H. rewrite flat_union_app in H. simpl in H.
-            assert (ι' ∉ usedPIDsVal v). {
-              intro. apply H5.
-              unfold etherPop in H6. repeat case_match; try congruence.
-              subst. inv H6.
-              right. right. do 3 eexists. split. exact H1.
-              set_solver.
-            }
-            apply H4. right. exists ι. eexists.
-            split. by setoid_rewrite lookup_insert; destruct_decide_eq.
-            simpl. set_solver.
-        }
-        1: {
-          clear -H5 H6.
-          intro. eapply appearsEther_etherPop_rev in H; eauto.
-        }
-        put (lookup ι : ProcessPool -> option _) on H1 as P.
-        setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-        constructor; assumption.
-      }
-  (* exit dropped - it is potentially influenced by links, process flag *)
-  * inv HD1.
-    - rename ι0 into ι.
-      put (lookup ι : ProcessPool -> option _) on H2 as P.
-      setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-      inv H7.
-     (* message send *)
-     (* TODO: proofs for these cases are almost identical *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             constructor. set_solver.
-           }
-        right.
-        eapply n_send. by constructor.
-      (* exit send *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             constructor. set_solver.
-           }
-        right.
-        eapply n_send. by constructor.
-      (* link send *)
-      + inv H. (* can't be done *)
-      (* unlink send *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             constructor.
-             set_solver.
-           }
-        right.
-        eapply n_send. by constructor.
-    (* arrivals - cannot happen *)
-    - inv H.
-    (* local actions *)
-    - rename ι0 into ι.
-      put (lookup ι : ProcessPool -> option _) on H1 as P.
-      setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-(* case separation is needed at this point, because
- exists can't be instantiated first, also ε actions
- could terminate a process -> no chaining
-
-TODO: this cases a lot of boiler plate
-*)
-      destruct_or! H8; subst; inv H2.
-      (* silent steps *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. assumption. }
-        right. eapply n_other. by constructor. by left.
-      (* recv_peek_message - success *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. assumption. }
-        right. eapply n_other. by constructor. by left.
-      (* recv_next *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. assumption. }
-        right. eapply n_other. by constructor. by left.
-      (* removeMessage *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. assumption. }
-        right. eapply n_other. by constructor. by intuition.
-      (* recv_wait_timeout infinity *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. assumption. }
-        right. eapply n_other. by constructor. by left.
-      (* recv_wait_timeout 0 *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. assumption. }
-        right. eapply n_other. by constructor. by left.
-      (* recv_wait_timeout error *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. assumption. }
-        right. eapply n_other. by constructor. by left.
-      (* trap_exit exception *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. assumption. }
-        right. eapply n_other. by constructor. by left.
-      (* self *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. assumption. }
-        right. eapply n_other. by constructor. by right;left.
-      (* recv_peek_message - fail *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. assumption. }
-        right. eapply n_other. by constructor. by intuition.
-      (* normal termination *)
-      + inv H. (* arrive can't be chained on a dead process *)
-      (* exceptional termination *)
-      + inv H. (* arrive can't be chained on a dead process *)
-      (* setflag *)
-      + inv H.
-    (* spawn *)
-    - inv H12.
-      { (* spawn *)
-        rename ι0 into ι.
-        put (lookup ι : ProcessPool -> option _) on H1 as P.
-        setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-        eexists. split.
-        1: {
-          setoid_rewrite insert_insert. destruct_decide_eq.
-          exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          constructor. eassumption.
-          constructor. assumption.
-        }
-        right.
-        setoid_rewrite insert_insert. destruct_decide_eq.
-        exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-        eapply n_spawn; try eassumption.
-        1: {
-          clear -H6 H7.
-          intro. eapply appearsEther_etherPop_rev in H; eauto.
-        }
-        constructor; assumption.
-      }
-      { (* spawn_link *)
-        rename ι0 into ι.
-        put (lookup ι : ProcessPool -> option _) on H1 as P.
-        setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-        eexists. split.
-        1: {
-          setoid_rewrite insert_insert. destruct_decide_eq.
-          exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          constructor. eassumption.
-          constructor.
-          assert (ιs ≠ ι'). {
-            intro. subst.
-            apply H7. right. left.
-            exists ι. intro.
-            clear -H0 H6.
-            unfold etherPop in H6. repeat case_match; try congruence.
-          }
-          clear -H5 H0.
-          set_solver.
-        }
-        right.
-        setoid_rewrite insert_insert. destruct_decide_eq.
-        exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-        eapply n_spawn; try eassumption.
-        1: {
-          clear -H6 H7.
-          intro. eapply appearsEther_etherPop_rev in H; eauto.
-        }
-        constructor; assumption.
-      }
-  (* exit terminates - it is potentially influenced by links, process flag *)
-  * inv HD1.
-    - rename ι0 into ι.
-      put (lookup ι : ProcessPool -> option _) on H2 as P.
-      setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-      inv H7.
-     (* message send *)
-     (* TODO: proofs for these cases are almost identical *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             apply p_exit_terminate. set_solver.
-           }
-        left. simpl. eexists. split. 1: by apply etherPop_etherAdd.
-        f_equal. apply map_eq.
-        intros. destruct (decide (ι = i)).
-        1: subst; by setoid_rewrite lookup_insert; destruct_decide_eq.
-        setoid_rewrite lookup_insert_ne; auto.
-        put (lookup i : ProcessPool -> _) on H2 as H'.
-        by setoid_rewrite lookup_insert_ne in H'.
-      (* exit send *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             apply p_exit_terminate. set_solver.
-           }
-        left. simpl. eexists. split. 1: by apply etherPop_etherAdd.
-        f_equal. apply map_eq.
-        intros. destruct (decide (ι = i)).
-        1: subst; by setoid_rewrite lookup_insert; destruct_decide_eq.
-        setoid_rewrite lookup_insert_ne; auto.
-        put (lookup i : ProcessPool -> _) on H2 as H'.
-        by setoid_rewrite lookup_insert_ne in H'.
-      (* link send - can't be done, since links are potentially modified *)
-      + inv H.
-      (* unlink send - can't be done, since links are potentially modified *)
-      + inv H.
-    (* arrivals - cannot happen *)
-    - inv H.
-    (* local actions *)
-    - rename ι0 into ι.
-      put (lookup ι : ProcessPool -> option _) on H1 as P.
-      setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-(* case separation is needed at this point, because
- exists can't be instantiated first, also ε actions
- could terminate a process -> no chaining
-
-TODO: this cases a lot of boiler plate
-*)
-      destruct_or! H8; subst; inv H2.
-      (* silent steps *)
-      + eexists. split.
-        1: { constructor. eassumption.
-             apply p_exit_terminate. set_solver.
-           }
-        left. simpl. eexists. split. 1: eassumption.
-        f_equal. apply map_eq.
-        intros. destruct (decide (ι = i)).
-        1: subst; by setoid_rewrite lookup_insert; destruct_decide_eq.
-        setoid_rewrite lookup_insert_ne; auto.
-        put (lookup i : ProcessPool -> _) on H1 as H'.
-        by setoid_rewrite lookup_insert_ne in H'.
-      (* recv_peek_message - success *)
-      + eexists. split.
-        1: { constructor. eassumption.
-             apply p_exit_terminate. set_solver.
-           }
-        left. simpl. eexists. split. 1: eassumption.
-        f_equal. apply map_eq.
-        intros. destruct (decide (ι = i)).
-        1: subst; by setoid_rewrite lookup_insert; destruct_decide_eq.
-        setoid_rewrite lookup_insert_ne; auto.
-        put (lookup i : ProcessPool -> _) on H1 as H'.
-        by setoid_rewrite lookup_insert_ne in H'.
-      (* recv_next *)
-      + eexists. split.
-        1: { constructor. eassumption.
-             apply p_exit_terminate. set_solver.
-           }
-        left. simpl. eexists. split. 1: eassumption.
-        f_equal. apply map_eq.
-        intros. destruct (decide (ι = i)).
-        1: subst; by setoid_rewrite lookup_insert; destruct_decide_eq.
-        setoid_rewrite lookup_insert_ne; auto.
-        put (lookup i : ProcessPool -> _) on H1 as H'.
-        by setoid_rewrite lookup_insert_ne in H'.
-      (* removeMessage *)
-      + eexists. split.
-        1: { constructor. eassumption.
-             apply p_exit_terminate. set_solver.
-           }
-        left. simpl. eexists. split. 1: eassumption.
-        f_equal. apply map_eq.
-        intros. destruct (decide (ι = i)).
-        1: subst; by setoid_rewrite lookup_insert; destruct_decide_eq.
-        setoid_rewrite lookup_insert_ne; auto.
-        put (lookup i : ProcessPool -> _) on H1 as H'.
-        by setoid_rewrite lookup_insert_ne in H'.
-        (* recv_wait_timeout infinity *)
-      + eexists. split.
-        1: { constructor. eassumption.
-             apply p_exit_terminate. set_solver.
-           }
-        left. simpl. eexists. split. 1: eassumption.
-        f_equal. apply map_eq.
-        intros. destruct (decide (ι = i)).
-        1: subst; by setoid_rewrite lookup_insert; destruct_decide_eq.
-        setoid_rewrite lookup_insert_ne; auto.
-        put (lookup i : ProcessPool -> _) on H1 as H'.
-        by setoid_rewrite lookup_insert_ne in H'.
-      (* recv_wait_timeout 0 *)
-      + eexists. split.
-        1: { constructor. eassumption.
-             apply p_exit_terminate. set_solver.
-           }
-        left. simpl. eexists. split. 1: eassumption.
-        f_equal. apply map_eq.
-        intros. destruct (decide (ι = i)).
-        1: subst; by setoid_rewrite lookup_insert; destruct_decide_eq.
-        setoid_rewrite lookup_insert_ne; auto.
-        put (lookup i : ProcessPool -> _) on H1 as H'.
-        by setoid_rewrite lookup_insert_ne in H'.
-      (* recv_wait_timeout error *)
-      + eexists. split.
-        1: { constructor. eassumption.
-             apply p_exit_terminate. set_solver.
-           }
-        left. simpl. eexists. split. 1: eassumption.
-        f_equal. apply map_eq.
-        intros. destruct (decide (ι = i)).
-        1: subst; by setoid_rewrite lookup_insert; destruct_decide_eq.
-        setoid_rewrite lookup_insert_ne; auto.
-        put (lookup i : ProcessPool -> _) on H1 as H'.
-        setoid_rewrite lookup_insert_ne in H'; auto.
-      (* trap_exit exception *)
-      + eexists. split.
-        1: { constructor. eassumption.
-             apply p_exit_terminate. set_solver.
-           }
-        left. simpl. eexists. split. 1: eassumption.
-        f_equal. apply map_eq.
-        intros. destruct (decide (ι = i)).
-        1: subst; by setoid_rewrite lookup_insert; destruct_decide_eq.
-        setoid_rewrite lookup_insert_ne; auto.
-        put (lookup i : ProcessPool -> _) on H1 as H'.
-        setoid_rewrite lookup_insert_ne in H'; auto.
-      (* self *)
-      + eexists. split.
-        1: { constructor. eassumption.
-             apply p_exit_terminate. set_solver.
-           }
-        left. simpl. eexists. split. 1: eassumption.
-        f_equal. apply map_eq.
-        intros. destruct (decide (ι = i)).
-        1: subst; by setoid_rewrite lookup_insert; destruct_decide_eq.
-        setoid_rewrite lookup_insert_ne; auto.
-        put (lookup i : ProcessPool -> _) on H1 as H'.
-        setoid_rewrite lookup_insert_ne in H'; auto.
-      (* recv_peek_message - fail *)
-      + eexists. split.
-        1: { constructor. eassumption.
-             apply p_exit_terminate. set_solver.
-           }
-        left. simpl. eexists. split. 1: eassumption.
-        f_equal. apply map_eq.
-        intros. destruct (decide (ι = i)).
-        1: subst; by setoid_rewrite lookup_insert; destruct_decide_eq.
-        setoid_rewrite lookup_insert_ne; auto.
-        put (lookup i : ProcessPool -> _) on H1 as H'.
-        setoid_rewrite lookup_insert_ne in H'; auto.
-      (* normal termination *)
-      + inv H. (* arrive can't be chained on a dead process *)
-      (* exceptional termination *)
-      + inv H. (* arrive can't be chained on a dead process *)
-      (* setflag *)
-      + inv H.
-    (* spawn -
-       if the exit is delivered first, a process cannot be
-       spawned *)
-    - rename ι0 into ι. inv H12.
-      {
-        put (lookup ι : ProcessPool -> option _) on H1 as P.
-        setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-        eexists. split.
-        1: {
-          setoid_rewrite insert_insert; destruct_decide_eq.
-          exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq. 
-          constructor. eassumption.
-          apply p_exit_terminate. eassumption.
-        }
-        left.
-        assert (ι' <> ι). {
-          intro. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-        }
-        eexists; split. simpl. eassumption.
-        simpl. rewrite H2. simpl in H8. rewrite H8.
-        f_equal.
-        setoid_rewrite insert_insert at 1; destruct_decide_eq.
-        apply map_eq. intros.
-        destruct (decide (i = ι)). 2: destruct (decide (i = ι')).
-        all: subst.
-        1: by setoid_rewrite lookup_insert; destruct_decide_eq.
-        1: setoid_rewrite lookup_insert_ne; try lia.
-        1: by setoid_rewrite lookup_insert; destruct_decide_eq.
-        do 2 (setoid_rewrite lookup_insert_ne; try lia).
-        put (lookup i : ProcessPool -> _) on H1 as H'.
-        simpl in H'.
-        by (setoid_rewrite lookup_insert_ne in H'; try lia).
-      }
-      {
-      (* spawn_link is more tricky - can the arrive not termiate it? - potentially
-         not, since ι' does not appear anywhere - thus it could not affect the behaviour *)
-      - put (lookup ι : ProcessPool -> option _) on H1 as P.
-        setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-        eexists. split.
-        1: {
-          setoid_rewrite insert_insert; destruct_decide_eq.
-          exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq. 
-          constructor. eassumption.
-          apply p_exit_terminate.
-          assert (ιs ≠ ι'). {
-            clear -H7 H6. intro. subst. apply H7.
-            right. left. exists ι. intro.
-            unfold etherPop in H6. repeat case_match; try congruence.
-          }
-          Unshelve. 2: exact reason'.
-          clear -H0 H5. set_solver.
-        }
-        left.
-        assert (ι' <> ι). {
-          intro. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-        }
-        eexists; split. simpl. eassumption.
-        simpl. rewrite H2. simpl in H8. rewrite H8.
-        f_equal.
-        setoid_rewrite insert_insert at 1; auto.
-        apply map_eq. intros.
-        setoid_rewrite lookup_insert. destruct_decide_eq.
-        clear H8. repeat case_match; try congruence.
-        { (* NOTE: boiler plate for "killed" reason *)
-          subst.
-          destruct (decide (i = ι)). 2: destruct (decide (i = ι')).
-          all: subst.
-          1: {
-             setoid_rewrite lookup_insert_ne; auto; setoid_rewrite lookup_insert.
-             destruct_decide_eq.
-             setoid_rewrite gset_to_gmap_union_singleton.
-             clear -H5.
-             intuition; subst; auto. congruence.
-          }
-          1: by setoid_rewrite lookup_insert; destruct_decide_eq.
-          repeat (setoid_rewrite lookup_insert_ne; try lia).
-          put (lookup i : ProcessPool -> _) on H1 as H'.
-          simpl in H'.
-          (setoid_rewrite lookup_insert_ne in H'; try lia).
-          by repeat setoid_rewrite lookup_insert_ne.
-        }
-        { (* original reason is kept *)
-          subst.
-          destruct (decide (i = ι)). 2: destruct (decide (i = ι')).
-          all: subst.
-          1: {
-             setoid_rewrite lookup_insert_ne; auto; setoid_rewrite lookup_insert.
-             destruct_decide_eq.
-             setoid_rewrite gset_to_gmap_union_singleton.
-             clear -H5.
-             intuition; subst; auto. congruence.
-          }
-          1: by setoid_rewrite lookup_insert; destruct_decide_eq.
-          repeat (setoid_rewrite lookup_insert_ne; try lia).
-          put (lookup i : ProcessPool -> _) on H1 as H'.
-          simpl in H'.
-          (setoid_rewrite lookup_insert_ne in H'; try lia).
-          by repeat setoid_rewrite lookup_insert_ne.
-        }
-        { (* original reason is kept *)
-          subst.
-          destruct (decide (i = ι)). 2: destruct (decide (i = ι')).
-          all: subst.
-          1: {
-             setoid_rewrite lookup_insert_ne; auto; setoid_rewrite lookup_insert.
-             destruct_decide_eq.
-             setoid_rewrite gset_to_gmap_union_singleton.
-             clear -H5 n.
-             intuition; subst; auto.
-          }
-          1: by setoid_rewrite lookup_insert; destruct_decide_eq.
-          repeat (setoid_rewrite lookup_insert_ne; try lia).
-          put (lookup i : ProcessPool -> _) on H1 as H'.
-          simpl in H'.
-          (setoid_rewrite lookup_insert_ne in H'; try lia).
-          by repeat setoid_rewrite lookup_insert_ne.
-        }
-      }
-  (* exit converted - it is potentially influenced by links, process flag, mailbox *)
-  * rename ι0 into ι.
-    inv HD1.
-    - put (lookup ι : ProcessPool -> option _) on H2 as P.
-      setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-      inv H7.
-     (* message send *)
-     (* TODO: proofs for these cases are almost identical *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             apply p_exit_convert. assumption.
-           }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "!"%string)) [VPid ι'] []
-      :: fs0, RValSeq [v],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "!"%string)) [VPid ι'] []
-      :: fs0, RValSeq [v],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ prs0). {
-          apply map_eq. intros.
-          clear -H2.
-          put (lookup i : ProcessPool -> _) on H2 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_send. by constructor.
-      (* exit send *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             apply p_exit_convert. assumption.
-           }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "exit"%string)) [
-        VPid ι'] [] :: fs0, RValSeq [v],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "exit"%string)) [
-        VPid ι'] [] :: fs0, RValSeq [v],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ prs0). {
-          apply map_eq. intros.
-          clear -H2.
-          put (lookup i : ProcessPool -> _) on H2 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_send. by constructor.
-      (* link send - maybe this should not be proved? *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             apply p_exit_convert.
-             clear -H5. set_solver.
-           }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "link"%string)) [] []
-      :: fs0, RValSeq [VPid ι'],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "link"%string)) [] []
-      :: fs0, RValSeq [VPid ι'],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ prs0). {
-        apply map_eq. intros.
-        clear -H2.
-        put (lookup i : ProcessPool -> _) on H2 as HH.
-        destruct (decide (i = ι)).
-        * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-        * setoid_rewrite lookup_insert_ne; auto.
-          setoid_rewrite lookup_insert_ne in HH; auto.
-      }
-      setoid_rewrite H0.
-      eapply n_send. by constructor.
-      (* unlink send - can't be proved, list of links influence the behaviour of exits *)
-      + inv H.
-    (* arrivals - cannot happen *)
-    - inv H.
-    (* local actions *)
-    - put (lookup ι : ProcessPool -> option _) on H1 as P.
-      setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-(* case separation is needed at this point, because
- exists can't be instantiated first, also ε actions
- could terminate a process -> no chaining
-
-TODO: this cases a lot of boiler plate
-*)
-      destruct_or! H8; subst; inv H2.
-      (* silent steps *)
-      + eexists. split.
-        1: { constructor. eassumption. apply p_exit_convert. assumption. }
-        right.
-        assert (ι
- ↦ inl
-     (fs, e, mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]),
-      links, true) ∥ prs = ι
- ↦ inl
-     (fs, e, mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]),
-      links, true) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
-      (* recv_peek_message - success *)
-      + eexists. split.
-        1: { constructor. eassumption. by apply p_exit_convert. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_peek_message") [] [] :: fs0, RBox,
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_peek_message") [] [] :: fs0, RBox,
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. eapply p_recv_peek_message_ok.
-        { destruct mb; clear-H10. simpl.
-          destruct l0; inv H10. reflexivity. }
-        by left.
-      (* recv_next *)
-      + eexists. split.
-        1: { constructor. eassumption. by apply p_exit_convert. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_next") [] [] :: fs0, RBox,
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_next") [] [] :: fs0, RBox,
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ Π). {
-         apply map_eq. intros.
-         clear -H1.
-         put (lookup i : ProcessPool -> _) on H1 as HH.
-         destruct (decide (i = ι)).
-         * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-         * setoid_rewrite lookup_insert_ne; auto.
-           setoid_rewrite lookup_insert_ne in HH; auto.
-       }
-       setoid_rewrite H0.
-       eapply n_other.
-       econstructor.
-       {
-         clear -H10. destruct mb. simpl in *.
-         destruct l0; invSome. by simpl.
-       }
-       by intuition.
-      (* removeMessage *)
-      + eexists. split.
-        1: { constructor. eassumption. by apply p_exit_convert. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "remove_message") [] [] :: fs0, RBox,
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "remove_message") [] [] :: fs0, RBox,
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ Π). {
-         apply map_eq. intros.
-         clear -H1.
-         put (lookup i : ProcessPool -> _) on H1 as HH.
-         destruct (decide (i = ι)).
-         * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-         * setoid_rewrite lookup_insert_ne; auto.
-           setoid_rewrite lookup_insert_ne in HH; auto.
-       }
-       setoid_rewrite H0.
-       eapply n_other.
-       econstructor.
-       {
-         clear -H10. destruct mb. simpl in *.
-         destruct l0; invSome. simpl.
-         by rewrite app_assoc.
-       }
-       by intuition.
-      (* recv_wait_timeout infinity *)
-      + eexists. split.
-        1: { constructor. eassumption. by apply p_exit_convert. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [VLit "infinity"%string],
-      mailboxPush (oldmb, msg :: newmb) (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links, true)
- ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [VLit "infinity"%string],
-      mailboxPush (oldmb, msg :: newmb) (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links, true)
- ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
-      (* recv_wait_timeout 0 *)
-      + eexists. split.
-        1: { constructor. eassumption. by apply p_exit_convert. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      VLit 0%Z],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      VLit 0%Z],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
-      (* recv_wait_timeout error *)
-      + eexists. split.
-        1: { constructor. eassumption. by apply p_exit_convert. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
-      (* trap_exit exception *)
-      + eexists. split.
-        1: { constructor. eassumption. by apply p_exit_convert. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "process_flag"%string))
-        [VLit "trap_exit"%string] [] :: fs0, RValSeq [v],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links, true) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "process_flag"%string))
-        [VLit "trap_exit"%string] [] :: fs0, RValSeq [v],
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links, true) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
-      (* self *)
-      + eexists. split.
-        1: { constructor. eassumption. by apply p_exit_convert. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "self"%string)) [] []
-      :: fs0, RBox,
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "self"%string)) [] []
-      :: fs0, RBox,
-      mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-      true) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by right; left.
-      (* recv_peek_message - fail - This cannot be proved
-         after pushing a message, peekMessage won't fail anymore *)
-      + inv H.
-      (* normal termination *)
-      + inv H. (* arrive can't be chained on a dead process *)
-      (* exceptional termination *)
-      + inv H. (* arrive can't be chained on a dead process *)
-      (* setflag *)
-      + inv H.
-    (* spawn *)
-    - inv H12.
-      {
-        put (lookup ι : ProcessPool -> option _) on H1 as P.
-        setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-        eexists. split.
-        1: {
-          setoid_rewrite insert_insert; destruct_decide_eq.
-          exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          constructor. eassumption.
-          by apply p_exit_convert.
-        }
-        right.
-        assert (ι
-   ↦ inl
-       (FParams (ICall (VLit "erlang"%string) (VLit "spawn"%string))
-          [VClos ext id vars e0] [] :: fs0, RValSeq [v2],
-        mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-        true) ∥ prs = ι
-   ↦ inl
-       (FParams (ICall (VLit "erlang"%string) (VLit "spawn"%string))
-          [VClos ext id vars e0] [] :: fs0, RValSeq [v2],
-        mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links,
-        true) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        setoid_rewrite insert_insert; destruct_decide_eq.
-        exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-        eapply n_spawn; try eassumption.
-        1: {
-          rewrite <- H0. rewrite H1 in H4.
-          clear -H4 H7 H6.
-          intro. apply isUsedPool_insert_1 in H as [H | [H | H]].
-          * apply H4. apply isUsedPool_insert_2. by left.
-          * subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * simpl in H. rewrite flat_union_app in H. simpl in H.
-            assert ((ι' ∉ usedPIDsVal reason) /\ ι' <> ιs). {
-              unfold etherPop in H6. repeat case_match; try congruence.
-              split.
-              * intro. apply H7.
-                subst. inv H6.
-                right. right. do 3 eexists. split. exact H0.
-                set_solver.
-              * intro. subst. apply H7. right. left.
-                eexists. by rewrite H0.
-            }
-            apply H4. right. exists ι. eexists.
-            split. by setoid_rewrite lookup_insert; destruct_decide_eq.
-            simpl. set_solver.
-        }
-        1: {
-          clear -H6 H7.
-          intro. eapply appearsEther_etherPop_rev in H; eauto.
-        }
-        constructor; assumption.
-      }
-      { (* spawn_link *)
-        put (lookup ι : ProcessPool -> option _) on H1 as P.
-        setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-        eexists. split.
-        1: {
-          setoid_rewrite insert_insert; destruct_decide_eq.
-          exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq. 
-          constructor. eassumption.
-          apply p_exit_convert.
-          (* NOTE: at this point we exploit that ι' is not used anywhere! *)
-          assert (ι' ≠ ιs) as X. {
-            clear -H6 H7. intro. subst.
-            apply H7. right. left. exists ι. intro.
-            unfold etherPop in H6. repeat case_match; try congruence.
-          }
-          clear -X H5. set_solver.
-        }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "spawn_link"%string)) [VClos ext id vars e0] []
-      :: fs0, RValSeq [v2], mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links, true)
- ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "spawn_link"%string)) [VClos ext id vars e0] []
-      :: fs0, RValSeq [v2], mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ιs; reason]), links, true)
- ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        setoid_rewrite insert_insert; destruct_decide_eq.
-        exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq. 
-        eapply n_spawn; try eassumption.
-        1: {
-          rewrite <- H0. rewrite H1 in H4.
-          clear -H4 H6 H7.
-          intro. apply isUsedPool_insert_1 in H as [H | [H | H]].
-          * apply H4. apply isUsedPool_insert_2. by left.
-          * subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * simpl in H. rewrite flat_union_app in H. simpl in H.
-            assert ((ι' ∉ usedPIDsVal reason) /\ ι' <> ιs). {
-              unfold etherPop in H6. repeat case_match; try congruence.
-              split.
-              * intro. apply H7.
-                subst. inv H6.
-                right. right. do 3 eexists. split. exact H0.
-                set_solver.
-              * intro. subst. apply H7. right. left.
-                eexists. by rewrite H0.
-            }
-            apply H4. right. exists ι. eexists.
-            split. by setoid_rewrite lookup_insert; destruct_decide_eq.
-            simpl. set_solver.
-        }
-        1: {
-          clear -H6 H7.
-          intro. eapply appearsEther_etherPop_rev in H; eauto.
-        }
-        constructor; assumption.
-      }
-  (* link arrives *)
-  * rename ι0 into ι. inv HD1.
-    - put (lookup ι : ProcessPool -> option _) on H2 as P.
-      setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-      inv H5.
-     (* message send *)
-     (* TODO: proofs for these cases are almost identical *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             constructor.
-           }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "!"%string)) [VPid ι'] []
-      :: fs0, RValSeq [v], mb, {[ιs]} ∪ links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "!"%string)) [VPid ι'] []
-      :: fs0, RValSeq [v], mb, {[ιs]} ∪ links, flag) ∥ prs0). {
-          apply map_eq. intros.
-          clear -H2.
-          put (lookup i : ProcessPool -> _) on H2 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_send. by constructor.
-      (* exit send *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             constructor.
-           }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "exit"%string)) [
-        VPid ι'] [] :: fs0, RValSeq [v], mb, {[ιs]} ∪ links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "exit"%string)) [
-        VPid ι'] [] :: fs0, RValSeq [v], mb, {[ιs]} ∪ links, flag) ∥ prs0). {
-          apply map_eq. intros.
-          clear -H2.
-          put (lookup i : ProcessPool -> _) on H2 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_send. by constructor.
-      (* link send - maybe this should not be proved? *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             constructor.
-           }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "link"%string)) [] []
-      :: fs0, RValSeq [VPid ι'], mb, {[ιs]} ∪ links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "link"%string)) [] []
-      :: fs0, RValSeq [VPid ι'], mb, {[ιs]} ∪ links, flag) ∥ prs0). {
-          apply map_eq. intros.
-          clear -H2.
-          put (lookup i : ProcessPool -> _) on H2 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_send. inv H. (* TODO: links should be formalised as sets *)
-      (* unlink send - can't be proved if the same link is established and deleted in the two reductions *)
-      + inv H.
-    (* arrivals - cannot happen *)
-    - inv H.
-    (* local actions *)
-    - put (lookup ι : ProcessPool -> option _) on H1 as P.
-      setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-(* case separation is needed at this point, because
- exists can't be instantiated first, also ε actions
- could terminate a process -> no chaining
-
-TODO: this cases a lot of boiler plate
-*)
-      destruct_or! H7; subst; inv H2.
-      (* silent steps *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι ↦ inl (fs, e, mb, {[ιs]} ∪ links, flag) ∥ prs = ι ↦ inl (fs, e, mb, {[ιs]} ∪ links, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
-      (* recv_peek_message - success *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_peek_message") [] [] :: fs0, RBox, mb,
-      {[ιs]} ∪ links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_peek_message") [] [] :: fs0, RBox, mb,
-      {[ιs]} ∪ links, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. eapply p_recv_peek_message_ok.
-        assumption.
-        by intuition.
-      (* recv_next *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_next") [] [] :: fs0, RBox, mb,
-      {[ιs]} ∪ links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_next") [] [] :: fs0, RBox, mb,
-      {[ιs]} ∪ links, flag) ∥ Π). {
-         apply map_eq. intros.
-         clear -H1.
-         put (lookup i : ProcessPool -> _) on H1 as HH.
-         destruct (decide (i = ι)).
-         * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-         * setoid_rewrite lookup_insert_ne; auto.
-           setoid_rewrite lookup_insert_ne in HH; auto.
-       }
-       setoid_rewrite H0.
-       eapply n_other.
-       econstructor.
-       assumption.
-       by intuition.
-      (* removeMessage *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "remove_message") [] [] :: fs0, RBox, mb,
-      {[ιs]} ∪ links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "remove_message") [] [] :: fs0, RBox, mb,
-      {[ιs]} ∪ links, flag) ∥ Π). {
-         apply map_eq. intros.
-         clear -H1.
-         put (lookup i : ProcessPool -> _) on H1 as HH.
-         destruct (decide (i = ι)).
-         * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-         * setoid_rewrite lookup_insert_ne; auto.
-           setoid_rewrite lookup_insert_ne in HH; auto.
-       }
-       setoid_rewrite H0.
-       eapply n_other.
-       econstructor.
-       assumption.
-       by intuition.
-     (* recv_wait_timeout infinity *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [VLit "infinity"%string],
-      (oldmb, msg :: newmb), {[ιs]} ∪ links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [VLit "infinity"%string],
-      (oldmb, msg :: newmb), {[ιs]} ∪ links, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
-     (* recv_wait_timeout 0 *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      VLit 0%Z], mb, {[ιs]} ∪ links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      VLit 0%Z], mb, {[ιs]} ∪ links, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
-      (* recv_wait_timeout error *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v], mb,
-      {[ιs]} ∪ links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v], mb,
-      {[ιs]} ∪ links, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
-      (* trap_exit exception *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "process_flag"%string))
-        [VLit "trap_exit"%string] [] :: fs0, RValSeq [v], mb, {[ιs]} ∪ links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "process_flag"%string))
-        [VLit "trap_exit"%string] [] :: fs0, RValSeq [v], mb, {[ιs]} ∪ links, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
-      (* self *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "self"%string)) [] []
-      :: fs0, RBox, mb, {[ιs]} ∪ links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "self"%string)) [] []
-      :: fs0, RBox, mb, {[ιs]} ∪ links, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by right; left.
-      (* recv_peek_message - fail *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_peek_message") [] [] :: fs0, RBox, mb,
-      {[ιs]} ∪ links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_peek_message") [] [] :: fs0, RBox, mb,
-      {[ιs]} ∪ links, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. econstructor.
-        assumption.
-        by intuition.
-      (* normal termination *)
-      + inv H. (* arrive can't be chained on a dead process *)
-      (* exceptional termination *)
-      + inv H. (* arrive can't be chained on a dead process *)
-      (* setflag *)
-      + inv H.
-    (* spawn *)
-    - inv H11.
-      {
-        put (lookup ι : ProcessPool -> option _) on H1 as P.
-        setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-        eexists. split.
-        1: {
-          setoid_rewrite insert_insert; destruct_decide_eq.
-          exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq. 
-          constructor. eassumption. constructor.
-        }
-        right.
-        assert (ι
-   ↦ inl
-       (FParams (ICall (VLit "erlang"%string) (VLit "spawn"%string))
-          [VClos ext id vars e0] [] :: fs0, RValSeq [v2], mb, 
-        {[ιs]} ∪ links, flag) ∥ prs = ι
-   ↦ inl
-       (FParams (ICall (VLit "erlang"%string) (VLit "spawn"%string))
-          [VClos ext id vars e0] [] :: fs0, RValSeq [v2], mb, 
-        {[ιs]} ∪ links, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        setoid_rewrite insert_insert; destruct_decide_eq.
-        exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq. 
-        eapply n_spawn; try eassumption.
-        1: {
-          rewrite <- H0. rewrite H1 in H4.
-          clear -H4 H5 H6.
-          intro. apply isUsedPool_insert_1 in H as [H | [H | H]].
-          * apply H4. apply isUsedPool_insert_2. by left.
-          * subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * simpl in H.
-            assert (ι' <> ιs). {
-              unfold etherPop in H6. repeat case_match; try congruence.
-              intro. subst. apply H5. right. left.
-              eexists. by rewrite H0.
-            }
-            apply H4. right. exists ι. eexists.
-            split. by setoid_rewrite lookup_insert; destruct_decide_eq.
-            simpl. set_solver.
-        }
-        1: {
-          clear -H5 H6.
-          intro. eapply appearsEther_etherPop_rev in H; eauto.
-        }
-        constructor; assumption.
-      }
-      { (* spawn_link *)
-        put (lookup ι : ProcessPool -> option _) on H1 as P.
-        setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-        eexists. split.
-        1: {
-          setoid_rewrite insert_insert; destruct_decide_eq.
-          exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq. 
-          constructor. eassumption. constructor.
-        }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "spawn_link"%string)) [VClos ext id vars e0] []
-      :: fs0, RValSeq [v2], mb, {[ιs]} ∪ links, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "spawn_link"%string)) [VClos ext id vars e0] []
-      :: fs0, RValSeq [v2], mb, {[ιs]} ∪ links, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        setoid_rewrite insert_insert; destruct_decide_eq.
-        exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq. 
-        eapply n_spawn; try eassumption.
-        1: {
-          rewrite <- H0. rewrite H1 in H4.
-          clear -H4 H5 H6.
-          intro. apply isUsedPool_insert_1 in H as [H | [H | H]].
-          * apply H4. apply isUsedPool_insert_2. by left.
-          * subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * simpl in H.
-            assert (ι' <> ιs). {
-              unfold etherPop in H6. repeat case_match; try congruence.
-              intro. subst. apply H5. right. left.
-              eexists. by rewrite H0.
-            }
-            apply H4. right. exists ι. eexists.
-            split. by setoid_rewrite lookup_insert; destruct_decide_eq.
-            simpl. set_solver.
-        }
-        1: {
-          clear -H5 H6.
-          intro. eapply appearsEther_etherPop_rev in H; eauto.
-        }
-        replace ({[ιs]} ∪ ({[ι']} ∪ links)) with
-          ({[ι']} ∪ ({[ιs]} ∪ links)) by (clear; set_solver).
-        constructor; assumption.
-      }
-  (* unlink arrives *)
-  * rename ι0 into ι.
-    inv HD1.
-    - put (lookup ι : ProcessPool -> option _) on H2 as P.
-      setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-      inv H5.
-     (* message send *)
-     (* TODO: proofs for these cases are almost identical *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             constructor.
-           }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "!"%string)) [VPid ι'] []
-      :: fs0, RValSeq [v], mb, links ∖ {[ιs]}, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "!"%string)) [VPid ι'] []
-      :: fs0, RValSeq [v], mb, links ∖ {[ιs]}, flag) ∥ prs0). {
-          apply map_eq. intros.
-          clear -H2.
-          put (lookup i : ProcessPool -> _) on H2 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_send. by constructor.
-      (* exit send *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             constructor.
-           }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "exit"%string)) [
-        VPid ι'] [] :: fs0, RValSeq [v], mb, links ∖ {[ιs]}, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "exit"%string)) [
-        VPid ι'] [] :: fs0, RValSeq [v], mb, links ∖ {[ιs]}, flag) ∥ prs0). {
-          apply map_eq. intros.
-          clear -H2.
-          put (lookup i : ProcessPool -> _) on H2 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_send. by constructor.
-      (* link send - maybe this should not be proved? *)
-      + eexists. split.
-        1: { constructor. apply etherPop_etherAdd. eassumption.
-             constructor.
-           }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "link"%string)) [] []
-      :: fs0, RValSeq [VPid ι'], mb, links ∖ {[ιs]}, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "link"%string)) [] []
-      :: fs0, RValSeq [VPid ι'], mb, links ∖ {[ιs]}, flag) ∥ prs0). {
-          apply map_eq. intros.
-          clear -H2.
-          put (lookup i : ProcessPool -> _) on H2 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_send. inv H. (* TODO: links should be formalised as sets *)
-      (* unlink send - can't be proved if the same link is established and deleted in the two reductions *)
-      + inv H.
-    (* arrivals - cannot happen *)
-    - inv H.
-    (* local actions *)
-    - put (lookup ι : ProcessPool -> option _) on H1 as P.
-      setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-(* case separation is needed at this point, because
- exists can't be instantiated first, also ε actions
- could terminate a process -> no chaining
-
-TODO: this cases a lot of boiler plate
-*)
-      destruct_or! H7; subst; inv H2.
-      (* silent steps *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι ↦ inl (fs, e, mb, links ∖ {[ιs]}, flag) ∥ prs = ι ↦ inl (fs, e, mb, links ∖ {[ιs]}, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
-      (* recv_peek_message - success *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_peek_message") [] [] :: fs0, RBox, mb,
-      links ∖ {[ιs]}, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_peek_message") [] [] :: fs0, RBox, mb,
-      links ∖ {[ιs]}, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. eapply p_recv_peek_message_ok.
-        assumption.
-        by intuition.
-      (* recv_next *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_next") [] [] :: fs0, RBox, mb, 
-      links ∖ {[ιs]}, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_next") [] [] :: fs0, RBox, mb, 
-      links ∖ {[ιs]}, flag) ∥ Π). {
-           apply map_eq. intros.
-           clear -H1.
-           put (lookup i : ProcessPool -> _) on H1 as HH.
-           destruct (decide (i = ι)).
-           * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-           * setoid_rewrite lookup_insert_ne; auto.
-             setoid_rewrite lookup_insert_ne in HH; auto.
-         }
-         setoid_rewrite H0.
-         eapply n_other. by econstructor.
-         by intuition.
-      (* removeMessage *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "remove_message") [] [] :: fs0, RBox, mb,
-      links ∖ {[ιs]}, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "remove_message") [] [] :: fs0, RBox, mb,
-      links ∖ {[ιs]}, flag) ∥ Π). {
-         apply map_eq. intros.
-         clear -H1.
-         put (lookup i : ProcessPool -> _) on H1 as HH.
-         destruct (decide (i = ι)).
-         * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-         * setoid_rewrite lookup_insert_ne; auto.
-           setoid_rewrite lookup_insert_ne in HH; auto.
-       }
-       setoid_rewrite H0.
-       eapply n_other.
-       econstructor.
-       assumption.
-       by intuition.
-      (* recv_wait_timeout infinity *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0,
-      RValSeq [VLit "infinity"%string], (oldmb, msg :: newmb), 
-      links ∖ {[ιs]}, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0,
-      RValSeq [VLit "infinity"%string], (oldmb, msg :: newmb), 
-      links ∖ {[ιs]}, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other.
-        by econstructor.
-        by intuition.
-      (* recv_wait_timeout 0 *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      VLit 0%Z], mb, links ∖ {[ιs]}, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [
-      VLit 0%Z], mb, links ∖ {[ιs]}, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
-      (* recv_wait_timeout error *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v], mb,
-      links ∖ {[ιs]}, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs0, RValSeq [v], mb,
-      links ∖ {[ιs]}, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
-      (* trap_exit exception *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "process_flag"%string))
-        [VLit "trap_exit"%string] [] :: fs0, RValSeq [v], mb, links ∖ {[ιs]}, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "process_flag"%string))
-        [VLit "trap_exit"%string] [] :: fs0, RValSeq [v], mb, links ∖ {[ιs]}, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by left.
-      (* self *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "self"%string)) [] []
-      :: fs0, RBox, mb, links ∖ {[ιs]}, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "self"%string)) [] []
-      :: fs0, RBox, mb, links ∖ {[ιs]}, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. by constructor. by right; left.
-      (* recv_peek_message - fail *)
-      + eexists. split.
-        1: { constructor. eassumption. constructor. }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (IPrimOp "recv_peek_message") [] [] :: fs0, RBox, mb,
-      links ∖ {[ιs]}, flag) ∥ prs = ι
- ↦ inl
-     (FParams (IPrimOp "recv_peek_message") [] [] :: fs0, RBox, mb,
-      links ∖ {[ιs]}, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        eapply n_other. econstructor.
-        assumption.
-        by intuition.
-      (* normal termination *)
-      + inv H. (* arrive can't be chained on a dead process *)
-      (* exceptional termination *)
-      + inv H. (* arrive can't be chained on a dead process *)
-      (* setflag *)
-      + inv H.
-    (* spawn *)
-    - inv H11.
-      {
-        put (lookup ι : ProcessPool -> option _) on H1 as P.
-        setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-        eexists. split.
-        1: {
-          setoid_rewrite insert_insert; destruct_decide_eq.
-          exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq. 
-          constructor. eassumption. constructor.
-        }
-        right.
-        assert (ι
-   ↦ inl
-       (FParams (ICall (VLit "erlang"%string) (VLit "spawn"%string))
-          [VClos ext id vars e0] [] :: fs0, RValSeq [v2], mb, 
-        links ∖ {[ιs]}, flag) ∥ prs = ι
-   ↦ inl
-       (FParams (ICall (VLit "erlang"%string) (VLit "spawn"%string))
-          [VClos ext id vars e0] [] :: fs0, RValSeq [v2], mb, 
-        links ∖ {[ιs]}, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        setoid_rewrite insert_insert; destruct_decide_eq.
-        exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq. 
-        eapply n_spawn; try eassumption.
-        1: {
-          rewrite <- H0. rewrite H1 in H4.
-          clear -H4 H5 H6.
-          intro. apply isUsedPool_insert_1 in H as [H | [H | H]].
-          * apply H4. apply isUsedPool_insert_2. by left.
-          * subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * apply H4. right. exists ι. eexists.
-            split. by setoid_rewrite lookup_insert; destruct_decide_eq.
-            simpl.
-            clear -H. simpl in H.
-            set_solver.
-        }
-        1: {
-          clear -H5 H6.
-          intro. eapply appearsEther_etherPop_rev in H; eauto.
-        }
-        constructor; assumption.
-      }
-      { (* spawn_link *)
-        put (lookup ι : ProcessPool -> option _) on H1 as P.
-        setoid_rewrite lookup_insert in P. destruct_decide_eq. inv P.
-        eexists. split.
-        1: {
-          setoid_rewrite insert_insert; destruct_decide_eq.
-          exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq. 
-          constructor. eassumption. constructor.
-        }
-        right.
-        assert (ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "spawn_link"%string)) [VClos ext id vars e0] []
-      :: fs0, RValSeq [v2], mb, links ∖ {[ιs]}, flag) ∥ prs = ι
- ↦ inl
-     (FParams (ICall (VLit "erlang"%string) (VLit "spawn_link"%string)) [VClos ext id vars e0] []
-      :: fs0, RValSeq [v2], mb, links ∖ {[ιs]}, flag) ∥ Π). {
-          apply map_eq. intros.
-          clear -H1.
-          put (lookup i : ProcessPool -> _) on H1 as HH.
-          destruct (decide (i = ι)).
-          * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * setoid_rewrite lookup_insert_ne; auto.
-            setoid_rewrite lookup_insert_ne in HH; auto.
-        }
-        setoid_rewrite H0.
-        setoid_rewrite insert_insert; destruct_decide_eq.
-        exfalso. subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq. 
-        eapply n_spawn; try eassumption.
-        1: {
-          rewrite <- H0. rewrite H1 in H4.
-          clear -H4 H5 H6.
-          intro. apply isUsedPool_insert_1 in H as [H | [H | H]].
-          * apply H4. apply isUsedPool_insert_2. by left.
-          * subst. apply H4. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-          * apply H4. right. exists ι. eexists.
-            split. by setoid_rewrite lookup_insert; destruct_decide_eq.
-            simpl.
-            clear -H. simpl in H.
-            set_solver.
-        }
-        1: {
-          clear -H5 H6.
-          intro. eapply appearsEther_etherPop_rev in H; eauto.
-        }
-        replace (({[ι']} ∪ links) ∖ {[ιs]}) with
-          ({[ι']} ∪ (links ∖ {[ιs]})). 2: {
-          (* NOTE: we exploit that ι' is fresh *)
-          clear -H5 H6.
-          assert (ι' ≠ ιs) as X. {
-            intro. subst. apply H5.
-            right. left. exists ι. intro.
-            unfold etherPop in H6. repeat case_match; congruence.
-          }
-          set_solver.
-        }
-        constructor; assumption.
-      }
+  intros O [eth Π] [eth1 Π1] [eth2 Π2] a ι ιs s H1 Ha H2.
+  assert (forall ι0, spawnPIDOf a = Some ι0 -> ι0 <> ι /\ ¬isUsedPool ι0 Π2 /\ ¬appearsEther ι0 eth2) as Hf. {
+    intros ι0 Hι0. destruct (step_spawn_fresh _ _ _ _ _ H1 _ Hι0) as (HO & Hp & He). split.
+    * apply step_lookup in H1 as (p & _ & Hι & _). intros <-. by eapply lookup_not_isUsedPool.
+    * by eapply (fresh_step _ _ _ _ _ _ H2).
+  }
+  apply step_lookup in H1 as (p & p1 & Hp & H1 & Hι & He1 & HΠ1).
+  apply step_lookup in H2 as (p' & p2 & Hp' & H2 & _ & He2 & HΠ2). simplify_eq. simpl in He2, HΠ2. subst Π2.
+  destruct (arrive_later_local _ _ _ _ _ _ _ H1 H2 Ha) as (p3 & H3 & Hcase). {
+    intros Hs. rewrite Hs in HΠ1. destruct HΠ1 as (_ & _ & He & _). apply He. by eapply appearsEther_source.
+  }
+  assert (exists eth3, etherPop ιs ι eth1 = Some (s, eth3) /\ etherStep a eth2 eth3) as (eth3 & He1' & He2'). {
+    destruct a; simpl in *; subst; eauto using etherPop_etherAdd. done.
+  }
+  destruct (spawnPIDOf a) as [ι0|] eqn:Ha'.
+  * destruct (Hf ι0 eq_refl) as (Hne & Hu & He), HΠ1 as (HO & _ & _ & p0 & Hp0 & ->).
+    exists (eth3, ι0 ↦ p0 ∥ ι ↦ p3 ∥ Π). split.
+    { apply step_lookup. exists p1, p3. rewrite !lookup_insert_pool, decide_False, decide_True by done.
+      split_and!; try done. by rewrite (insert_pool_comm ι ι0), insert_pool_insert. }
+    destruct Hcase as [Hs|(links & reas & b & -> & -> & ->)]; [right|left].
+    - apply step_lookup. exists p2, p3. rewrite lookup_insert_pool, decide_True, Ha', insert_pool_insert by done.
+      split_and!; try done. by exists p0.
+    - exists eth3. split; [done|]. destruct a; simplify_eq. simpl in Ha, Ha'. destruct link; [|done]. simplify_eq.
+      unfold spawnedProc in Hp0. unfold optional_update.
+      destruct (mk_list t2) as [l|]; [|done]. destruct (create_result _ l) as [[r eff]|]; [|done]. simplify_eq.
+      cbn [snd]. rewrite lookup_insert_pool, decide_True, !insert_pool_insert by done.
+      f_equal. destruct b, (decide (reas = VLit "kill"%string)).
+      all: by first [rewrite decide_True by done|rewrite decide_False by naive_solver].
+  * subst Π1. exists (eth3, ι ↦ p3 ∥ Π). split.
+    { apply step_lookup. exists p1, p3. rewrite lookup_insert_pool, decide_True, insert_pool_insert by done. done. }
+    destruct Hcase as [Hs|(links & reas & b & -> & -> & ->)]; [right|left].
+    - apply step_lookup. exists p2, p3. rewrite lookup_insert_pool, decide_True, Ha', insert_pool_insert by done. done.
+    - exists eth3. split; [done|]. by destruct a.
 Qed.
 
 (** The actions which do not modify the ether: τ, `spawn_link` and `self`.
@@ -7217,22 +2233,9 @@ Corollary chain_arrive_later_2 :
     ((C.1, optional_update C.2 a ι s) = D \/ (* For spawns, there is a new process, moreover, for spawn_links the dead process has a new link in the list of links! *)
      C -[ a | ι ]ₙ-> D with O) (* For most actions, arrives are confluent *).
 Proof.
-  intros.
-  opose proof* chain_arrive_later. 1: exact H. 2: exact H1.
-  * destruct a; by trivial.
-  * destruct H2 as [D [HD [|]]].
-    - destruct H2 as [neweth [Eq1 Eq2]].
-      exists D. split. assumption. left.
-      subst D. f_equal. clear HD. destruct B as [Beth BΠ].
-      simpl in Eq1. unfold etherPop in Eq1. case_match. 2: congruence.
-      destruct l. congruence. inv Eq1.
-      inv H1. 2: { destruct_or!; congruence. }
-      simpl. unfold etherPop in H9. case_match. destruct l0. 1,3: congruence.
-      inv H9.
-      inv H; simpl in H0.
-      + contradiction.
-      + contradiction.
-      + reflexivity.
-      + reflexivity.
-    - exists D. split. assumption. by right.
+  intros O [eth Π] [eth1 Π1] [eth2 Π2] a ι ιs s H1 Ha H2.
+  destruct (chain_arrive_later _ _ _ _ _ _ _ _ H1 ltac:(by destruct a) H2) as (D & HD & [(eth3 & Hpop & <-)|Hs]);
+    eexists; (split; [exact HD|]); [left|by right].
+  apply step_lookup in H1 as (_ & _ & _ & _ & _ & He1 & _), H2 as (_ & _ & _ & _ & _ & He2 & _).
+  destruct a; simpl in *; try done; congruence.
 Qed.

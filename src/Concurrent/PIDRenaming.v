@@ -5,16 +5,16 @@
   for all syntactic categories, redexes and frame stacks.
 
   The file contains:
-  - the definition of PID renaming and its compatibility with scoping,
-    substitution and pattern matching;
+  - the definition of PID renaming and its compatibility with scoping
+    (`renamePID_scope`), substitution and pattern matching;
   - the preservation of the simulated BIFs and of the reduction steps of the
     frame stack semantics under PID renaming (`renamePID_is_preserved`);
-  - the PIDs used in a term (`usedPIDs*`), and the properties of PID renaming
-    with respect to them: renaming an unused PID is the identity, renaming
-    to an unused PID can be reverted, and the effect of renaming on the used
-    PIDs;
-  - identity PID renamings and the commutation of independent PID
-    renamings;
+  - the PIDs used in a term (`usedPIDs*`), and identity PID renamings;
+  - the fact that PID renamings which agree on the used PIDs of a term have
+    the same effect on it (`renamePID_agree*`), and its consequences:
+    renaming an unused PID is the identity, renaming to an unused PID can be
+    reverted, and independent PID renamings commute;
+  - the effect of PID renaming on the used PIDs (`usedPIDs*_rename`);
   - the fact that substitution, pattern matching and the simulated BIFs do
     not introduce new PIDs (`*_usedPIDs`).
 *)
@@ -181,139 +181,132 @@ Proof.
   unfold PatListVars in *; simpl. rewrite PatVars_renamePID, IHl. reflexivity.
 Qed.
 
+(** A renamed term is well-scoped if and only if the original one is. *)
+Theorem renamePID_scope : forall from to,
+  (forall e Γ, EXP Γ ⊢ renamePID from to e <-> EXP Γ ⊢ e) /\
+  (forall e Γ, NVAL Γ ⊢ renamePIDNVal from to e <-> NVAL Γ ⊢ e) /\
+  (forall v Γ, VAL Γ ⊢ renamePIDVal from to v <-> VAL Γ ⊢ v) /\
+  (forall p Γ, PAT Γ ⊢ renamePIDPat from to p <-> PAT Γ ⊢ p).
+Proof.
+  intros from to. apply Exp_ind with
+    (PQ := Forall (fun p => forall Γ, PAT Γ ⊢ renamePIDPat from to p <-> PAT Γ ⊢ p))
+    (PR := Forall (PBoth (fun p => forall Γ, PAT Γ ⊢ renamePIDPat from to p <-> PAT Γ ⊢ p)))
+    (PT := Forall (fun seg =>
+       (forall Γ, PAT Γ ⊢ renamePIDPat from to (seg_val seg) <-> PAT Γ ⊢ seg_val seg) /\
+       (forall Γ, VAL Γ ⊢ renamePIDVal from to (seg_size seg) <-> VAL Γ ⊢ seg_size seg)))
+    (Q := Forall (fun e => forall Γ, EXP Γ ⊢ renamePID from to e <-> EXP Γ ⊢ e))
+    (QV := Forall (fun v => forall Γ, VAL Γ ⊢ renamePIDVal from to v <-> VAL Γ ⊢ v))
+    (R := Forall (PBoth (fun e => forall Γ, EXP Γ ⊢ renamePID from to e <-> EXP Γ ⊢ e)))
+    (RV := Forall (PBoth (fun v => forall Γ, VAL Γ ⊢ renamePIDVal from to v <-> VAL Γ ⊢ v)))
+    (VV := Forall (fun '(_, _, e) => forall Γ, EXP Γ ⊢ renamePID from to e <-> EXP Γ ⊢ e))
+    (W := Forall (fun '(pl, g, e) =>
+       Forall (fun p => forall Γ, PAT Γ ⊢ renamePIDPat from to p <-> PAT Γ ⊢ p) pl /\
+       (forall Γ, EXP Γ ⊢ renamePID from to g <-> EXP Γ ⊢ g) /\
+       (forall Γ, EXP Γ ⊢ renamePID from to e <-> EXP Γ ⊢ e)))
+    (Z := Forall (fun '(_, e) => forall Γ, EXP Γ ⊢ renamePID from to e <-> EXP Γ ⊢ e)).
+  (* lists of subterms *)
+  all: try now (constructor; auto).
+  all: intros; simpl; try reflexivity.
+  (* terms without lists *)
+  all: try (split; intros Hs; inv Hs; constructor; firstorder; fail).
+  * (* VPid *)
+    by case_match.
+  * (* VTuple *)
+    pose proof (nth_iff _ (ValScoped Γ) (renamePIDVal from to) VNil l H (fun _ Hx => Hx Γ)) as Hl.
+    split; intros Hs; inv Hs; constructor; by apply Hl.
+  * (* VMap *)
+    pose (f := fun '(x, y) => (renamePIDVal from to x, renamePIDVal from to y)).
+    assert (Hl1 := nth_map_iff _ (ValScoped Γ) fst f VNil l H ltac:(by intros [x y] [Hx _])).
+    assert (Hl2 := nth_map_iff _ (ValScoped Γ) snd f VNil l H ltac:(by intros [x y] [_ Hy])).
+    split; intros Hs; inv Hs; constructor; by (apply Hl1 || apply Hl2).
+  * (* VClos *)
+    pose (f := fun '(id, vl, e) => (id, vl, renamePID from to e) : nat * nat * Exp).
+    assert (Hext := nth_map2_iff _ (fun n e => EXP length ext + n + Γ ⊢ e) (snd ∘ fst) snd
+                      f 0 (˝VNil) ext H ltac:(by intros [[? ?] ?] Hx)).
+    split; intros Hs; inv Hs; constructor; rewrite ?length_map in *; by (apply Hext || apply H0).
+  * (* EValues *)
+    pose proof (nth_iff _ (ExpScoped Γ) (renamePID from to) (˝VNil) el H (fun _ Hx => Hx Γ)) as Hl.
+    split; intros Hs; inv Hs; constructor; by apply Hl.
+  * (* ETuple *)
+    pose proof (nth_iff _ (ExpScoped Γ) (renamePID from to) (˝VNil) l H (fun _ Hx => Hx Γ)) as Hl.
+    split; intros Hs; inv Hs; constructor; by apply Hl.
+  * (* EMap *)
+    pose (f := prod_map (renamePID from to) (renamePID from to)).
+    pose proof (nth_map_iff _ (ExpScoped Γ) fst f (˝VNil) l H (fun x Hx => proj1 Hx Γ)) as Hl1.
+    pose proof (nth_map_iff _ (ExpScoped Γ) snd f (˝VNil) l H (fun x Hx => proj2 Hx Γ)) as Hl2.
+    split; intros Hs; inv Hs; constructor; by (apply Hl1 || apply Hl2).
+  * (* ECall *)
+    pose proof (nth_iff _ (ExpScoped Γ) (renamePID from to) (˝VNil) l H1 (fun _ Hx => Hx Γ)) as Hl.
+    split; intros Hs; inv Hs; constructor; by (apply Hl || apply H || apply H0).
+  * (* EPrimOp *)
+    pose proof (nth_iff _ (ExpScoped Γ) (renamePID from to) (˝VNil) l H (fun _ Hx => Hx Γ)) as Hl.
+    split; intros Hs; inv Hs; constructor; by apply Hl.
+  * (* EApp *)
+    pose proof (nth_iff _ (ExpScoped Γ) (renamePID from to) (˝VNil) l H0 (fun _ Hx => Hx Γ)) as Hl.
+    split; intros Hs; inv Hs; constructor; by (apply Hl || apply H).
+  * (* ECase *)
+    pose (f := fun '(pl, g, e) =>
+      (map (renamePIDPat from to) pl, renamePID from to g, renamePID from to e)).
+    assert (Hg := nth_map2_iff _ (fun pl e => EXP PatListVars pl + Γ ⊢ e) (fst ∘ fst) (snd ∘ fst)
+                    f [] (˝VNil) l H0
+                    ltac:(intros [[pl g] b] (_ & Hg & _); simpl; by rewrite PatListVars_renamePID)).
+    assert (Hb := nth_map2_iff _ (fun pl e => EXP PatListVars pl + Γ ⊢ e) (fst ∘ fst) snd
+                    f [] (˝VNil) l H0
+                    ltac:(intros [[pl g] b] (_ & _ & Hb); simpl; by rewrite PatListVars_renamePID)).
+    assert (Hp := nth_map_iff _ (fun pl => forall j, j < length pl -> PAT Γ ⊢ nth j pl PNil)
+                    (fst ∘ fst) f [] l H0
+                    ltac:(intros [[pl g] b] (Hp & _); exact (nth_iff _ _ _ PNil pl Hp (fun _ Hx => Hx Γ)))).
+    split; intros Hs; inv Hs; constructor; by (apply H || apply Hg || apply Hb || apply Hp).
+  * (* ELetRec *)
+    pose (f := fun '(vl, e) => (vl, renamePID from to e) : nat * Exp).
+    assert (Hl := nth_map2_iff _ (fun n e => EXP length l + n + Γ ⊢ e) fst snd
+                    f 0 (˝VNil) l H0 ltac:(by intros [? ?] Hx)).
+    split; intros Hs; inv Hs; constructor; rewrite ?length_map in *; by (apply Hl || apply H).
+  * (* EBin *)
+    pose proof (nth_iff _ (ExpScoped Γ) (renamePID from to) (˝VNil) l H (fun _ Hx => Hx Γ)) as Hl.
+    split; intros Hs; inv Hs; constructor; by apply Hl.
+  * (* ESeg *)
+    destruct seg as [v s u t sg en]. simpl in *.
+    split; intros Hs; inv Hs; constructor; by (apply H || apply H0).
+  * (* PTuple *)
+    pose proof (nth_iff _ (PatScoped Γ) (renamePIDPat from to) PNil l H (fun _ Hx => Hx Γ)) as Hl.
+    split; intros Hs; inv Hs; constructor; by apply Hl.
+  * (* PMap *)
+    pose (f := prod_map (renamePIDPat from to) (renamePIDPat from to)).
+    pose proof (nth_map_iff _ (PatScoped Γ) fst f PNil l H (fun x Hx => proj1 Hx Γ)) as Hl1.
+    pose proof (nth_map_iff _ (PatScoped Γ) snd f PNil l H (fun x Hx => proj2 Hx Γ)) as Hl2.
+    split; intros Hs; inv Hs; constructor; by (apply Hl1 || apply Hl2).
+  * (* PBin *)
+    pose (f := fun seg => {| seg_val := renamePIDPat from to (seg_val seg);
+                             seg_size := renamePIDVal from to (seg_size seg);
+                             seg_unit := seg_unit seg;
+                             seg_type := seg_type seg;
+                             seg_sign := seg_sign seg;
+                             seg_endian := seg_endian seg |}).
+    pose proof (nth_map_iff _ (PatScoped Γ) seg_val f PNil l H (fun x Hx => proj1 Hx Γ)) as Hl1.
+    pose proof (nth_map_iff _ (ValScoped Γ) seg_size f VNil l H (fun x Hx => proj2 Hx Γ)) as Hl2.
+    split; intros Hs; inv Hs; constructor; by (apply Hl1 || apply Hl2).
+Qed.
+
 (** PID renaming preserves scoping. *)
-Lemma renamePID_preserves_scope :
+Corollary renamePID_preserves_scope :
   (forall Γ e, EXP Γ ⊢ e -> forall from to, EXP Γ ⊢ renamePID from to e) /\
-  (forall Γ v, VAL Γ ⊢ v -> forall from to, VAL Γ ⊢ renamePIDVal from to v) /\
   (forall Γ e, NVAL Γ ⊢ e -> forall from to, NVAL Γ ⊢ renamePIDNVal from to e) /\
+  (forall Γ v, VAL Γ ⊢ v -> forall from to, VAL Γ ⊢ renamePIDVal from to v) /\
   (forall Γ p, PAT Γ ⊢ p -> forall from to, PAT Γ ⊢ renamePIDPat from to p).
 Proof.
-  apply scoped_ind; intros; cbn; try now constructor.
-  * break_match_goal; constructor.
-  * constructor. intros.
-    rewrite map_nth with (d := VNil).
-    rewrite length_map in H0. eapply H in H0.
-    eassumption.
-  * constructor; intros.
-    - rewrite map_map.
-      rewrite map_nth with (d := (VNil, VNil)).
-      rewrite length_map in H1. eapply H in H1.
-      rewrite map_nth with (d := (VNil, VNil)) in H1.
-      destruct nth. eassumption.
-    - rewrite map_map.
-      rewrite map_nth with (d := (VNil, VNil)).
-      rewrite length_map in H1. eapply H0 in H1.
-      rewrite map_nth with (d := (VNil, VNil)) in H1.
-      destruct nth. eassumption.
-  * constructor; intros.
-    - do 2 rewrite map_map.
-      do 2 rewrite map_nth with (d := (0, 0, ˝VNil)).
-      rewrite length_map in H1. eapply H in H1.
-      do 2 rewrite map_nth with (d := (0, 0, ˝VNil)) in H1.
-      destruct nth, p. rewrite length_map. eassumption.
-    - rewrite length_map. auto.
-  * constructor. intros.
-    rewrite map_nth with (d := ˝VNil).
-    rewrite length_map in H0. eapply H in H0.
-    eassumption.
-  * constructor; intros.
-    - rewrite map_map.
-      rewrite map_nth with (d := (˝VNil, ˝VNil)).
-      rewrite length_map in H1. eapply H in H1.
-      rewrite map_nth with (d := (˝VNil, ˝VNil)) in H1.
-      destruct nth. cbn in *. eassumption.
-    - rewrite map_map.
-      rewrite map_nth with (d := (˝VNil, ˝VNil)).
-      rewrite length_map in H1. eapply H0 in H1.
-      rewrite map_nth with (d := (˝VNil, ˝VNil)) in H1.
-      destruct nth. cbn in *. eassumption.
-  * constructor. intros.
-    rewrite map_nth with (d := ˝VNil).
-    rewrite length_map in H0. eapply H in H0.
-    eassumption.
-  * constructor; intros.
-    - rewrite map_nth with (d := ˝VNil).
-      rewrite length_map in H2. eapply H in H2.
-      eassumption.
-    - auto.
-    - auto.
-  * constructor. intros.
-    rewrite map_nth with (d := ˝VNil).
-    rewrite length_map in H0. eapply H in H0.
-    eassumption.
-  * constructor; intros.
-    - auto.
-    - rewrite map_nth with (d := ˝VNil).
-      rewrite length_map in H1. eapply H0 in H1.
-      eassumption.
-  * constructor; intros.
-    - auto.
-    - (* guards *)
-      do 2 rewrite map_map.
-      rewrite length_map in H3.
-      specialize (H0 i H3 from to).
-      do 2 rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
-      setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H0.
-      destruct (nth i l ([], ˝VNil, ˝VNil)) as [[ps g] b]. cbn in *.
-      rewrite PatListVars_renamePID. exact H0.
-    - (* bodies *)
-      do 2 rewrite map_map.
-      rewrite length_map in H3.
-      specialize (H1 i H3 from to).
-      do 2 rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
-      setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H1.
-      destruct (nth i l ([], ˝VNil, ˝VNil)) as [[ps g] b]. cbn in *.
-      rewrite PatListVars_renamePID. exact H1.
-    - (* patterns *)
-      rewrite map_map in H4. rewrite map_map.
-      rewrite length_map in H3.
-      rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H4.
-      rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
-      setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H2.
-      destruct (nth i l ([], ˝VNil, ˝VNil)) as [[ps g] b] eqn:E. cbn in *.
-      rewrite length_map in H4.
-      rewrite map_nth with (d := PNil).
-      specialize (H2 i H3). rewrite E in H2. cbn in H2.
-      eapply H2; eauto.
-  * constructor; intros.
-    - do 2 rewrite map_map.
-      rewrite length_map in *. eapply H in H1.
-      do 2 rewrite map_nth with (d := (0, ˝VNil)).
-      do 2 rewrite map_nth with (d := (0, ˝VNil)) in H1.
-      destruct nth. cbn in *. eassumption.
-    - rewrite length_map. apply H0.
-  * (* EBin *)
-    constructor; intros. rewrite map_nth with (d := ˝VNil).
-    rewrite length_map in H0. now apply H.
-  * (* ESeg *)
-    destruct seg as [v s u t sg en]. simpl in *. constructor; simpl; auto.
-  * (* PTuple *)
-    constructor. intros. rewrite length_map in H0.
-    rewrite map_nth with (d := PNil). now apply H.
-  * (* PMap *)
-    constructor; intros.
-    - rewrite map_map.
-      rewrite map_nth with (d := (PNil, PNil)).
-      rewrite length_map in H1. eapply H in H1.
-      rewrite map_nth with (d := (PNil, PNil)) in H1.
-      destruct nth. cbn in *. eassumption.
-    - rewrite map_map.
-      rewrite map_nth with (d := (PNil, PNil)).
-      rewrite length_map in H1. eapply H0 in H1.
-      rewrite map_nth with (d := (PNil, PNil)) in H1.
-      destruct nth. cbn in *. eassumption.
-  * (* PBin *)
-    constructor; intros.
-    - rewrite map_map. rewrite length_map in H1.
-      rewrite map_nth with (d := default_segment).
-      cbn. specialize (H i H1 from to).
-      setoid_rewrite (map_nth seg_val) with (d := default_segment) in H.
-      now cbn in H.
-    - rewrite map_map. rewrite length_map in H1.
-      rewrite map_nth with (d := default_segment).
-      cbn. specialize (H0 i H1 from to).
-      setoid_rewrite map_nth with (d := default_segment) in H0.
-      now cbn in H0.
+  split; [|split; [|split]]; intros; by apply renamePID_scope.
+Qed.
+
+(** The converse of `renamePID_preserves_scope`: if the renamed term is
+    well-scoped, so is the original. *)
+Corollary renamePID_implies_scope :
+  (forall e Γ from to, EXP Γ ⊢ renamePID from to e -> EXP Γ ⊢ e) /\
+  (forall e Γ from to, NVAL Γ ⊢ renamePIDNVal from to e -> NVAL Γ ⊢ e) /\
+  (forall e Γ from to, VAL Γ ⊢ renamePIDVal from to e -> VAL Γ ⊢ e) /\
+  (forall p Γ from to, PAT Γ ⊢ renamePIDPat from to p -> PAT Γ ⊢ p).
+Proof.
+  split; [|split; [|split]]; intros ? ? ? ? Hs; by apply renamePID_scope in Hs.
 Qed.
 
 (** * PID renaming and substitution *)
@@ -338,117 +331,87 @@ Theorem rename_renamePID :
                       renamePIDPat from to (renamePat ρ p)).
 Proof.
   eapply Exp_ind with
-    (PQ := fun l => Forall (fun p => forall ρ from to, renamePat ρ (renamePIDPat from to p) =
-                      renamePIDPat from to (renamePat ρ p)) l)
-    (PR := fun l => Forall (fun '(p1, p2) => forall ρ from to, renamePat ρ (renamePIDPat from to p1) =
-                      renamePIDPat from to (renamePat ρ p1) /\
-         renamePat ρ (renamePIDPat from to p2) =
-                      renamePIDPat from to (renamePat ρ p2)) l)
-    (PT := fun l => Forall (fun seg => forall ρ from to, renamePat ρ (renamePIDPat from to (seg_val seg)) =
-                      renamePIDPat from to (renamePat ρ (seg_val seg)) /\
-         renameVal ρ (renamePIDVal from to (seg_size seg)) =
-                      renamePIDVal from to (renameVal ρ (seg_size seg))) l)
-    (QV := fun l => Forall (fun e => forall ρ from to, renameVal ρ (renamePIDVal from to e) =
-                      renamePIDVal from to (renameVal ρ e)) l)
-    (Q := fun l => Forall (fun e => forall ρ from to, rename ρ (renamePID from to e) =
-                      renamePID from to (rename ρ e)) l)
-    (RV := fun l => Forall (fun '(e1, e2) => forall ρ from to, renameVal ρ (renamePIDVal from to e1) =
-                      renamePIDVal from to (renameVal ρ e1) /\
-         renameVal ρ (renamePIDVal from to e2) =
-                      renamePIDVal from to (renameVal ρ e2)) l)
-    (R := fun l => Forall (fun '(e1, e2) => forall from to ρ, rename ρ (renamePID from to e1) =
-                      renamePID from to (rename ρ e1) /\
-         rename ρ (renamePID from to e2) =
-                      renamePID from to (rename ρ e2)) l)
-    (W := fun l => Forall (fun '(p, g, e) => forall from to ρ,
-       map (renamePat ρ) (map (renamePIDPat from to) p) =
-                      map (renamePIDPat from to) (map (renamePat ρ) p) /\
-       rename ρ (renamePID from to g) =
-                      renamePID from to (rename ρ g) /\
-       rename ρ (renamePID from to e) =
-                      renamePID from to (rename ρ e)) l)
-    (Z := fun l => Forall (fun '(n, e) => forall from to ρ, rename ρ (renamePID from to e) =
-                      renamePID from to (rename ρ e)) l)
-   (VV := fun l => Forall
-      (fun '(id, vl, e) => forall from to ρ, rename ρ (renamePID from to e) =
-                      renamePID from to (rename ρ e)) l)
-  ; intros.
-  all: cbn; auto.
+    (PQ := Forall (fun p => forall ρ from to, renamePat ρ (renamePIDPat from to p) =
+                      renamePIDPat from to (renamePat ρ p)))
+    (PR := Forall (PBoth (fun p => forall ρ from to, renamePat ρ (renamePIDPat from to p) =
+                      renamePIDPat from to (renamePat ρ p))))
+    (PT := Forall (fun seg =>
+       (forall ρ from to, renamePat ρ (renamePIDPat from to (seg_val seg)) =
+                      renamePIDPat from to (renamePat ρ (seg_val seg))) /\
+       (forall ρ from to, renameVal ρ (renamePIDVal from to (seg_size seg)) =
+                      renamePIDVal from to (renameVal ρ (seg_size seg)))))
+    (QV := Forall (fun e => forall ρ from to, renameVal ρ (renamePIDVal from to e) =
+                      renamePIDVal from to (renameVal ρ e)))
+    (Q := Forall (fun e => forall ρ from to, rename ρ (renamePID from to e) =
+                      renamePID from to (rename ρ e)))
+    (RV := Forall (PBoth (fun e => forall ρ from to, renameVal ρ (renamePIDVal from to e) =
+                      renamePIDVal from to (renameVal ρ e))))
+    (R := Forall (PBoth (fun e => forall ρ from to, rename ρ (renamePID from to e) =
+                      renamePID from to (rename ρ e))))
+    (W := Forall (fun '(pl, g, e) =>
+       Forall (fun p => forall ρ from to, renamePat ρ (renamePIDPat from to p) =
+                      renamePIDPat from to (renamePat ρ p)) pl /\
+       (forall ρ from to, rename ρ (renamePID from to g) =
+                      renamePID from to (rename ρ g)) /\
+       (forall ρ from to, rename ρ (renamePID from to e) =
+                      renamePID from to (rename ρ e))))
+    (Z := Forall (fun '(_, e) => forall ρ from to, rename ρ (renamePID from to e) =
+                      renamePID from to (rename ρ e)))
+    (VV := Forall (fun '(_, _, e) => forall ρ from to, rename ρ (renamePID from to e) =
+                      renamePID from to (rename ρ e))).
+  all: intros; cbn; auto.
   1-2: now rewrite H.
   * now break_match_goal.
   * now rewrite H, H0.
-  * f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
-  * f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto. destruct x.
-    specialize (H ρ from to) as [H_1 H_2]. cbn. now rewrite H_1, H_2.
+  * (* VTuple *)
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H); auto.
+  * (* VMap *)
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy.
   * now destruct n.
-  * f_equal.
-    - do 2 rewrite map_map. apply map_ext_Forall.
-      rewrite List.Forall_nth in *. intros. eapply (H _ d) in H1. destruct nth, p.
-      rewrite H1. now rewrite length_map.
-    - rewrite length_map. now rewrite H0.
+  * (* VClos *)
+    rewrite length_map, H0. f_equal. apply (map_map_Forall _ _ _ _ _ _ H).
+    intros [[? ?] b] Hb. by rewrite Hb.
   * now rewrite H.
-  * f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
+  * (* EValues *)
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H); auto.
   * now rewrite H, H0.
-  * f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
-  * f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto. destruct x.
-    specialize (H from to ρ) as [H_1 H_2]. cbn. now rewrite H_1, H_2.
-  * f_equal.
-    - now rewrite H.
-    - now rewrite H0.
-    - do 2 rewrite map_map. apply map_ext_Forall.
-      induction H1; constructor; auto.
-  * f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
-  * f_equal.
-    - now rewrite H.
-    - do 2 rewrite map_map. apply map_ext_Forall.
-      induction H0; constructor; auto.
-  * f_equal.
-    - now rewrite H.
-    - do 2 rewrite map_map. apply map_ext_Forall.
-      rewrite List.Forall_nth in *. intros. eapply (H0 _ d) in H1.
-      destruct (nth i l d) as [[ps g] b]. cbn.
-      destruct (H1 from to ρ) as [Hp _].
-      destruct (H1 from to (uprenn (PatListVars ps) ρ)) as [_ [Hg Hb]].
-      rewrite PatListVars_renamePID.
-      rewrite Hp, Hg, Hb. reflexivity.
+  * (* ETuple *)
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H); auto.
+  * (* EMap *)
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy.
+  * (* ECall *)
+    rewrite H, H0. f_equal. apply (map_map_Forall _ _ _ _ _ _ H1); auto.
+  * (* EPrimOp *)
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H); auto.
+  * (* EApp *)
+    rewrite H. f_equal. apply (map_map_Forall _ _ _ _ _ _ H0); auto.
+  * (* ECase *)
+    rewrite H. f_equal. apply (map_map_Forall _ _ _ _ _ _ H0).
+    intros [[ps g] b] (Hps & Hg & Hb). cbn.
+    rewrite PatListVars_renamePID, Hg, Hb. f_equal. f_equal.
+    apply (map_map_Forall _ _ _ _ _ _ Hps); auto.
   * now rewrite H, H0.
   * now rewrite H, H0.
-  * f_equal.
-    - do 2 rewrite map_map. apply map_ext_Forall.
-      rewrite List.Forall_nth in *. intros. eapply (H0 _ d) in H1. destruct nth.
-      rewrite (H1 _ _ _). now rewrite length_map.
-    - rewrite H. now rewrite length_map.
+  * (* ELetRec *)
+    rewrite length_map, H. f_equal. apply (map_map_Forall _ _ _ _ _ _ H0).
+    intros [? b] Hb. by rewrite Hb.
   * now rewrite H, H0, H1.
   * (* EBin *)
-    f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H); auto.
   * (* ESeg *)
-    destruct seg as [v s u t sg en]. cbn in *. rewrite H, H0. reflexivity.
+    destruct seg as [v s u t sg en]. cbn in *. by rewrite H, H0.
   * (* PCons *)
     now rewrite H, H0.
   * (* PTuple *)
-    f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H); auto.
   * (* PMap *)
-    f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto. destruct x.
-    specialize (H ρ from to) as [H_1 H_2]. cbn. now rewrite H_1, H_2.
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy.
   * (* PBin *)
-    f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
-    destruct x as [v s u t sg en]. specialize (H ρ from to) as [H_1 H_2]. cbn in *.
-    now rewrite H_1, H_2.
-  * (* clauses of ECase *)
-    constructor; [|assumption].
-    intros from to ρ. split; [|split]; [| apply H0 | apply H1].
-    do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H).
+    intros [v s u t sg en] [Hv Hs]. cbn in *. by rewrite Hv, Hs.
 Qed.
 
 (** PID renaming in substitutions commutes with `up_subst`. *)
@@ -474,7 +437,7 @@ Qed.
 (** PID renaming in a substituted term is substituting the renamed substitution into
     the renamed term. *)
 Theorem split_renamePID_subst :
-     (forall e from to σ, renamePID from to e.[σ] = 
+     (forall e from to σ, renamePID from to e.[σ] =
        (renamePID from to e).[renamePID_subst from to σ])
   /\ (forall e from to σ, renamePIDNVal from to e.[σ]ₑ = 
        (renamePIDNVal from to e).[renamePID_subst from to σ]ₑ)
@@ -484,116 +447,90 @@ Theorem split_renamePID_subst :
        (renamePIDPat from to p).[renamePID_subst from to σ]ₚ).
 Proof.
   eapply Exp_ind with
-    (PQ := fun l => Forall (fun p => forall from to σ, renamePIDPat from to p.[σ]ₚ =
-       (renamePIDPat from to p).[renamePID_subst from to σ]ₚ) l)
-    (PR := fun l => Forall (fun '(p1, p2) => forall from to σ, renamePIDPat from to p1.[σ]ₚ =
-       (renamePIDPat from to p1).[renamePID_subst from to σ]ₚ /\
-         renamePIDPat from to p2.[σ]ₚ =
-       (renamePIDPat from to p2).[renamePID_subst from to σ]ₚ) l)
-    (PT := fun l => Forall (fun seg => forall from to σ, renamePIDPat from to (seg_val seg).[σ]ₚ =
-       (renamePIDPat from to (seg_val seg)).[renamePID_subst from to σ]ₚ /\
-         renamePIDVal from to (seg_size seg).[σ]ᵥ =
-       (renamePIDVal from to (seg_size seg)).[renamePID_subst from to σ]ᵥ) l)
-    (QV := fun l => Forall (fun e => forall from to σ, renamePIDVal from to e.[σ]ᵥ = 
-       (renamePIDVal from to e).[renamePID_subst from to σ]ᵥ) l)
-    (Q := fun l => Forall (fun e => forall from to σ, renamePID from to e.[σ] = 
-       (renamePID from to e).[renamePID_subst from to σ]) l)
-    (RV := fun l => Forall (fun '(e1, e2) => forall from to σ, renamePIDVal from to e1.[σ]ᵥ = 
-       (renamePIDVal from to e1).[renamePID_subst from to σ]ᵥ /\
-         renamePIDVal from to e2.[σ]ᵥ = 
-       (renamePIDVal from to e2).[renamePID_subst from to σ]ᵥ) l)
-    (R := fun l => Forall (fun '(e1, e2) => forall from to σ, renamePID from to e1.[σ] = 
-       (renamePID from to e1).[renamePID_subst from to σ] /\
-         renamePID from to e2.[σ] = 
-       (renamePID from to e2).[renamePID_subst from to σ]) l)
-    (W := fun l => Forall (fun '(p, g, e) => forall from to σ,
-       map (renamePIDPat from to) (map (substPat σ) p) =
-       map (substPat (renamePID_subst from to σ)) (map (renamePIDPat from to) p) /\
-       renamePID from to g.[σ] =
-       (renamePID from to g).[(renamePID_subst from to σ)] /\
-       renamePID from to e.[σ] = 
-       (renamePID from to e).[(renamePID_subst from to σ)]) l)
-    (Z := fun l => Forall (fun '(n, e) => forall from to σ, renamePID from to e.[σ] = 
-       (renamePID from to e).[(renamePID_subst from to σ)]) l)
-   (VV := fun l => Forall
-      (fun '(id, vl, e) => forall from to σ, renamePID from to e.[σ] = 
-       (renamePID from to e).[(renamePID_subst from to σ)]) l)
-  ; intros.
-  all: cbn; auto.
+    (PQ := Forall (fun p => forall from to σ, renamePIDPat from to p.[σ]ₚ =
+                      (renamePIDPat from to p).[renamePID_subst from to σ]ₚ))
+    (PR := Forall (PBoth (fun p => forall from to σ, renamePIDPat from to p.[σ]ₚ =
+                      (renamePIDPat from to p).[renamePID_subst from to σ]ₚ)))
+    (PT := Forall (fun seg =>
+       (forall from to σ, renamePIDPat from to (seg_val seg).[σ]ₚ =
+                      (renamePIDPat from to (seg_val seg)).[renamePID_subst from to σ]ₚ) /\
+       (forall from to σ, renamePIDVal from to (seg_size seg).[σ]ᵥ =
+                      (renamePIDVal from to (seg_size seg)).[renamePID_subst from to σ]ᵥ)))
+    (QV := Forall (fun e => forall from to σ, renamePIDVal from to e.[σ]ᵥ =
+                      (renamePIDVal from to e).[renamePID_subst from to σ]ᵥ))
+    (Q := Forall (fun e => forall from to σ, renamePID from to e.[σ] =
+                      (renamePID from to e).[renamePID_subst from to σ]))
+    (RV := Forall (PBoth (fun e => forall from to σ, renamePIDVal from to e.[σ]ᵥ =
+                      (renamePIDVal from to e).[renamePID_subst from to σ]ᵥ)))
+    (R := Forall (PBoth (fun e => forall from to σ, renamePID from to e.[σ] =
+                      (renamePID from to e).[renamePID_subst from to σ])))
+    (W := Forall (fun '(pl, g, e) =>
+       Forall (fun p => forall from to σ, renamePIDPat from to p.[σ]ₚ =
+                      (renamePIDPat from to p).[renamePID_subst from to σ]ₚ) pl /\
+       (forall from to σ, renamePID from to g.[σ] =
+                      (renamePID from to g).[renamePID_subst from to σ]) /\
+       (forall from to σ, renamePID from to e.[σ] =
+                      (renamePID from to e).[renamePID_subst from to σ])))
+    (Z := Forall (fun '(_, e) => forall from to σ, renamePID from to e.[σ] =
+                      (renamePID from to e).[renamePID_subst from to σ]))
+    (VV := Forall (fun '(_, _, e) => forall from to σ, renamePID from to e.[σ] =
+                      (renamePID from to e).[renamePID_subst from to σ])).
+  all: intros; cbn; auto.
   1-2: now rewrite H.
   * now break_match_goal.
   * now rewrite H, H0.
-  * f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
-  * f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto. destruct x.
-    specialize (H from to σ) as [H_1 H_2]. cbn. now rewrite H_1, H_2.
-  * unfold renamePID_subst. now destruct σ.
-  * unfold renamePID_subst. destruct n. now destruct σ.
-  * f_equal.
-    - do 2 rewrite map_map. apply map_ext_Forall.
-      rewrite List.Forall_nth in *. intros. eapply (H _ d) in H1. destruct nth, p.
-      rewrite H1. now rewrite length_map, renamePID_upn.
-    - rewrite length_map. now rewrite H0, renamePID_upn.
+  * (* VTuple *)
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H); auto.
+  * (* VMap *)
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy.
+  * (* VVar *)
+    unfold renamePID_subst. now destruct σ.
+  * (* VFunId *)
+    unfold renamePID_subst. destruct n. now destruct σ.
+  * (* VClos *)
+    rewrite length_map, H0, renamePID_upn. f_equal. apply (map_map_Forall _ _ _ _ _ _ H).
+    intros [[? ?] b] Hb. by rewrite Hb, renamePID_upn.
   * now rewrite H, renamePID_upn.
-  * f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
+  * (* EValues *)
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H); auto.
   * now rewrite H, H0.
-  * f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
-  * f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto. destruct x.
-    specialize (H from to σ) as [H_1 H_2]. cbn. now rewrite H_1, H_2.
-  * f_equal.
-    - now rewrite H.
-    - now rewrite H0.
-    - do 2 rewrite map_map. apply map_ext_Forall.
-      induction H1; constructor; auto.
-  * f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
-  * f_equal.
-    - now rewrite H.
-    - do 2 rewrite map_map. apply map_ext_Forall.
-      induction H0; constructor; auto.
-  * f_equal.
-    - now rewrite H.
-    - do 2 rewrite map_map. apply map_ext_Forall.
-      rewrite List.Forall_nth in *. intros. eapply (H0 _ d) in H1. destruct nth, p.
-      destruct (H1 from to σ) as [Hp _].
-      destruct (H1 from to (upn (PatListVars l0) σ)) as [_ [Hg Hb]].
-      rewrite PatListVars_renamePID, renamePID_upn, Hp, Hg, Hb. reflexivity.
-  * rewrite H, H0. now rewrite renamePID_upn.
+  * (* ETuple *)
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H); auto.
+  * (* EMap *)
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy.
+  * (* ECall *)
+    rewrite H, H0. f_equal. apply (map_map_Forall _ _ _ _ _ _ H1); auto.
+  * (* EPrimOp *)
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H); auto.
+  * (* EApp *)
+    rewrite H. f_equal. apply (map_map_Forall _ _ _ _ _ _ H0); auto.
+  * (* ECase *)
+    rewrite H. f_equal. apply (map_map_Forall _ _ _ _ _ _ H0).
+    intros [[ps g] b] (Hps & Hg & Hb). cbn.
+    rewrite PatListVars_renamePID, Hg, Hb, renamePID_upn. f_equal. f_equal.
+    apply (map_map_Forall _ _ _ _ _ _ Hps); auto.
+  * now rewrite H, H0, renamePID_upn.
   * now rewrite H, H0.
-  * f_equal.
-    - do 2 rewrite map_map. apply map_ext_Forall.
-      rewrite List.Forall_nth in *. intros. eapply (H0 _ d) in H1. destruct nth.
-      rewrite (H1 _ _ _). now rewrite renamePID_upn, length_map.
-    - rewrite H. now rewrite length_map, renamePID_upn.
-  * rewrite H, H0, H1. now repeat rewrite renamePID_upn.
+  * (* ELetRec *)
+    rewrite length_map, H, renamePID_upn. f_equal. apply (map_map_Forall _ _ _ _ _ _ H0).
+    intros [? b] Hb. by rewrite Hb, renamePID_upn.
+  * now rewrite H, H0, H1, !renamePID_upn.
   * (* EBin *)
-    f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H); auto.
   * (* ESeg *)
-    destruct seg as [v s u t sg en]. cbn in *. rewrite H, H0. reflexivity.
+    destruct seg as [v s u t sg en]. cbn in *. by rewrite H, H0.
   * (* PCons *)
     now rewrite H, H0.
   * (* PTuple *)
-    f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H); auto.
   * (* PMap *)
-    f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto. destruct x.
-    specialize (H from to σ) as [H_1 H_2]. cbn. now rewrite H_1, H_2.
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy.
   * (* PBin *)
-    f_equal. do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
-    destruct x as [v s u t sg en]. specialize (H from to σ) as [H_1 H_2]. cbn in *.
-    now rewrite H_1, H_2.
-  * (* clauses of ECase *)
-    constructor; [|assumption].
-    intros from to σ. split; [|split]; [| apply H0 | apply H1].
-    do 2 rewrite map_map. apply map_ext_Forall.
-    induction H; constructor; auto.
+    f_equal. apply (map_map_Forall _ _ _ _ _ _ H).
+    intros [v s u t sg en] [Hv Hs]. cbn in *. by rewrite Hv, Hs.
 Qed.
 
 (** PID renaming in a substituted expression is substituting the renamed
@@ -905,56 +842,22 @@ Proof.
   valinduction; try destruct v'; intros; simpl; auto.
   all: try now destruct Nat.eqb eqn:P.
   * repeat break_match_goal; auto.
-  * erewrite IHv1, IHv2.
-    break_match_goal; erewrite renamePID_Val_eqb_alt in Heqb; now rewrite Heqb.
-  * revert l0. induction IHv; destruct l0; simpl; auto.
-    break_match_goal; erewrite renamePID_Val_eqb_alt in Heqb; rewrite Heqb; specialize (IHIHv l0).
-    all: repeat rewrite length_map in *.
-    - rewrite Bool.orb_lazy_alt, Bool.andb_lazy_alt in IHIHv.
-      repeat break_match_hyp; auto.
-      + apply Nat.ltb_lt, Nat.succ_lt_mono, Nat.ltb_lt in Heqb0.
-        rewrite Heqb0. auto.
-      + apply Nat.ltb_nlt in Heqb0.
-        assert (~S (length l) < S (length l0)) by lia.
-        apply Nat.ltb_nlt in H0. rewrite H0. simpl. now rewrite IHIHv.
-    - rewrite Bool.orb_lazy_alt, Bool.andb_lazy_alt in IHIHv.
-      repeat break_match_hyp; auto.
-      + apply Nat.ltb_lt, Nat.succ_lt_mono, Nat.ltb_lt in Heqb0.
-        rewrite Heqb0. auto.
-      + apply Nat.ltb_nlt in Heqb0.
-        assert (~S (length l) < S (length l0)) by lia.
-        apply Nat.ltb_nlt in H0. rewrite H0. simpl.
-        apply H.
-  * repeat rewrite length_map. do 3 f_equal. 2: f_equal.
-    (* prove separately, by induction that list_eqb and list_less are preserved *)
-    {
-      revert l0. induction IHv; intros; destruct l0; simpl.
-      * reflexivity.
-      * by destruct p.
-      * by destruct x.
-      * destruct p, x. inv H. simpl in *.
-        rewrite <- H0.
-        rewrite <- renamePID_Val_eqb_alt.
-        rewrite IHIHv.
-        reflexivity.
+  * by rewrite <- renamePID_Val_eqb_alt, <- IHv1, <- IHv2.
+  * rewrite !length_map. do 2 f_equal.
+    revert l0. induction IHv as [|x l Hx _ IH]; intros [|x' l0]; simpl; try reflexivity.
+    by rewrite <- renamePID_Val_eqb_alt, <- IH, <- Hx.
+  * rewrite !length_map. do 3 f_equal; [|f_equal].
+    (* the keys are equal *)
+    2: {
+      clear IHv. revert l0.
+      induction l as [|[x y] l IH]; intros [|[x' y'] l0]; simpl; try reflexivity.
+      by rewrite <- renamePID_Val_eqb_alt, IH.
     }
-    {
-      revert l0. clear IHv. induction l; destruct l0; simpl.
-      1-3: reflexivity.
-      destruct a,p. simpl.
-      by rewrite <- renamePID_Val_eqb_alt, IHl.
-    }
-    { (* basically the same as the 1st goal *)
-      revert l0. induction IHv; intros; destruct l0; simpl.
-      * reflexivity.
-      * by destruct p.
-      * by destruct x.
-      * destruct p, x. inv H. simpl in *.
-        rewrite <- H1.
-        rewrite <- renamePID_Val_eqb_alt.
-        rewrite IHIHv.
-        reflexivity.
-    }
+    (* the keys (first goal) and the values (second goal) are ordered *)
+    all: revert l0; induction IHv as [|[x y] l [Hx Hy] _ IH];
+      intros [|[x' y'] l0]; simpl in *; try reflexivity.
+    - by rewrite <- renamePID_Val_eqb_alt, IH, <- Hx.
+    - by rewrite <- renamePID_Val_eqb_alt, IH, <- Hy.
 Qed.
 
 (** PID renaming commutes with the normalisation of maps. *)
@@ -995,123 +898,90 @@ Tactic Notation "destruct_pid_equality" "as" ident(EQ) :=
   | |- context [if ?a =? ?b then _ else _] => destruct (a =? b) eqn:EQ
   end.
 
+(** Case-splits on the constructor of the value `v`, and solves the goals which
+    can be decided by computation (`reflexivity`), potentially after checking
+    whether a PID is the renamed one. *)
+Tactic Notation "destruct_bif_arg" constr(v) :=
+  destruct v as [|[?a|?z]|?p|?v1 ?v2|?l|?l|?x|?n|?ext ?id ?vl ?e|?b]; simpl;
+  try reflexivity; try (destruct_pid_equality; reflexivity).
+
 (** Evaluating an arithmetic BIF on renamed arguments gives the renamed
     result. *)
 Lemma renamePID_eval_arith :
-  forall m f vs r,
-    eval_arith m f vs = r ->
-    forall from to,
-      eval_arith m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_arith m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_arith m f vs).
 Proof.
-  intros. unfold eval_arith in *. break_match_goal; inv H.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct v; simpl; try reflexivity.
-  all: try destruct l; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: try now (destruct vs; simpl; try reflexivity).
-  all: try destruct v; simpl; try reflexivity.
-  all: try destruct_pid_equality as EQ; try reflexivity.
-  all: try destruct l; simpl; try rewrite EQ; try reflexivity.
-  all: try destruct vs; simpl; try rewrite EQ; try reflexivity.
-  all: try destruct (Nat.eqb from p) eqn:EQ2; try reflexivity.
-  all: destruct x0; try reflexivity.
+  intros. unfold eval_arith.
+  destruct vs as [|v1 [|v2 [|v3 vs]]]; case_match; simpl; try reflexivity.
+  all: destruct_bif_arg v1.
+  all: destruct_bif_arg v2.
+  all: by destruct z0.
 Qed.
 
 (** Evaluating a logical BIF on renamed arguments gives the renamed
     result. *)
 Lemma renamePID_eval_logical :
-  forall m f vs r,
-    eval_logical m f vs = r ->
-    forall from to,
-      eval_logical m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_logical m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_logical m f vs).
 Proof.
-  intros. unfold eval_logical in *. break_match_goal; inv H; try reflexivity; clear Heqb.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: try destruct vs; simpl; try reflexivity.
-  all: repeat break_match_goal.
-  all: try reflexivity.
-  all: try erewrite (renamePID_Val_eqb_alt _ _ from to) in Heqb6;
-       simpl in *; try congruence.
-  all: try erewrite (renamePID_Val_eqb_alt _ _ from to) in Heqb5;
-       simpl in *; try congruence.
-  all: try erewrite (renamePID_Val_eqb_alt _ _ from to) in Heqb4;
-       simpl in *; try congruence.
-  all: try erewrite (renamePID_Val_eqb_alt _ _ from to) in Heqb3;
-       simpl in *; try congruence.
-  all: try erewrite (renamePID_Val_eqb_alt _ _ from to) in Heqb2;
-       simpl in *; try congruence.
-  all: try erewrite (renamePID_Val_eqb_alt _ _ from to) in Heqb1;
-       simpl in *; try congruence.
-  all: try erewrite (renamePID_Val_eqb_alt _ _ from to) in Heqb0;
-       simpl in *; try congruence.
+  intros. unfold eval_logical.
+  assert (Htrue : forall v, v.⟦from ↦ to⟧ᵥ =ᵥ VLit "true"%string = v =ᵥ VLit "true"%string)
+    by (intros v; symmetry; exact (renamePID_Val_eqb_alt v (VLit "true"%string) from to)).
+  assert (Hfalse : forall v, v.⟦from ↦ to⟧ᵥ =ᵥ VLit "false"%string = v =ᵥ VLit "false"%string)
+    by (intros v; symmetry; exact (renamePID_Val_eqb_alt v (VLit "false"%string) from to)).
+  destruct vs as [|v1 [|v2 [|v3 vs]]]; case_match; cbn [map];
+    rewrite ?Htrue, ?Hfalse; repeat case_match; reflexivity.
 Qed.
 
 (** Evaluating an equality BIF on renamed arguments gives the renamed
     result. *)
 Lemma renamePID_eval_equality :
-  forall m f vs r,
-    eval_equality m f vs = r ->
-    forall from to,
-      eval_equality m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_equality m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_equality m f vs).
 Proof.
-  intros. unfold eval_equality in *. break_match_goal; inv H; try reflexivity; clear Heqb.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct Val_eqb eqn:P; erewrite <- renamePID_Val_eqb_alt in P; rewrite P.
-  all: reflexivity.
+  intros. unfold eval_equality.
+  destruct vs as [|v1 [|v2 [|v3 vs]]]; case_match; cbn [map];
+    rewrite <- ?renamePID_Val_eqb_alt; repeat case_match; reflexivity.
 Qed.
 
 (** Evaluating a comparison BIF on renamed arguments gives the renamed
     result. *)
 Lemma renamePID_eval_cmp :
-  forall m f vs r,
-    eval_cmp m f vs = r ->
-    forall from to,
-      eval_cmp m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_cmp m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_cmp m f vs).
 Proof.
-  intros. unfold eval_cmp in *. break_match_goal; inv H; try reflexivity; clear Heqb.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct Val_ltb eqn:P; erewrite <- renamePID_Val_ltb in P; rewrite P.
-  all: try reflexivity.
-  all: simpl in *.
-  all: destruct Val_eqb eqn:P0; erewrite <- renamePID_Val_eqb_alt in P0; rewrite P0.
-  all: try reflexivity.
+  intros. unfold eval_cmp.
+  destruct vs as [|v1 [|v2 [|v3 vs]]]; case_match; cbn [map];
+    rewrite <- ?renamePID_Val_eqb_alt, <- ?renamePID_Val_ltb;
+    repeat case_match; reflexivity.
 Qed.
 
 (** Evaluating `hd` or `tl` on a renamed argument gives the renamed
     result. *)
 Lemma renamePID_eval_hd_tl :
-  forall m f vs r,
-    eval_hd_tl m f vs = r ->
-    forall from to,
-      eval_hd_tl m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_hd_tl m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_hd_tl m f vs).
 Proof.
-  intros. unfold eval_hd_tl in *. break_match_goal; inv H; try reflexivity; clear Heqb.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct v; try reflexivity; simpl; destruct Nat.eqb; try reflexivity.
+  intros. unfold eval_hd_tl.
+  destruct vs as [|v1 [|v2 vs]]; case_match; simpl; try reflexivity.
+  all: destruct_bif_arg v1.
 Qed.
 
 (** Evaluating a bitstring size BIF on renamed arguments gives the renamed
     result. *)
 Lemma renamePID_eval_bin_size :
-  forall m f vs r,
-    eval_bin_size m f vs = r ->
-    forall from to,
-      eval_bin_size m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_bin_size m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_bin_size m f vs).
 Proof.
-  intros. unfold eval_bin_size in *.
-  rewrite <- H. clear H.
-  case_match; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct v; simpl; try reflexivity.
-  all: try (destruct (from =? p); reflexivity).
-  all: try (repeat case_match; reflexivity).
+  intros. unfold eval_bin_size.
+  destruct vs as [|v1 [|v2 vs]]; case_match; simpl; try reflexivity.
+  all: destruct_bif_arg v1.
 Qed.
 
 (** PID renaming commutes with converting meta-level lists to Core Erlang
@@ -1132,18 +1002,13 @@ Qed.
 (** Evaluating a bitstring-to-list conversion BIF on renamed arguments gives
     the renamed result. *)
 Lemma renamePID_eval_bin_to_list :
-  forall m f vs r,
-    eval_bin_to_list m f vs = r ->
-    forall from to,
-      eval_bin_to_list m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_bin_to_list m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_bin_to_list m f vs).
 Proof.
-  intros. unfold eval_bin_to_list in *.
-  rewrite <- H. clear H.
-  case_match; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct v; simpl; try reflexivity.
-  all: try (destruct (from =? p); reflexivity).
+  intros. unfold eval_bin_to_list.
+  destruct vs as [|v1 [|v2 vs]]; case_match; simpl; try reflexivity.
+  all: destruct_bif_arg v1.
   * destruct (_ =? 0)%N; simpl; [|reflexivity].
     now rewrite renamePID_meta_to_cons, renamePID_map_lit_integer.
   * rewrite renamePID_meta_to_cons, map_app, renamePID_map_lit_integer.
@@ -1153,57 +1018,41 @@ Qed.
 (** Evaluating a type checking BIF on renamed arguments gives the renamed
     result. *)
 Lemma renamePID_eval_check :
-  forall m f vs r,
-    eval_check m f vs = r ->
-    forall from to,
-      eval_check m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_check m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_check m f vs).
 Proof.
-  intros. unfold eval_check in *. break_match_goal; inv H; try reflexivity; clear Heqb.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct v; try reflexivity.
-  all: simpl in *; try destruct l; try reflexivity.
-  all: try destruct (Nat.eqb from p) eqn:E1; try reflexivity.
-  1-2: case_match; reflexivity.
-  all: destruct v0; try (destruct l); simpl.
-  all: destruct vs; simpl; try reflexivity.
-  all: repeat (simpl; match goal with
-       | |- context [if ?a =? ?q then _ else _] =>
-           let E := fresh "E" in destruct (a =? q) eqn:E; try rewrite E
-       | |- context [if (?x <? 0)%Z then _ else _] =>
-           let E := fresh "E" in destruct (x <? 0)%Z eqn:E; try rewrite E
-       end).
-  all: simpl; try reflexivity.
-  all: try discriminate.
-  all: try congruence.
-  all: try (destruct l0; simpl).
-  all: repeat (simpl; match goal with
-       | |- context [if (?x <? 0)%Z then _ else _] => destruct (x <? 0)%Z
-       | |- context [if (?x =? ?y)%Z then _ else _] => destruct (x =? y)%Z
-       end).
-  all: simpl; try reflexivity.
+  intros. unfold eval_check.
+  assert (Htrue : forall v, v.⟦from ↦ to⟧ᵥ =ᵥ VLit "true"%string = v =ᵥ VLit "true"%string)
+    by (intros v; symmetry; exact (renamePID_Val_eqb_alt v (VLit "true"%string) from to)).
+  assert (Hfalse : forall v, v.⟦from ↦ to⟧ᵥ =ᵥ VLit "false"%string = v =ᵥ VLit "false"%string)
+    by (intros v; symmetry; exact (renamePID_Val_eqb_alt v (VLit "false"%string) from to)).
+  destruct vs as [|v1 [|v2 [|v3 vs]]]; case_match; cbn [map];
+    rewrite ?Htrue, ?Hfalse; try reflexivity.
+  (* is_boolean *)
+  4: by case_match.
+  all: destruct_bif_arg v1.
+  (* is_binary *)
+  1: by case_match.
+  (* is_function/2 *)
+  all: destruct_bif_arg v2.
+  all: try (repeat destruct_pid_equality; reflexivity).
+  all: destruct (_ <? 0)%Z; simpl; try destruct_pid_equality; try reflexivity.
+  by case_match.
 Qed.
 
 (** Evaluating `fun_info` on renamed arguments gives the renamed result. *)
 Lemma renamePID_eval_funinfo :
-  forall vs r,
-    eval_funinfo vs = r ->
-    forall from to,
-      eval_funinfo (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall vs from to,
+    eval_funinfo (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_funinfo vs).
 Proof.
-  intros. unfold eval_funinfo in *.
-  all: destruct vs; simpl; try reflexivity.
-  * now inv H.
-  * destruct v; cbn.
-    all: destruct vs; simpl.
-    all: try destruct vs; simpl.
-    all: try now inversion H.
-    all: try destruct (Nat.eqb from p) eqn:P; try now inversion H.
-    inv H; cbn; destruct Nat.eqb; cbn; try reflexivity; try congruence.
-    inv H; cbn; destruct Nat.eqb; cbn; try reflexivity; try congruence.
-    break_match_hyp; erewrite renamePID_Val_eqb_alt in Heqb; rewrite Heqb.
-    now inv H.
-    now inv H.
+  intros. unfold eval_funinfo.
+  destruct vs as [|v1 [|v2 [|v3 vs]]]; simpl; try reflexivity.
+  all: destruct_bif_arg v1.
+  assert (Harity : v2.⟦from ↦ to⟧ᵥ =ᵥ VLit "arity"%string = v2 =ᵥ VLit "arity"%string)
+    by (symmetry; exact (renamePID_Val_eqb_alt v2 (VLit "arity"%string) from to)).
+  rewrite Harity. case_match; reflexivity.
 Qed.
 
 (** PID renaming does not change whether a value is a proper list. *)
@@ -1229,119 +1078,91 @@ Proof.
   - rewrite IHn. destruct split_cons as [[l1 l2]|]; reflexivity.
 Qed.
 
+(** PID renaming commutes with `eval_append`. *)
+Lemma renamePID_eval_append : forall v1 v2 from to,
+  eval_append v1.⟦from ↦ to⟧ᵥ v2.⟦from ↦ to⟧ᵥ = renamePIDRed from to (eval_append v1 v2).
+Proof.
+  induction v1; intros; simpl; try reflexivity.
+  * destruct_pid_equality; reflexivity.
+  * rewrite IHv1_2. destruct eval_append as [| [|? []] | [[? ?] ?] |]; reflexivity.
+Qed.
+
+(** PID renaming commutes with `subtract_elem`. *)
+Lemma renamePID_subtract_elem : forall v1 v2 from to,
+  subtract_elem v1.⟦from ↦ to⟧ᵥ v2.⟦from ↦ to⟧ᵥ = (subtract_elem v1 v2).⟦from ↦ to⟧ᵥ.
+Proof.
+  induction v1; intros; simpl; try reflexivity.
+  * by destruct_pid_equality.
+  * rewrite <- !renamePID_Val_eqb_alt. case_match; [reflexivity|].
+    by rewrite IHv1_2.
+Qed.
+
+(** PID renaming commutes with `eval_subtract`. *)
+Lemma renamePID_eval_subtract : forall v2 v1 from to,
+  eval_subtract v1.⟦from ↦ to⟧ᵥ v2.⟦from ↦ to⟧ᵥ = renamePIDRed from to (eval_subtract v1 v2).
+Proof.
+  induction v2; intros; simpl; rewrite ?andb_false_r; simpl;
+    try destruct_pid_equality; simpl; rewrite ?andb_false_r; try reflexivity.
+  * rewrite <- renamePID_is_shallow_proper_list. by case_match.
+  * rewrite <- !renamePID_is_shallow_proper_list. case_match; [|reflexivity].
+    by rewrite renamePID_subtract_elem, IHv2_2.
+Qed.
+
 (** Evaluating a list transformation BIF (`++`, `--`, `split`) on renamed
     arguments gives the renamed result. *)
 Lemma renamePID_eval_transform_list :
-  forall m f vs r,
-    eval_transform_list m f vs = r ->
-    forall from to,
-      eval_transform_list m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_transform_list m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_transform_list m f vs).
 Proof.
-  intros. unfold eval_transform_list in *. break_match_goal; inv H; try reflexivity; clear Heqb.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  {
-    generalize dependent v0. induction v; simpl; intros; auto.
-    all: try destruct_pid_equality as Heq; try reflexivity.
-    rewrite IHv2. destruct eval_append; simpl; try reflexivity.
-    * destruct vs; simpl; try reflexivity.
-      destruct vs; try reflexivity.
-    * destruct e, p. reflexivity.
-  }
-  {
-    (* eval_subtract *)
-    revert v0 from to v. induction v0; destruct v; simpl.
-    all: try reflexivity.
-    all: try destruct (Nat.eqb from p) eqn:P; eqb_to_eq; subst; simpl.
-    all: try reflexivity.
-    all: try destruct (Nat.eqb p p0) eqn:P1; eqb_to_eq; subst; simpl.
-    all: try reflexivity.
-    all: try destruct (Nat.eqb from p0) eqn:P2; eqb_to_eq; subst; simpl.
-    all: try reflexivity.
-    all: repeat rewrite andb_false_r; try reflexivity.
-    3-4: simpl; try by rewrite Nat.eqb_refl.
-    3: case_match; eqb_to_eq; subst; try reflexivity.
-    3: congruence.
-    all: repeat rewrite <- renamePID_is_shallow_proper_list.
-    1: case_match; simpl; try reflexivity.
-    1: simpl; by rewrite Nat.eqb_refl.
-    1: case_match; simpl; try reflexivity.
-    1: specialize (IHv0_2 from to VNil); simpl in *; by rewrite IHv0_2.
-    (* inductive case *)
-    case_match.
-    2: reflexivity.
-    repeat rewrite <- renamePID_Val_eqb_alt. case_match.
-    1: by rewrite IHv0_2.
-    simpl. rewrite <- IHv0_2. simpl.
-    f_equal. f_equal.
-    (* subtract_elem *)
-    clear. revert v0_1. induction v2; intros; simpl; try reflexivity.
-    * by case_match.
-    * repeat rewrite <- renamePID_Val_eqb_alt. case_match. reflexivity.
-      rewrite IHv2_2. by simpl.
-  }
-  {
-    (* eval_split *)
-    destruct v; simpl; try reflexivity.
-    2: destruct (_ =? _); reflexivity.
-    destruct l; simpl; try reflexivity.
-    rewrite renamePID_split_cons.
-    destruct v0; simpl; try reflexivity.
-    all: try (destruct (_ =? _); reflexivity).
-    all: destruct (_ <? 0)%Z; simpl; try reflexivity.
-    all: destruct split_cons as [[l1 l2]|]; reflexivity.
-  }
+  intros. unfold eval_transform_list.
+  destruct vs as [|v1 [|v2 [|v3 vs]]]; case_match; simpl; try reflexivity.
+  * apply renamePID_eval_append.
+  * apply renamePID_eval_subtract.
+  * (* eval_split *)
+    destruct_bif_arg v1. rewrite renamePID_split_cons.
+    destruct_bif_arg v2.
+    all: case_match; simpl; try reflexivity.
+    all: by destruct split_cons as [[l1 l2]|].
 Qed.
 
 (** Evaluating `element` or `setelement` on renamed arguments gives the
     renamed result. *)
 Lemma renamePID_eval_elem_tuple :
-  forall m f vs r,
-    eval_elem_tuple m f vs = r ->
-    forall from to,
-      eval_elem_tuple m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_elem_tuple m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_elem_tuple m f vs).
 Proof.
-  intros. unfold eval_elem_tuple in *.
-  break_match_goal; inv H; try reflexivity; clear Heqb.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct v; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: try destruct vs; simpl; try reflexivity.
-  all: try destruct_pid_equality as Heq; try reflexivity.
-  all: try destruct vs; simpl; try reflexivity.
-  9-10: now rewrite Heq.
-  all: try destruct l; simpl; try reflexivity.
-  all: try destruct v; simpl; try reflexivity.
-  all: try destruct_pid_equality as Heq; try reflexivity.
-  all: destruct x; try reflexivity.
-  all: remember (Nat.pred (Pos.to_nat p)) as n; clear Heqn.
-  * rewrite nth_error_map. destruct nth_error; simpl; try reflexivity.
-  * rewrite replace_nth_error_map. now destruct replace_nth_error.
+  intros. unfold eval_elem_tuple.
+  destruct vs as [|v1 [|v2 [|v3 [|v4 vs]]]]; case_match; simpl; try reflexivity.
+  all: destruct_bif_arg v1.
+  all: destruct_bif_arg v2.
+  all: destruct z; simpl; try reflexivity.
+  * rewrite nth_error_map. by destruct nth_error.
+  * rewrite replace_nth_error_map. by destruct replace_nth_error.
+Qed.
+
+(** PID renaming commutes with converting Core Erlang lists to meta-level
+    lists. *)
+Lemma renamePID_mk_list : forall v from to,
+  mk_list (renamePIDVal from to v) = option_map (map (renamePIDVal from to)) (mk_list v).
+Proof.
+  induction v; intros; simpl; try reflexivity.
+  * now destruct Nat.eqb.
+  * rewrite IHv2. destruct (mk_list v2); reflexivity.
 Qed.
 
 (** Evaluating a list-tuple conversion BIF on renamed arguments gives the
     renamed result. *)
 Lemma renamePID_eval_list_tuple :
-  forall m f vs r,
-    eval_list_tuple m f vs = r ->
-    forall from to,
-      eval_list_tuple m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_list_tuple m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_list_tuple m f vs).
 Proof.
-  intros. unfold eval_list_tuple in *.
-  break_match_goal; inv H; try reflexivity; clear Heqb.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  * destruct v; simpl; try reflexivity.
-    break_match_goal; reflexivity.
-    induction l; simpl; auto.
-    inv IHl. now rewrite H0.
-  * induction v; simpl; try reflexivity.
-    destruct Nat.eqb; reflexivity.
-    destruct v2; try reflexivity; simpl.
-    1: destruct Nat.eqb; simpl; reflexivity.
-    clear IHv1. simpl in IHv2.
-    break_match_hyp; break_match_hyp; inv IHv2; try reflexivity.
+  intros. unfold eval_list_tuple.
+  destruct vs as [|v1 [|v2 vs]]; case_match; simpl; try reflexivity.
+  * destruct_bif_arg v1. by rewrite <- renamePID_meta_to_cons.
+  * rewrite renamePID_mk_list. by destruct mk_list.
 Qed.
 
 (** PID renaming does not change character lists. *)
@@ -1378,92 +1199,63 @@ Qed.
 
 (** Evaluating a conversion BIF of `eval_convert` (e.g., `list_to_atom`) on
     renamed arguments gives the renamed result and side effect. *)
-Lemma renamePID_convert_atom :
-  forall m f vs r eff,
-    eval_convert m f vs = (r, eff) ->
-    forall from to,
-      eval_convert m f (map (renamePIDVal from to) vs) =
-      (renamePIDRed from to r, fmap (fun x => (fst x, map (renamePIDVal from to) (snd x))) eff).
+Lemma renamePID_eval_convert :
+  forall m f vs from to,
+    eval_convert m f (map (renamePIDVal from to) vs) =
+    (renamePIDRed from to (fst (eval_convert m f vs)),
+     fmap (fun e => (fst e, map (renamePIDVal from to) (snd e))) (snd (eval_convert m f vs))).
 Proof.
-  intros. unfold eval_convert in *.
-  break_match_goal; inv H; try reflexivity; clear Heqb.
-  all: destruct vs; simpl; try reflexivity.
-  1,3: inv H1; cbn; reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  2: inv H1; cbn; reflexivity.
-  * rewrite <- renamePID_mk_ascii_list.
-    case_match; inv H1; cbn; reflexivity.
-  * destruct v; simpl; inv H1; try reflexivity.
-    - destruct l; simpl; inv H0; try reflexivity.
-      simpl. by rewrite renamePID_string_to_vcons.
-    - simpl. destruct (from =? p) eqn:P; try reflexivity.
-  * destruct v; try (destruct l); simpl in H1 |- *.
-    all: destruct v0; try (destruct l); simpl in H1 |- *.
-    all: destruct vs; simpl in H1 |- *; try (inv H1; reflexivity).
-    all: repeat (simpl; match goal with
-         | |- context [if ?a =? ?q then _ else _] => destruct (a =? q) eqn:?
-         | |- context [if negb ?c then _ else _] =>
-             let E := fresh "E" in destruct c eqn:E; try rewrite E in H1
-         end).
-    all: simpl in H1; inv H1; simpl; try reflexivity.
-    all: try rewrite renamePID_string_to_vcons.
-    all: repeat match goal with H : (_ =? _)%nat = _ |- _ => rewrite ?H; clear H end.
-    all: simpl; try reflexivity.
+  intros. unfold eval_convert.
+  destruct vs as [|v1 [|v2 [|v3 vs]]]; case_match; simpl; try reflexivity.
+  (* list_to_atom *)
+  1: { rewrite <- renamePID_mk_ascii_list. by case_match. }
+  all: destruct_bif_arg v1.
+  all: try destruct_bif_arg v2.
+  * (* integer_to_list/1 *)
+    by rewrite renamePID_string_to_vcons.
+  * (* integer_to_list/2 *)
+    case_match; simpl; [reflexivity|]. by rewrite renamePID_string_to_vcons.
 Qed.
 
 (** Evaluating `length` on a renamed argument gives the renamed result. *)
 Lemma renamePID_eval_length :
-  forall vs r,
-    eval_length vs = r ->
-    forall from to,
-      eval_length (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall vs from to,
+    eval_length (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_length vs).
 Proof.
-  intros. unfold eval_length in *.
-  rewrite <- H. clear H.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  induction v; simpl; try reflexivity.
-  1: destruct Nat.eqb; reflexivity.
-  clear IHv1. destruct (_ v2.⟦from ↦ to⟧ᵥ) eqn:P.
-  break_match_hyp. all: inv IHv2.
-  * simpl. reflexivity.
-  * break_match_hyp; inv H0. reflexivity.
+  intros. unfold eval_length.
+  destruct vs as [|v1 [|v2 vs]]; simpl; try reflexivity.
+  assert (Hlen : len v1.⟦from ↦ to⟧ᵥ = len v1). {
+    clear. induction v1; simpl; try reflexivity.
+    * by destruct_pid_equality.
+    * by rewrite IHv1_2.
+  }
+  rewrite Hlen. by case_match.
 Qed.
 
 (** Evaluating `tuple_size` on a renamed argument gives the renamed
     result. *)
 Lemma renamePID_eval_tuple_size :
-  forall vs r,
-    eval_tuple_size vs = r ->
-    forall from to,
-      eval_tuple_size (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall vs from to,
+    eval_tuple_size (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_tuple_size vs).
 Proof.
-  intros. unfold eval_tuple_size in *.
-  rewrite <- H. clear H.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct vs; simpl; try reflexivity.
-  all: destruct v; try reflexivity.
-  all: simpl.
-  2: now rewrite length_map.
-  all: now destruct Nat.eqb.
+  intros. unfold eval_tuple_size.
+  destruct vs as [|v1 [|v2 vs]]; simpl; try reflexivity.
+  all: destruct_bif_arg v1.
+  by rewrite length_map.
 Qed.
 
 (** Evaluating an IO BIF on renamed arguments gives the renamed result and
     the renamed side effect. *)
 Lemma renamePID_eval_io :
-  forall m f vs r eff',
-    eval_io m f vs = (r, eff') ->
-    forall from to,
-      eval_io m f (map (renamePIDVal from to) vs) =
-        (renamePIDRed from to r, fmap (fun e => (fst e, map (renamePIDVal from to) (snd e))) eff').
+  forall m f vs from to,
+    eval_io m f (map (renamePIDVal from to) vs) =
+    (renamePIDRed from to (fst (eval_io m f vs)),
+     fmap (fun e => (fst e, map (renamePIDVal from to) (snd e))) (snd (eval_io m f vs))).
 Proof.
-  intros. unfold eval_io in *. break_match_goal; inv H; clear Heqb; try reflexivity.
-  all: rewrite length_map.
-  all: destruct vs; simpl; try reflexivity.
-  all: try destruct vs; simpl; try reflexivity.
-  all: try destruct vs; simpl; try reflexivity.
-  all: simpl in H1; inv H1; try reflexivity.
-  all: simpl; rewrite map_app; reflexivity.
+  intros. unfold eval_io.
+  destruct vs as [|v1 [|v2 [|v3 vs]]]; case_match; reflexivity.
 Qed.
 
 (** Concurrent BIFs: in the sequential semantics, they only raise `undef`
@@ -1474,10 +1266,8 @@ Lemma renamePID_eval_concurrent :
     forall from to,
       eval_concurrent m f (map (renamePIDVal from to) vs) = Some (class, renamePIDVal from to reas, renamePIDVal from to det).
 Proof.
-  intros. unfold eval_concurrent in *. break_match_goal; inv H; clear Heqb; try reflexivity.
-  all: destruct vs; inv H1; simpl; try reflexivity.
-  all: destruct vs; inv H0; simpl; try reflexivity.
-  all: destruct vs; inv H1; simpl; try reflexivity.
+  intros * Heval from to. unfold eval_concurrent in *.
+  destruct vs as [|v1 [|v2 [|v3 vs]]]; case_match; by inv Heval.
 Qed.
 
 (** Evaluating an exception raising BIF (`error`, `exit`, `throw`) on renamed
@@ -1488,11 +1278,8 @@ Lemma renamePID_eval_error :
     forall from to,
       eval_error m f (map (renamePIDVal from to) vs) = Some (class, renamePIDVal from to reas, renamePIDVal from to det).
 Proof.
-  intros. unfold eval_error in *. break_match_goal; inv H; clear Heqb; try reflexivity.
-  all: destruct vs; inv H1; simpl; try reflexivity.
-  all: destruct vs; inv H0; simpl; try reflexivity.
-  all: destruct vs; inv H1; simpl; try reflexivity.
-  all: destruct vs; inv H0; simpl; try reflexivity.
+  intros * Heval from to. unfold eval_error in *.
+  destruct vs as [|v1 [|v2 [|v3 [|v4 vs]]]]; case_match; by inv Heval.
 Qed.
 
 (** PID renaming commutes with `map_put`. *)
@@ -1519,16 +1306,6 @@ Proof.
   destruct (k =ᵥ k'); simpl; auto.
 Qed.
 
-(** PID renaming commutes with converting Core Erlang lists to meta-level
-    lists. *)
-Lemma renamePID_mk_list : forall v from to,
-  mk_list (renamePIDVal from to v) = option_map (map (renamePIDVal from to)) (mk_list v).
-Proof.
-  induction v; intros; simpl; try reflexivity.
-  * now destruct Nat.eqb.
-  * rewrite IHv2. destruct (mk_list v2); reflexivity.
-Qed.
-
 (** PID renaming commutes with inserting a list of keys into a map. *)
 Lemma renamePID_fold_map_put : forall l value from to m,
   map (λ '(x, y), (x .⟦ from ↦ to ⟧ᵥ, y .⟦ from ↦ to ⟧ᵥ))
@@ -1542,29 +1319,26 @@ Qed.
 
 (** Evaluating a map BIF on renamed arguments gives the renamed result. *)
 Lemma renamePID_eval_map_bifs :
-  forall m f vs r,
-    eval_map_bifs m f vs = r ->
-    forall from to,
-      eval_map_bifs m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_map_bifs m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_map_bifs m f vs).
 Proof.
-  intros. unfold eval_map_bifs in *.
-  rewrite <- H. clear H.
+  intros. unfold eval_map_bifs.
   case_match; try reflexivity.
-  1: { destruct vs as [|k [|mp [|d [|d2 ds]]]]; simpl; try reflexivity.
-    - destruct mp; simpl; try reflexivity; try (destruct Nat.eqb; reflexivity).
-      rewrite renamePID_map_get. destruct map_get; reflexivity.
-    - destruct mp; simpl; try reflexivity; try (destruct Nat.eqb; reflexivity).
-      rewrite renamePID_map_get. destruct map_get; reflexivity. }
-  1: { destruct vs as [|k [|v [|mp [|d ds]]]]; simpl; try reflexivity.
-    destruct mp; simpl; try reflexivity; try (destruct Nat.eqb; reflexivity).
-    now rewrite renamePID_map_put. }
-  1: { destruct vs as [|mp [|d ds]]; simpl; try reflexivity.
-    - destruct mp; simpl; try reflexivity; try (destruct Nat.eqb; reflexivity).
-      now rewrite length_map.
-    - destruct mp; simpl; try reflexivity; try (destruct Nat.eqb; reflexivity). }
-  1: { destruct vs as [|ks [|v [|d ds]]]; simpl; try reflexivity.
-    rewrite renamePID_mk_list. destruct (mk_list ks); simpl; try reflexivity.
-    rewrite renamePID_fold_map_put. reflexivity. }
+  * (* get *)
+    destruct vs as [|k [|mp [|d [|d2 ds]]]]; simpl; try reflexivity.
+    all: destruct_bif_arg mp.
+    all: rewrite renamePID_map_get; by destruct map_get.
+  * (* put *)
+    destruct vs as [|k [|v [|mp [|d ds]]]]; simpl; try reflexivity.
+    destruct_bif_arg mp. by rewrite renamePID_map_put.
+  * (* map_size *)
+    destruct vs as [|mp [|d ds]]; simpl; try reflexivity.
+    all: destruct_bif_arg mp. by rewrite length_map.
+  * (* from_keys *)
+    destruct vs as [|ks [|v [|d ds]]]; simpl; try reflexivity.
+    rewrite renamePID_mk_list. destruct (mk_list ks); simpl; [|reflexivity].
+    by rewrite renamePID_fold_map_put.
 Qed.
 
 (** PID renaming does not change the bits of an iolist. *)
@@ -1616,89 +1390,68 @@ Qed.
 (** Evaluating a simulated function of the `lists` module on renamed
     arguments gives the renamed result. *)
 Lemma renamePID_eval_lists_bifs :
-  forall m f vs r,
-    eval_lists_bifs m f vs = r ->
-    forall from to,
-      eval_lists_bifs m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_lists_bifs m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_lists_bifs m f vs).
 Proof.
-  intros. unfold eval_lists_bifs in *.
-  rewrite <- H. clear H.
+  intros. unfold eval_lists_bifs.
   case_match; try reflexivity.
-  1: { destruct vs as [|x [|l [|d ds]]]; simpl; try reflexivity.
-    rewrite renamePID_mk_list. destruct (mk_list l); simpl; try reflexivity.
-    rewrite renamePID_existsb. destruct existsb; reflexivity. }
-  1: { destruct vs as [|key [|pos [|l [|d ds]]]]; simpl; try reflexivity.
-    rewrite renamePID_mk_list.
-    destruct pos as [|[s|x]|p|?|?|?|?|?|?|?]; simpl; try reflexivity.
-    - destruct (mk_list l); simpl; try reflexivity.
-      destruct (1 <=? x)%Z; simpl; try reflexivity.
-      rewrite renamePID_find_key. destruct find_key; reflexivity.
-    - destruct Nat.eqb; reflexivity. }
-  1: { destruct vs as [|key [|pos [|l [|d ds]]]]; simpl; try reflexivity.
-    rewrite renamePID_mk_list.
-    destruct pos as [|[s|x]|p|?|?|?|?|?|?|?]; simpl; try reflexivity.
-    - destruct (mk_list l); simpl; try reflexivity.
-      destruct (1 <=? x)%Z; simpl; try reflexivity.
-      rewrite renamePID_find_key. destruct find_key; reflexivity.
-    - destruct Nat.eqb; reflexivity. }
-  1: { destruct vs as [|l [|tail [|d ds]]]; simpl; try reflexivity.
-    - rewrite renamePID_mk_list. destruct (mk_list l); simpl; try reflexivity.
-      rewrite renamePID_meta_to_cons, map_rev. reflexivity.
-    - rewrite renamePID_mk_list. destruct (mk_list l); simpl; try reflexivity.
-      rewrite renamePID_fold_cons. reflexivity. }
+  * (* member *)
+    destruct vs as [|x [|l [|d ds]]]; simpl; try reflexivity.
+    rewrite renamePID_mk_list. destruct (mk_list l); simpl; [|reflexivity].
+    rewrite renamePID_existsb. by case_match.
+  * (* keyfind *)
+    destruct vs as [|key [|pos [|l [|d ds]]]]; simpl; try reflexivity.
+    rewrite renamePID_mk_list. destruct_bif_arg pos.
+    destruct (mk_list l); simpl; [|reflexivity].
+    case_match; [|reflexivity]. rewrite renamePID_find_key. by destruct find_key.
+  * (* keymember *)
+    destruct vs as [|key [|pos [|l [|d ds]]]]; simpl; try reflexivity.
+    rewrite renamePID_mk_list. destruct_bif_arg pos.
+    destruct (mk_list l); simpl; [|reflexivity].
+    case_match; [|reflexivity]. rewrite renamePID_find_key. by destruct find_key.
+  * (* reverse *)
+    destruct vs as [|l [|tail [|d ds]]]; simpl; try reflexivity.
+    all: rewrite renamePID_mk_list; destruct (mk_list l); simpl; try reflexivity.
+    - by rewrite renamePID_meta_to_cons, map_rev.
+    - by rewrite renamePID_fold_cons.
 Qed.
 
 (** Evaluating a tuple BIF of `eval_tuple_bifs` (e.g., `delete_element`) on
     renamed arguments gives the renamed result. *)
 Lemma renamePID_eval_tuple_bifs :
-  forall m f vs r,
-    eval_tuple_bifs m f vs = r ->
-    forall from to,
-      eval_tuple_bifs m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_tuple_bifs m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_tuple_bifs m f vs).
 Proof.
-  intros. unfold eval_tuple_bifs in *.
-  rewrite <- H. clear H.
-  case_match; try reflexivity.
-  all: destruct vs as [|v1 [|v2 [|v3 [|v4 vs]]]]; simpl; try reflexivity.
-  all: destruct v1; simpl; try reflexivity.
-  all: try (destruct v2; simpl; try reflexivity).
-  all: repeat (simpl; match goal with
-        | |- context [if ?a =? ?q then _ else _] => destruct (a =? q) eqn:?
-        end).
-  all: try reflexivity.
-  all: try (destruct l; simpl; try reflexivity).
-  all: rewrite ?length_map.
-  all: repeat (simpl; match goal with
-        | |- context [if ?c then _ else _] => destruct c eqn:?
-        end).
-  all: try reflexivity.
-  all: try discriminate.
-  all: simpl; try rewrite map_app, firstn_map, skipn_map; try reflexivity.
-  all: try rewrite map_repeat.
-  all: simpl; try rewrite Heqb; try reflexivity.
+  intros. unfold eval_tuple_bifs.
+  destruct vs as [|v1 [|v2 [|v3 [|v4 vs]]]]; case_match; simpl; try reflexivity.
+  all: destruct_bif_arg v1.
+  all: try (by destruct_bif_arg v2).
+  * (* size *)
+    by rewrite length_map.
+  * (* delete_element *)
+    destruct_bif_arg v2. rewrite length_map. case_match; [|reflexivity].
+    simpl. by rewrite map_app, firstn_map, skipn_map.
+  * (* make_tuple *)
+    case_match; [|reflexivity]. simpl. by rewrite map_repeat.
+  * (* insert_element *)
+    destruct_bif_arg v2. rewrite length_map. case_match; [|reflexivity].
+    simpl. by rewrite map_app, firstn_map, map_cons, skipn_map.
 Qed.
 
 (** Evaluating `split_binary` on renamed arguments gives the renamed
     result. *)
 Lemma renamePID_eval_split_binary :
-  forall m f vs r,
-    eval_split_binary m f vs = r ->
-    forall from to,
-      eval_split_binary m f (map (renamePIDVal from to) vs) = renamePIDRed from to r.
+  forall m f vs from to,
+    eval_split_binary m f (map (renamePIDVal from to) vs) =
+    renamePIDRed from to (eval_split_binary m f vs).
 Proof.
-  intros. unfold eval_split_binary in *.
-  rewrite <- H. clear H.
-  case_match; try reflexivity.
-  destruct vs as [|v1 [|v2 [|v3 vs]]]; simpl; try reflexivity.
-  all: destruct v1; simpl; try reflexivity.
-  all: try (destruct v2; simpl; try reflexivity).
-  all: repeat (simpl; match goal with
-        | |- context [if ?a =? ?q then _ else _] => destruct (a =? q) eqn:?
-        end).
-  all: try reflexivity.
-  all: try (destruct l; simpl; try reflexivity).
-  all: try reflexivity.
-  all: destruct (bvn_aligned bits && (0 <=? x)%Z && (x * 8 <=? Z.of_N (bvn_n bits))%Z); reflexivity.
+  intros. unfold eval_split_binary.
+  destruct vs as [|v1 [|v2 [|v3 vs]]]; case_match; simpl; try reflexivity.
+  all: destruct_bif_arg v1.
+  all: try destruct_bif_arg v2.
+  by case_match.
 Qed.
 
 (** Evaluating a conversion BIF of `eval_conversion` (e.g.,
@@ -1711,62 +1464,28 @@ Lemma renamePID_eval_conversion :
      fmap (fun e => (fst e, map (renamePIDVal from to) (snd e))) (snd (eval_conversion m f vs))).
 Proof.
   intros. unfold eval_conversion.
-  destruct convert_string_to_code; simpl; try reflexivity.
-  (* list_to_integer *)
-  1: { destruct vs as [|v1 [|v2 [|v3 vs]]]; simpl; try reflexivity.
-    all: try rewrite <- (renamePID_mk_byte_list v1 from to).
-    all: try (destruct v2 as [|[s|base]|p|?|?|?|?|?|?|?]; simpl; try destruct_pid_equality).
-    all: try (destruct (mk_byte_list v1) as [cs|]; simpl; try reflexivity).
-    all: try (match goal with |- context [parse_integer ?b ?cs] =>
-                destruct (parse_integer b cs) end).
-    all: try reflexivity. }
-  (* binary_to_integer *)
-  1: { destruct vs as [|v1 [|v2 [|v3 vs]]]; simpl; try reflexivity.
-    all: destruct v1 as [|[?|?]|p|?|?|?|?|?|?|b]; simpl; try reflexivity;
-         try (destruct_pid_equality; reflexivity).
-    all: try (destruct v2 as [|[s|base]|p|?|?|?|?|?|?|?]; simpl; try destruct_pid_equality).
-    all: try (match goal with |- context [if bvn_aligned ?b then _ else _] =>
-                destruct (bvn_aligned b) end).
-    all: try (match goal with |- context [parse_integer ?b ?cs] =>
-                destruct (parse_integer b cs) end).
-    all: try reflexivity. }
-  (* atom_to_list *)
-  1: { destruct vs as [|v1 [|v2 vs]]; simpl; try reflexivity.
-    all: destruct v1 as [|[a|?]|p|?|?|?|?|?|?|?]; simpl; try reflexivity;
-      try (destruct_pid_equality; reflexivity).
-    all: try (rewrite renamePID_string_to_vcons; reflexivity).
-    all: try reflexivity. }
-  (* binary_to_atom *)
-  1: { destruct vs as [|v1 [|v2 [|v3 vs]]]; simpl; try reflexivity.
-    all: destruct v1 as [|[?|?]|p|?|?|?|?|?|?|b]; simpl; try reflexivity;
-         try (destruct_pid_equality; reflexivity).
-    all: destruct v2 as [|[s|?]|p|?|?|?|?|?|?|?]; simpl; try reflexivity;
-         try (destruct_pid_equality; reflexivity).
-    all: try (match goal with |- context [if ?c then _ else _] => destruct c end).
-    all: try reflexivity. }
-  (* list_to_binary *)
-  1: { destruct vs as [|v1 [|v2 vs]]; simpl; try reflexivity.
-    all: rewrite ?renamePID_iolist_bits.
-    all: destruct v1; simpl; try reflexivity;
-      try (destruct_pid_equality; reflexivity).
-    all: try (match goal with |- context [match iolist_bits ?v with _ => _ end] =>
-                destruct (iolist_bits v) end).
-    all: try reflexivity.
-    all: destruct v1_1 as [|[?|z]|p|?|?|?|?|?|?|?]; simpl; try reflexivity.
-    all: repeat (simpl; match goal with
-           | |- context [if ?a =? ?q then _ else _] => destruct (a =? q) eqn:?
-           | |- context [if ?c then _ else _] => destruct c eqn:?
-           | |- context [match iolist_bits ?v with _ => _ end] => destruct (iolist_bits v)
-           | |- context [option_map _ (iolist_bits ?v)] => destruct (iolist_bits v)
-           end).
-    all: try discriminate.
-    all: try reflexivity. }
-  (* iolist_to_binary *)
-  1: { destruct vs as [|v1 [|v2 vs]]; simpl; try reflexivity.
-    rewrite renamePID_iolist_bits. destruct iolist_bits; reflexivity. }
-  (* iolist_size *)
-  1: { destruct vs as [|v1 [|v2 vs]]; simpl; try reflexivity.
-    rewrite renamePID_iolist_bits. destruct iolist_bits; reflexivity. }
+  destruct vs as [|v1 [|v2 [|v3 vs]]]; case_match; simpl; try reflexivity.
+  all: rewrite <- ?renamePID_mk_byte_list, ?renamePID_iolist_bits.
+  all: try (by destruct_bif_arg v1).
+  all: try (by destruct_bif_arg v1; destruct_bif_arg v2).
+  * (* list_to_integer/1 *)
+    repeat case_match; reflexivity.
+  * (* binary_to_integer/1 *)
+    destruct_bif_arg v1. by case_match.
+  * (* atom_to_list *)
+    destruct_bif_arg v1. by rewrite renamePID_string_to_vcons.
+  * (* list_to_binary *)
+    destruct (iolist_bits v1); by destruct_bif_arg v1.
+  * (* iolist_to_binary *)
+    by case_match.
+  * (* iolist_size *)
+    by case_match.
+  * (* list_to_integer/2 *)
+    destruct_bif_arg v2. repeat case_match; reflexivity.
+  * (* binary_to_integer/2 *)
+    destruct_bif_arg v1. all: destruct_bif_arg v2. by case_match.
+  * (* binary_to_atom *)
+    destruct_bif_arg v1. all: destruct_bif_arg v2. by case_match.
 Qed.
 
 (** All simulated BIFs commute with PID renaming. *)
@@ -1777,35 +1496,24 @@ Proposition renamePID_eval :
       eval m f (map (renamePIDVal from to) vs) =
         Some (renamePIDRed from to r, fmap (fun e => (fst e, map (renamePIDVal from to) (snd e))) eff').
 Proof.
-  intros. unfold eval in *.
-  break_match_hyp; try rewrite Heqb in *; inv H.
-  all:
-    try (erewrite renamePID_eval_arith; reflexivity);
-    try (erewrite renamePID_eval_logical; reflexivity);
-    try (erewrite renamePID_eval_equality; reflexivity);
-    try (erewrite renamePID_eval_cmp; reflexivity);
-    try (erewrite renamePID_eval_hd_tl; reflexivity);
-    try (erewrite renamePID_eval_funinfo; reflexivity);
-    try (erewrite renamePID_eval_length; reflexivity);
-    try (erewrite renamePID_eval_elem_tuple; reflexivity);
-    try (erewrite renamePID_eval_transform_list; reflexivity);
-    try (erewrite renamePID_eval_list_tuple; reflexivity);
-    try (erewrite renamePID_eval_tuple_size; reflexivity);
-    try (erewrite renamePID_eval_check; reflexivity);
-    try (erewrite renamePID_eval_bin_size; reflexivity);
-    try (erewrite renamePID_eval_bin_to_list; reflexivity);
-    try (erewrite renamePID_eval_lists_bifs; reflexivity);
-    try (erewrite renamePID_eval_tuple_bifs; reflexivity);
-    try (erewrite renamePID_eval_split_binary; reflexivity).
-  1-2: erewrite renamePID_eval_io; try eassumption; reflexivity.
-  1-2: erewrite renamePID_convert_atom; try eassumption; reflexivity.
-  1-7: rewrite renamePID_eval_conversion, H1; reflexivity.
-  1-3: break_match_hyp; try congruence; destruct e, p;
-       eapply renamePID_eval_error in Heqo; rewrite Heqo; inv H1; reflexivity.
-  1-7: break_match_hyp; try congruence; destruct e, p;
-       eapply renamePID_eval_concurrent in Heqo; rewrite Heqo; inv H1; reflexivity.
-  reflexivity.
-  1-4: erewrite renamePID_eval_map_bifs; try eassumption; reflexivity.
+  intros * Heval from to. unfold eval in *.
+  case_match; inv Heval; try reflexivity.
+  (* BIFs with no side effects *)
+  all: try by rewrite ?renamePID_eval_arith, ?renamePID_eval_logical,
+    ?renamePID_eval_equality, ?renamePID_eval_cmp, ?renamePID_eval_hd_tl,
+    ?renamePID_eval_funinfo, ?renamePID_eval_length, ?renamePID_eval_elem_tuple,
+    ?renamePID_eval_transform_list, ?renamePID_eval_list_tuple,
+    ?renamePID_eval_tuple_size, ?renamePID_eval_check, ?renamePID_eval_bin_size,
+    ?renamePID_eval_bin_to_list, ?renamePID_eval_lists_bifs,
+    ?renamePID_eval_tuple_bifs, ?renamePID_eval_split_binary,
+    ?renamePID_eval_map_bifs.
+  (* BIFs with potential side effects *)
+  all: try by rewrite ?renamePID_eval_io, ?renamePID_eval_convert,
+    ?renamePID_eval_conversion, H1.
+  (* exceptions and concurrent BIFs *)
+  all: case_match; [|congruence]; destruct e as [[class reas] det]; inv H1.
+  all: first [ by erewrite renamePID_eval_error by eassumption
+             | by erewrite renamePID_eval_concurrent by eassumption ].
 Qed.
 
 (** The simulated primitive operations commute with PID renaming. *)
@@ -1815,24 +1523,18 @@ Proposition renamePID_primop_eval :
     forall from to,
       primop_eval f (map (renamePIDVal from to) vs) = Some (renamePIDRed from to r, fmap (fun e => (fst e, map (renamePIDVal from to) (snd e))) eff').
 Proof.
-  intros. destruct (convert_primop_to_code f) eqn:EQ;
-  unfold primop_eval in *; rewrite EQ in *.
-  all: try now inv H.
-  all: unfold eval_primop_error in *; rewrite EQ in *; destruct vs; cbn in *.
-  all: try congruence.
-  all: destruct vs; cbn in *; try congruence.
-  (* match_fail: function_clause is converted *)
-  1: { destruct v; cbn in *; try (inv H; reflexivity).
-       1: inv H; cbn; destruct_pid_equality; reflexivity.
-       destruct l as [|v l]; cbn in *; try (inv H; reflexivity).
-       destruct v; cbn in *; try (inv H; reflexivity);
-         try (inv H; cbn; destruct_pid_equality; reflexivity).
-       destruct l0; cbn in *; try (inv H; reflexivity).
-       destruct (s =? "function_clause")%string; inv H; reflexivity. }
-  all: destruct vs; cbn in *; try congruence.
-  (* match_fail with more arguments: no result *)
-  1-2: repeat case_match; congruence.
-  1: now inv H.
+  intros * Heval from to. unfold primop_eval, eval_primop_error in *.
+  case_match; try by inv Heval.
+  * (* match_fail *)
+    destruct vs as [|v1 [|v2 vs]]; simpl in *; [congruence| |by repeat case_match].
+    (* function_clause is converted *)
+    destruct v1 as [| | | |[|v l]| | | | |]; try (by inv Heval).
+    1: { inv Heval. simpl. by destruct_pid_equality. }
+    destruct v as [|[]| | | | | | | |]; try (by inv Heval).
+    - simpl in *. destruct (_ =? _)%string; by inv Heval.
+    - inv Heval. simpl. by destruct_pid_equality.
+  * (* raise *)
+    destruct vs as [|v1 [|v2 [|v3 vs]]]; by inv Heval.
 Qed.
 
 (** * PID renaming and the reduction steps *)
@@ -1896,28 +1598,18 @@ Lemma renamePID_segment_to_bitstring : forall v vsize unit type endian r from to
   segment_to_bitstring (renamePIDVal from to v) (renamePIDVal from to vsize) unit type endian =
   Some (renamePIDRed from to r).
 Proof.
-  intros v vsize unit type endian r from to H.
-  unfold segment_to_bitstring in *.
-  destruct type; try discriminate.
-  (* IntType *)
-  * destruct vsize; simpl in *; try (inv H; reflexivity);
-      try (inv H; simpl; destruct_pid_equality; reflexivity).
-    destruct l as [a|z]; [inv H; reflexivity|].
-    destruct (z <? 0)%Z; [inv H; reflexivity|].
-    destruct v; simpl in *; repeat case_match; try congruence; inv H; simpl;
-      repeat match goal with |- context [Nat.eqb ?a ?b] => destruct (Nat.eqb a b) end;
-      first [reflexivity | congruence].
-  (* BinaryType *)
-  * destruct v; simpl in *; try (inv H; reflexivity);
-      try (inv H; simpl; destruct_pid_equality; reflexivity).
-    rewrite renamePID_get_bin_size.
-    repeat case_match; inv H; reflexivity.
-  (* BitstringType *)
-  * destruct (Nat.eqb unit 1); [|inv H; reflexivity].
-    destruct v; simpl in *; try (inv H; reflexivity);
-      try (inv H; simpl; destruct_pid_equality; reflexivity).
-    rewrite renamePID_get_bin_size.
-    repeat case_match; inv H; reflexivity.
+  intros * H. rewrite <- (fmap_Some_2 (renamePIDRed from to) _ _ H). clear H.
+  unfold segment_to_bitstring. destruct type; try reflexivity.
+  * (* IntType *)
+    destruct_bif_arg vsize. case_match; [reflexivity|].
+    destruct_bif_arg v. by destruct endian.
+  * (* BinaryType *)
+    destruct_bif_arg v. rewrite renamePID_get_bin_size.
+    case_match; [|reflexivity]. by case_match.
+  * (* BitstringType *)
+    case_match; [|reflexivity].
+    destruct_bif_arg v. rewrite renamePID_get_bin_size.
+    case_match; [|reflexivity]. by case_match.
 Qed.
 
 (** The reduction steps of the frame stack semantics are preserved by PID
@@ -2078,787 +1770,6 @@ end.
 Definition usedPIDsStack (fs : FrameStack) : gset PID :=
   flat_union usedPIDsFrame fs.
 
-(** * Renaming unused PIDs *)
-
-(** Renaming a PID which is not used in a term is the identity. *)
-Local Theorem isNotUsed_renamePID_ind :
-  (forall e from to, from ∉ (usedPIDsExp e) -> renamePID from to e = e) /\
-  (forall e from to, from ∉ (usedPIDsNVal e) -> renamePIDNVal from to e = e) /\
-  (forall e from to, from ∉ (usedPIDsVal e) -> renamePIDVal from to e = e) /\
-  (forall p from to, from ∉ (usedPIDsPat p) -> renamePIDPat from to p = p).
-Proof.
-  apply Exp_ind with
-    (PQ := fun l => Forall (fun p => forall from to, from ∉ (usedPIDsPat p) -> renamePIDPat from to p = p) l)
-    (PR := fun l => Forall (fun '(p1, p2) => forall from to,
-        (from ∉ (usedPIDsPat p1) -> renamePIDPat from to p1 = p1) /\
-        (from ∉ (usedPIDsPat p2) -> renamePIDPat from to p2 = p2)) l)
-    (PT := fun l => Forall (fun seg => forall from to,
-        (from ∉ (usedPIDsPat (seg_val seg)) -> renamePIDPat from to (seg_val seg) = seg_val seg) /\
-        (from ∉ (usedPIDsVal (seg_size seg)) -> renamePIDVal from to (seg_size seg) = seg_size seg)) l)
-    (QV := fun l => Forall (fun e => forall from to, from ∉ (usedPIDsVal e) -> renamePIDVal from to e = e) l)
-    (Q := fun l => Forall (fun e => forall from to, from ∉ (usedPIDsExp e) -> renamePID from to e = e) l)
-    (RV := fun l => Forall (fun '(e1, e2) => forall from to,
-        (from ∉ (usedPIDsVal e1) -> renamePIDVal from to e1 = e1) /\
-        (from ∉ (usedPIDsVal e2) -> renamePIDVal from to e2 = e2)) l)
-    (R := fun l => Forall (fun '(e1, e2) => forall from to,
-        (from ∉ (usedPIDsExp e1) -> renamePID from to e1 = e1) /\
-        (from ∉ (usedPIDsExp e2) -> renamePID from to e2 = e2)) l)
-    (W := fun l => Forall (fun '(p, g, e) => forall from to,
-       (from ∉ (flat_union usedPIDsPat p) -> map (renamePIDPat from to) p = p) /\
-       (from ∉ (usedPIDsExp g) -> renamePID from to g = g) /\
-       (from ∉ (usedPIDsExp e) -> renamePID from to e = e)) l)
-    (Z := fun l => Forall (fun '(n, e) => forall from to, from ∉ (usedPIDsExp e) -> renamePID from to e = e) l)
-   (VV := fun l => Forall
-      (fun '(id, vl, e) => forall from to, from ∉ (usedPIDsExp e) -> renamePID from to e = e) l); intros; simpl; try reflexivity.
-  all: try now intuition.
-  all: try now (rewrite H; try rewrite H0; auto; simpl in *; auto).
-  all: simpl in *; destruct_not_in.
-  * simpl in H. break_match_goal. 2: reflexivity.
-    apply Nat.eqb_eq in Heqb. subst. set_solver.
-  * rewrite H, H0. reflexivity. all: set_solver.
-  * f_equal. rewrite <- (map_id l) at 2.
-    apply map_ext_in.
-    rewrite List.Forall_forall in H. intros. eapply H in H1 as P. now erewrite P.
-    simpl in H0.
-    rewrite not_elem_of_flat_union in H0.
-    apply list_elem_of_In in H1. by apply H0 in H1.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext_in.
-    rewrite List.Forall_forall in H. intros. eapply H in H1 as P. destruct a.
-    simpl in H0.
-    rewrite not_elem_of_flat_union in H0.
-    apply list_elem_of_In in H1. apply H0 in H1.
-    rewrite (proj1 (P _ _)), (proj2 (P _ _)). reflexivity.
-    all: set_solver.
-  * rewrite H0. 2: set_solver. f_equal.
-    rewrite <- (map_id ext) at 2. apply map_ext_in. intros.
-    rewrite List.Forall_forall in H. intros. eapply H in H2 as P.
-    destruct a, p.
-    apply not_elem_of_union in H1 as [_ ?].
-    rewrite not_elem_of_flat_union in H1.
-    apply list_elem_of_In in H2. apply H1 in H2.
-    simpl in *. by rewrite P.
-  * f_equal. rewrite <- (map_id el) at 2.
-    apply map_ext_in.
-    rewrite List.Forall_forall in H. intros. eapply H in H1 as P. now erewrite P.
-    simpl in H0.
-    rewrite not_elem_of_flat_union in H0.
-    apply list_elem_of_In in H1. by apply H0 in H1.
-  * rewrite H, H0. all: set_solver.
-  * f_equal. rewrite <- (map_id l) at 2.
-    apply map_ext_in.
-    rewrite List.Forall_forall in H. intros. eapply H in H1 as P. now erewrite P.
-    simpl in H0.
-    rewrite not_elem_of_flat_union in H0.
-    apply list_elem_of_In in H1. by apply H0 in H1.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext_in.
-    rewrite List.Forall_forall in H. intros. eapply H in H1 as P. destruct a.
-    simpl in H0.
-    rewrite not_elem_of_flat_union in H0.
-    apply list_elem_of_In in H1. apply H0 in H1.
-    cbn. rewrite (proj1 (P _ _)), (proj2 (P _ _)). reflexivity.
-    all: set_solver.
-  * f_equal.
-    - rewrite H; set_solver.
-    - rewrite H0; set_solver.
-    - rewrite <- (map_id l) at 2.
-      apply map_ext_in.
-      rewrite List.Forall_forall in H1. intros. eapply H1 in H3 as P. now erewrite P.
-      simpl in H2. apply not_elem_of_union in H2 as [_ H2].
-      rewrite not_elem_of_flat_union in H2.
-      apply list_elem_of_In in H3. by apply H2 in H3.
-  * f_equal. rewrite <- (map_id l) at 2.
-    apply map_ext_in.
-    rewrite List.Forall_forall in H. intros. eapply H in H1 as P. now erewrite P.
-    simpl in H0.
-    rewrite not_elem_of_flat_union in H0.
-    apply list_elem_of_In in H1. by apply H0 in H1.
-  * f_equal.
-    - rewrite H; set_solver.
-    - rewrite <- (map_id l) at 2.
-      apply map_ext_in.
-      rewrite List.Forall_forall in H0. intros. eapply H0 in H2 as P. now erewrite P.
-      simpl in H1. apply not_elem_of_union in H1 as [_ H1].
-      rewrite not_elem_of_flat_union in H1.
-      apply list_elem_of_In in H2. by apply H1 in H2.
-  * f_equal.
-    - rewrite H; set_solver.
-    - f_equal. rewrite <- (map_id l) at 2. apply map_ext_in.
-      rewrite List.Forall_forall in H0. intros. eapply H0 in H2 as P. destruct a, p.
-      simpl in H1. apply not_elem_of_union in H1 as [_ H1].
-      rewrite not_elem_of_flat_union in H1.
-      apply list_elem_of_In in H2. apply H1 in H2.
-      simpl in H2. destruct_not_in.
-      rewrite (proj1 (P _ _)), (proj1 (proj2 (P _ _))), (proj2 (proj2 (P _ _))).
-      reflexivity.
-      all: set_solver.
-  * rewrite H, H0; set_solver.
-  * rewrite H, H0; set_solver.
-  * f_equal.
-    - f_equal. rewrite <- (map_id l) at 2. apply map_ext_in.
-      rewrite List.Forall_forall in H0. intros. eapply H0 in H2 as P. destruct a.
-      simpl in H1. apply not_elem_of_union in H1 as [_ H1].
-      rewrite not_elem_of_flat_union in H1.
-      apply list_elem_of_In in H2. apply H1 in H2.
-      rewrite P. reflexivity. set_solver.
-    - rewrite H; set_solver.
-  * rewrite H, H0, H1; set_solver.
-  * (* EBin *)
-    f_equal. rewrite <- (map_id l) at 2.
-    apply map_ext_in.
-    rewrite List.Forall_forall in H. intros. eapply H in H1 as P. now erewrite P.
-    simpl in H0.
-    rewrite not_elem_of_flat_union in H0.
-    apply list_elem_of_In in H1. by apply H0 in H1.
-  * (* ESeg *)
-    destruct seg as [v s u t sg en]. simpl in *.
-    rewrite H, H0; set_solver.
-  * (* PCons *)
-    rewrite H, H0; set_solver.
-  * (* PTuple *)
-    f_equal. rewrite <- (map_id l) at 2.
-    apply map_ext_in.
-    rewrite List.Forall_forall in H. intros. eapply H in H1 as P. now erewrite P.
-    simpl in H0.
-    rewrite not_elem_of_flat_union in H0.
-    apply list_elem_of_In in H1. by apply H0 in H1.
-  * (* PMap *)
-    f_equal. rewrite <- (map_id l) at 2. apply map_ext_in.
-    rewrite List.Forall_forall in H. intros. eapply H in H1 as P. destruct a.
-    simpl in H0.
-    rewrite not_elem_of_flat_union in H0.
-    apply list_elem_of_In in H1. apply H0 in H1.
-    cbn. rewrite (proj1 (P _ _)), (proj2 (P _ _)). reflexivity.
-    all: set_solver.
-  * (* PBin *)
-    f_equal. rewrite <- (map_id l) at 2. apply map_ext_in.
-    rewrite List.Forall_forall in H. intros. eapply H in H1 as P. destruct a as [v s u t sg en].
-    simpl in H0.
-    rewrite not_elem_of_flat_union in H0.
-    apply list_elem_of_In in H1. apply H0 in H1.
-    simpl in H1. cbn in P. cbn. rewrite (proj1 P), (proj2 P). reflexivity.
-    all: set_solver.
-  * (* clauses of ECase *)
-    constructor; [|assumption].
-    intros from to. split; [|split]; [| apply H0 | apply H1].
-    intros Hn. rewrite <- (map_id l) at 2. apply map_ext_in.
-    rewrite List.Forall_forall in H. intros a Ha.
-    apply (H a Ha from to).
-    rewrite not_elem_of_flat_union in Hn.
-    apply list_elem_of_In in Ha. by apply Hn in Ha.
-Qed.
-
-(** Renaming a PID that does not occur in an expression leaves the
-    expression unchanged. *)
-Corollary isNotUsed_renamePID_exp :
-  (forall e from to, from ∉ (usedPIDsExp e) -> renamePID from to e = e).
-Proof.
-  apply isNotUsed_renamePID_ind.
-Qed.
-
-(** Renaming a PID that does not occur in a non-value expression leaves it
-    unchanged. *)
-Corollary isNotUsed_renamePID_nval :
-  (forall e from to, from ∉ (usedPIDsNVal e) -> renamePIDNVal from to e = e).
-Proof.
-  apply isNotUsed_renamePID_ind.
-Qed.
-
-(** Renaming a PID that does not occur in a value leaves the value
-    unchanged. *)
-Corollary isNotUsed_renamePID_val :
-  (forall e from to, from ∉ (usedPIDsVal e) -> renamePIDVal from to e = e).
-Proof.
-  apply isNotUsed_renamePID_ind.
-Qed.
-
-(** Renaming a PID that does not occur in a pattern leaves the pattern
-    unchanged. *)
-Corollary isNotUsed_renamePID_pat :
-  (forall p from to, from ∉ (usedPIDsPat p) -> renamePIDPat from to p = p).
-Proof.
-  apply isNotUsed_renamePID_ind.
-Qed.
-
-(** Renaming a PID that does not occur in a list of patterns leaves the list
-    unchanged. *)
-Corollary isNotUsed_renamePID_pats :
-  (forall l from to, from ∉ (flat_union usedPIDsPat l) -> map (renamePIDPat from to) l = l).
-Proof.
-  intros. rewrite <- (map_id l) at 2. apply map_ext_in. intros.
-  rewrite not_elem_of_flat_union in H.
-  apply list_elem_of_In in H0. apply H in H0.
-  by rewrite isNotUsed_renamePID_pat.
-Qed.
-
-(** Renaming a PID that does not occur in a redex leaves the redex
-    unchanged. *)
-Corollary isNotUsed_renamePID_red :
-  (forall e from to, from ∉ (usedPIDsRed e) -> renamePIDRed from to e = e).
-Proof.
-  destruct e; simpl; intros; auto.
-  * now rewrite isNotUsed_renamePID_exp.
-  * f_equal. rewrite <- (map_id vs) at 2.
-    apply map_ext_in. intros.
-    rewrite not_elem_of_flat_union in H.
-    apply list_elem_of_In in H0. apply H in H0.
-    by rewrite isNotUsed_renamePID_val.
-  * destruct e, p. destruct_not_in.
-    rewrite isNotUsed_renamePID_val, isNotUsed_renamePID_val.
-    all: set_solver.
-Qed.
-
-(** Renaming a PID that does not occur in a frame identifier leaves the
-    identifier unchanged. *)
-Corollary isNotUsed_renamePID_frameId :
-  forall ident from to, from ∉ (usedPIDsFrameId ident) -> renamePIDFrameId from to ident = ident.
-Proof.
-  destruct ident; auto; intros; simpl in *; repeat rewrite isNotUsed_renamePID_val; try reflexivity; set_solver.
-Qed.
-
-(** Renaming a PID that does not occur in a frame leaves the frame
-    unchanged. *)
-Corollary isNotUsed_renamePID_frame :
-  forall f from to, from ∉ (usedPIDsFrame f) -> renamePIDFrame from to f = f.
-Proof.
-  destruct f; intros; simpl in *; destruct_not_in.
-  * now rewrite isNotUsed_renamePID_exp.
-  * now rewrite isNotUsed_renamePID_val.
-  * rewrite isNotUsed_renamePID_frameId by set_solver.
-    f_equal.
-    - rewrite <- (map_id vl) at 2.
-      apply map_ext_in. intros.
-      apply not_elem_of_union in H as [H _].
-      apply not_elem_of_union in H as [_ H].
-      rewrite not_elem_of_flat_union in H.
-      apply list_elem_of_In in H0. apply H in H0.
-      by rewrite isNotUsed_renamePID_val.
-    - rewrite <- (map_id el) at 2.
-      apply map_ext_in. intros.
-      apply not_elem_of_union in H as [_ H].
-      rewrite not_elem_of_flat_union in H.
-      apply list_elem_of_In in H0. apply H in H0.
-      by rewrite isNotUsed_renamePID_exp.
-  * f_equal. rewrite <- (map_id l) at 2.
-    apply map_ext_in. intros.
-    rewrite not_elem_of_flat_union in H.
-    apply list_elem_of_In in H0. apply H in H0.
-    by rewrite isNotUsed_renamePID_exp.
-  * f_equal.
-    - rewrite isNotUsed_renamePID_exp; set_solver.
-    - rewrite <- (map_id l) at 2.
-      apply map_ext_in. intros.
-      apply not_elem_of_union in H as [_ H].
-      rewrite not_elem_of_flat_union in H.
-      apply list_elem_of_In in H0. apply H in H0.
-      by rewrite isNotUsed_renamePID_exp.
-  * f_equal.
-    - rewrite isNotUsed_renamePID_val; set_solver.
-    - rewrite <- (map_id l) at 2.
-      apply map_ext_in. intros.
-      apply not_elem_of_union in H as [_ H].
-      rewrite not_elem_of_flat_union in H.
-      apply list_elem_of_In in H0. apply H in H0.
-      by rewrite isNotUsed_renamePID_exp.
-  * f_equal.
-    rewrite <- (map_id l) at 2. apply map_ext_in. intros. destruct a, p.
-    rewrite not_elem_of_flat_union in H.
-    apply list_elem_of_In in H0. apply H in H0.
-    rewrite isNotUsed_renamePID_pats, isNotUsed_renamePID_exp, isNotUsed_renamePID_exp. reflexivity.
-    all: simpl in *; set_solver.
-  * f_equal.
-    - rewrite <- (map_id lv) at 2. apply map_ext_in. intros.
-      apply not_elem_of_union in H as [H _].
-      apply not_elem_of_union in H as [_ H].
-      rewrite not_elem_of_flat_union in H.
-      apply list_elem_of_In in H0. apply H in H0.
-      rewrite isNotUsed_renamePID_val. reflexivity. set_solver.
-    - rewrite isNotUsed_renamePID_exp; set_solver.
-    - rewrite <- (map_id le) at 2. apply map_ext_in. intros.
-      apply not_elem_of_union in H as [_ H]. destruct a, p.
-      rewrite not_elem_of_flat_union in H.
-      apply list_elem_of_In in H0. apply H in H0.
-      rewrite isNotUsed_renamePID_pats, isNotUsed_renamePID_exp, isNotUsed_renamePID_exp. reflexivity.
-      all: simpl in *; set_solver.
-  * now rewrite isNotUsed_renamePID_exp.
-  * now rewrite isNotUsed_renamePID_exp.
-  * rewrite isNotUsed_renamePID_exp, isNotUsed_renamePID_exp; set_solver.
-  * now rewrite isNotUsed_renamePID_exp.
-  * now rewrite isNotUsed_renamePID_val.
-Qed.
-
-(** Renaming a PID that does not occur in a frame stack leaves the stack
-    unchanged. *)
-Corollary isNotUsed_renamePID_stack :
-  forall fs from to, from ∉ (usedPIDsStack fs) -> renamePIDStack from to fs = fs.
-Proof.
-  intros. unfold renamePIDStack, usedPIDsStack in *.
-  f_equal. rewrite <- (map_id fs) at 2.
-  apply map_ext_in. intros.
-  rewrite not_elem_of_flat_union in H.
-  apply list_elem_of_In in H0. apply H in H0.
-  by rewrite isNotUsed_renamePID_frame.
-Qed.
-
-(** * Reverting PID renamings *)
-
-(** Renaming to a PID which is not used in a term can be reverted by
-    renaming back. *)
-Local Theorem double_renamePID_ind :
-  (forall e from to, to ∉ (usedPIDsExp e) -> e.⟦from ↦ to⟧.⟦to ↦ from⟧ = e) /\
-  (forall e from to, to ∉ (usedPIDsNVal e) -> e.⟦from ↦ to⟧ₙ.⟦to ↦ from⟧ₙ = e) /\
-  (forall e from to, to ∉ (usedPIDsVal e) -> e.⟦from ↦ to⟧ᵥ.⟦to ↦ from⟧ᵥ = e) /\
-  (forall p from to, to ∉ (usedPIDsPat p) -> renamePIDPat to from (renamePIDPat from to p) = p).
-Proof.
-  apply Exp_ind with
-    (PQ := fun l => Forall (fun p => forall from to, to ∉ (usedPIDsPat p) ->
-        renamePIDPat to from (renamePIDPat from to p) = p) l)
-    (PR := fun l => Forall (fun '(p1, p2) => forall from to,
-        (to ∉ (usedPIDsPat p1) -> renamePIDPat to from (renamePIDPat from to p1) = p1) /\
-        (to ∉ (usedPIDsPat p2) -> renamePIDPat to from (renamePIDPat from to p2) = p2)) l)
-    (PT := fun l => Forall (fun seg => forall from to,
-        (to ∉ (usedPIDsPat (seg_val seg)) -> renamePIDPat to from (renamePIDPat from to (seg_val seg)) = seg_val seg) /\
-        (to ∉ (usedPIDsVal (seg_size seg)) ->
-           (seg_size seg).⟦from ↦ to⟧ᵥ.⟦to ↦ from⟧ᵥ = seg_size seg)) l)
-    (QV := fun l => Forall (fun e => forall from to, to ∉ (usedPIDsVal e) -> e.⟦from ↦ to⟧ᵥ.⟦to ↦ from⟧ᵥ = e) l)
-    (Q := fun l => Forall (fun e => forall from to, to ∉ (usedPIDsExp e) -> e.⟦from ↦ to⟧.⟦to ↦ from⟧ = e) l)
-    (RV := fun l => Forall (fun '(e1, e2) => forall from to,
-        (to ∉ (usedPIDsVal e1) -> e1.⟦from ↦ to⟧ᵥ.⟦to ↦ from⟧ᵥ = e1) /\
-        (to ∉ (usedPIDsVal e2) -> e2.⟦from ↦ to⟧ᵥ.⟦to ↦ from⟧ᵥ = e2)) l)
-    (R := fun l => Forall (fun '(e1, e2) => forall from to,
-        (to ∉ (usedPIDsExp e1) -> e1.⟦from ↦ to⟧.⟦to ↦ from⟧ = e1) /\
-        (to ∉ (usedPIDsExp e2) -> e2.⟦from ↦ to⟧.⟦to ↦ from⟧ = e2)) l)
-    (W := fun l => Forall (fun '(p, g, e) => forall from to,
-       (to ∉ (flat_union usedPIDsPat p) ->
-          map (renamePIDPat to from) (map (renamePIDPat from to) p) = p) /\
-       (to ∉ (usedPIDsExp g) -> g.⟦from ↦ to⟧.⟦to ↦ from⟧ = g) /\
-       (to ∉ (usedPIDsExp e) -> e.⟦from ↦ to⟧.⟦to ↦ from⟧ = e)) l)
-    (Z := fun l => Forall (fun '(n, e) => forall from to, to ∉ (usedPIDsExp e) -> e.⟦from ↦ to⟧.⟦to ↦ from⟧ = e) l)
-   (VV := fun l => Forall
-      (fun '(id, vl, e) => forall from to, to ∉ (usedPIDsExp e) -> e.⟦from ↦ to⟧.⟦to ↦ from⟧ = e) l); intros; simpl; try reflexivity; try now rewrite H.
-  all: try now (constructor; auto).
-  * break_match_goal; simpl. 2: break_match_goal; eqb_to_eq.
-    - rewrite Nat.eqb_refl. eqb_to_eq. now subst.
-    - subst. cbn in H. set_solver.
-    - reflexivity.
-  * rewrite H, H0; set_solver.
-  * rewrite map_map. f_equal. rewrite <- map_id. apply map_ext_in.
-    intros. simpl in H0. eapply List.Forall_forall in H. rewrite H; auto. 2: assumption.
-    apply list_elem_of_In in H1.
-    rewrite not_elem_of_flat_union in H0.
-    by apply H0 in H1.
-  * rewrite map_map. f_equal. rewrite <- map_id. apply map_ext_in.
-    intros. simpl in H0. rewrite List.Forall_forall in H. destruct a.
-    specialize (H (v, v0) H1 from to) as [H_1 H_2].
-    rewrite H_1, H_2. reflexivity.
-    all: apply list_elem_of_In in H1; rewrite not_elem_of_flat_union in H0;
-         apply H0 in H1; set_solver.
-  * rewrite map_map.
-    simpl in H1. apply not_elem_of_union in H1 as [H1_1 H1_2].
-    rewrite not_elem_of_flat_union in H1_2.
-    f_equal. 2: now rewrite H0. rewrite <- map_id. apply map_ext_in.
-    intros. rewrite List.Forall_forall in H.
-    specialize (H a H1). destruct a,p.
-    rewrite H; auto.
-    apply list_elem_of_In in H1.
-    by apply H1_2 in H1.
-  * rewrite map_map. f_equal. rewrite <- map_id. apply map_ext_in.
-    intros. simpl in H0. rewrite List.Forall_forall in H. rewrite H; auto.
-    rewrite not_elem_of_flat_union in H0. apply list_elem_of_In in H1. set_solver.
-  * rewrite H, H0; set_solver.
-  * rewrite map_map. f_equal. rewrite <- map_id. apply map_ext_in.
-    intros. simpl in H0. rewrite List.Forall_forall in H. rewrite H; auto.
-    rewrite not_elem_of_flat_union in H0. apply list_elem_of_In in H1. set_solver.
-  * rewrite map_map. f_equal. rewrite <- map_id. apply map_ext_in.
-    intros. simpl in H0. rewrite List.Forall_forall in H. destruct a.
-    specialize (H (e, e0) H1 from to) as [H_1 H_2].
-    cbn. rewrite H_1, H_2. reflexivity.
-    all: apply list_elem_of_In in H1; rewrite not_elem_of_flat_union in H0;
-         apply H0 in H1; set_solver.
-  * rewrite map_map. simpl in H2.
-    apply not_elem_of_union in H2 as [? H2].
-    rewrite not_elem_of_flat_union in H2.
-    f_equal. 1: rewrite H; set_solver. 1: rewrite H0; set_solver.
-    rewrite <- map_id. apply map_ext_in.
-    intros. simpl in H0. rewrite List.Forall_forall in H1. rewrite H1; auto.
-    apply list_elem_of_In in H4. set_solver.
-  * rewrite map_map. f_equal. rewrite <- map_id. apply map_ext_in.
-    intros. simpl in H0. rewrite List.Forall_forall in H. rewrite H; auto.
-    rewrite not_elem_of_flat_union in H0.
-    apply list_elem_of_In in H1. set_solver.
-  * rewrite map_map. simpl in H1.
-    apply not_elem_of_union in H1 as [H1_1 H1_2].
-    rewrite not_elem_of_flat_union in H1_2.
-    f_equal. 1: rewrite H; set_solver.
-    rewrite <- map_id. apply map_ext_in.
-    intros. simpl in H1_2. rewrite List.Forall_forall in H0. rewrite H0; auto.
-    apply list_elem_of_In in H1; set_solver.
-  * rewrite map_map. simpl in H1.
-    apply not_elem_of_union in H1 as [H1_1 H1_2].
-    rewrite not_elem_of_flat_union in H1_2.
-    f_equal. 1: now rewrite H.
-    rewrite <- map_id. apply map_ext_in.
-    intros. rewrite List.Forall_forall in H0. specialize (H0 _ H1). destruct a, p.
-    cbn. rewrite (proj1 (H0 _ _)), (proj1 (proj2 (H0 _ _))), (proj2 (proj2 (H0 _ _))); try reflexivity.
-    all: apply list_elem_of_In in H1; apply H1_2 in H1; simpl in H1; set_solver.
-  * simpl in H1. apply not_elem_of_union in H1 as [? ?].
-    now rewrite H, H0.
-  * simpl in H1. apply not_elem_of_union in H1 as [? ?].
-    now rewrite H, H0.
-  * rewrite map_map. simpl in H1.
-    apply not_elem_of_union in H1 as [H1_1 H1_2].
-    rewrite not_elem_of_flat_union in H1_2.
-    f_equal. 2: now rewrite H.
-    rewrite <- map_id. apply map_ext_in.
-    intros. rewrite List.Forall_forall in H0. specialize (H0 _ H1). destruct a.
-    rewrite H0; auto.
-    apply list_elem_of_In in H1. set_solver.
-  * simpl in H2. apply not_elem_of_union in H2 as [H3 ?]. apply not_elem_of_union in H3 as [? ?].
-    now rewrite H, H0, H1.
-  * (* EBin *)
-    rewrite map_map. f_equal. rewrite <- map_id. apply map_ext_in.
-    intros. simpl in H0. rewrite List.Forall_forall in H. rewrite H; auto.
-    rewrite not_elem_of_flat_union in H0. apply list_elem_of_In in H1. set_solver.
-  * (* ESeg *)
-    destruct seg as [v s u t sg en]. simpl in *.
-    apply not_elem_of_union in H1 as [? ?]. now rewrite H, H0.
-  * (* PCons *)
-    simpl in H1. apply not_elem_of_union in H1 as [? ?].
-    now rewrite H, H0.
-  * (* PTuple *)
-    rewrite map_map. f_equal. rewrite <- map_id. apply map_ext_in.
-    intros. simpl in H0. rewrite List.Forall_forall in H. rewrite H; auto.
-    rewrite not_elem_of_flat_union in H0. apply list_elem_of_In in H1. set_solver.
-  * (* PMap *)
-    rewrite map_map. f_equal. rewrite <- map_id. apply map_ext_in.
-    intros. simpl in H0. rewrite List.Forall_forall in H. destruct a.
-    specialize (H _ H1 from to) as [H_1 H_2].
-    cbn. rewrite H_1, H_2. reflexivity.
-    all: apply list_elem_of_In in H1; rewrite not_elem_of_flat_union in H0;
-         apply H0 in H1; set_solver.
-  * (* PBin *)
-    rewrite map_map. f_equal. rewrite <- map_id. apply map_ext_in.
-    intros. simpl in H0. rewrite List.Forall_forall in H. destruct a as [v s u t sg en].
-    specialize (H _ H1 from to) as [H_1 H_2]. cbn in *.
-    rewrite H_1, H_2. reflexivity.
-    all: apply list_elem_of_In in H1; rewrite not_elem_of_flat_union in H0;
-         apply H0 in H1; simpl in H1; set_solver.
-  * (* clauses of ECase *)
-    constructor; [|assumption].
-    intros from to. split; [|split]; [| intros Hn; apply H0; exact Hn | intros Hn; apply H1; exact Hn].
-    intros Hn. rewrite map_map. rewrite <- (map_id l) at 2. apply map_ext_in.
-    intros a Ha. rewrite List.Forall_forall in H. apply (H a Ha from to).
-    rewrite not_elem_of_flat_union in Hn.
-    apply list_elem_of_In in Ha. by apply Hn in Ha.
-Qed.
-
-(** Renaming the PID `from` to `to` and then back restores an expression in which
-    `to` does not occur. *)
-Corollary double_renamePID_exp :
-  forall e from to, to ∉ (usedPIDsExp e) -> e.⟦from ↦ to⟧.⟦to ↦ from⟧ = e.
-Proof.
-  apply double_renamePID_ind.
-Qed.
-
-(** Renaming the PID `from` to `to` and then back restores a non-value expression in
-    which `to` does not occur. *)
-Corollary double_renamePID_nval :
-  forall e from to, to ∉ (usedPIDsNVal e) -> e.⟦from ↦ to⟧ₙ.⟦to ↦ from⟧ₙ = e.
-Proof.
-  apply double_renamePID_ind.
-Qed.
-
-(** Renaming the PID `from` to `to` and then back restores a value in which `to`
-    does not occur. *)
-Corollary double_renamePID_val :
-  forall e from to, to ∉ (usedPIDsVal e) -> e.⟦from ↦ to⟧ᵥ.⟦to ↦ from⟧ᵥ = e.
-Proof.
-  apply double_renamePID_ind.
-Qed.
-
-(** Renaming the PID `from` to `to` and then back restores a pattern in which `to`
-    does not occur. *)
-Corollary double_renamePID_pat :
-  forall p from to, to ∉ (usedPIDsPat p) ->
-    renamePIDPat to from (renamePIDPat from to p) = p.
-Proof.
-  apply double_renamePID_ind.
-Qed.
-
-(** Renaming the PID `from` to `to` and then back restores a list of patterns in
-    which `to` does not occur. *)
-Corollary double_renamePID_pats :
-  forall l from to, to ∉ (flat_union usedPIDsPat l) ->
-    map (renamePIDPat to from) (map (renamePIDPat from to) l) = l.
-Proof.
-  intros. rewrite map_map. rewrite <- (map_id l) at 2. apply map_ext_in. intros.
-  rewrite not_elem_of_flat_union in H.
-  apply list_elem_of_In in H0. apply H in H0.
-  by rewrite double_renamePID_pat.
-Qed.
-
-(** Renaming the PID `from` to `to` and then back restores a redex in which `to`
-    does not occur. *)
-Corollary double_renamePID_red :
-  forall e from to, to ∉ (usedPIDsRed e) -> e.⟦from ↦ to⟧ᵣ.⟦to ↦ from⟧ᵣ = e.
-Proof.
-  destruct e; simpl; intros; auto.
-  * now rewrite double_renamePID_exp.
-  * rewrite <- (map_id vs) at 2. f_equal.
-    rewrite map_map. apply map_ext_in. intros.
-    apply list_elem_of_In in H0.
-    rewrite not_elem_of_flat_union in H. apply H in H0.
-    rewrite double_renamePID_val; set_solver.
-  * destruct e, p. destruct_not_in.
-    simpl. rewrite double_renamePID_val, double_renamePID_val; set_solver.
-Qed.
-
-(** Renaming the PID `from` to `to` and then back restores a frame identifier in
-    which `to` does not occur. *)
-Corollary double_renamePID_frameId :
-  forall ident from to, to ∉ (usedPIDsFrameId ident) -> ident.⟦from ↦ to⟧ᵢ.⟦to ↦ from⟧ᵢ = ident.
-Proof.
-  destruct ident; auto; intros; simpl in *; repeat rewrite double_renamePID_val; set_solver.
-Qed.
-
-(** Renaming the PID `from` to `to` and then back restores a frame in which `to`
-    does not occur. *)
-Corollary double_renamePID_frame :
-  forall f from to, to ∉ (usedPIDsFrame f) -> f.⟦from ↦ to⟧ₖ.⟦to ↦ from⟧ₖ = f.
-Proof.
-  destruct f; intros; simpl in *; destruct_not_in.
-  * now rewrite double_renamePID_exp.
-  * now rewrite double_renamePID_val.
-  * rewrite double_renamePID_frameId by set_solver.
-    f_equal.
-    - rewrite <- (map_id vl) at 2. rewrite map_map. apply map_ext_in. intros.
-      apply not_elem_of_union in H as [H _].
-      apply not_elem_of_union in H as [_ H].
-      rewrite not_elem_of_flat_union in H.
-      apply list_elem_of_In in H0.
-      rewrite double_renamePID_val; set_solver.
-    - rewrite <- (map_id el) at 2. rewrite map_map. apply map_ext_in. intros.
-      apply not_elem_of_union in H as [_ H].
-      rewrite not_elem_of_flat_union in H.
-      apply list_elem_of_In in H0.
-      rewrite double_renamePID_exp; set_solver.
-  * f_equal. rewrite <- (map_id l) at 2. rewrite map_map. apply map_ext_in. intros.
-    rewrite not_elem_of_flat_union in H.
-    apply list_elem_of_In in H0.
-    rewrite double_renamePID_exp; set_solver.
-  * f_equal.
-    - rewrite double_renamePID_exp; set_solver.
-    - rewrite <- (map_id l) at 2. rewrite map_map. apply map_ext_in. intros.
-      apply not_elem_of_union in H as [_ H].
-      rewrite not_elem_of_flat_union in H.
-      apply list_elem_of_In in H0.
-      rewrite double_renamePID_exp; set_solver.
-  * f_equal.
-    - rewrite double_renamePID_val; set_solver.
-    - rewrite <- (map_id l) at 2. rewrite map_map. apply map_ext_in. intros.
-      apply not_elem_of_union in H as [_ H].
-      rewrite not_elem_of_flat_union in H.
-      apply list_elem_of_In in H0.
-      rewrite double_renamePID_exp; set_solver.
-  * f_equal.
-    rewrite <- (map_id l) at 2. rewrite map_map. apply map_ext_in. intros.
-    rewrite not_elem_of_flat_union in H.
-    destruct a, p. simpl in *.
-    apply list_elem_of_In in H0. apply H in H0.
-    rewrite double_renamePID_pats, double_renamePID_exp, double_renamePID_exp; try reflexivity.
-    all: simpl in *; set_solver.
-  * f_equal.
-    - rewrite <- (map_id lv) at 2. rewrite map_map. apply map_ext_in. intros.
-      apply not_elem_of_union in H as [H _].
-      apply not_elem_of_union in H as [_ H].
-      rewrite not_elem_of_flat_union in H.
-      apply list_elem_of_In in H0. apply H in H0.
-      rewrite double_renamePID_val; set_solver.
-    - rewrite double_renamePID_exp; set_solver.
-    - rewrite <- (map_id le) at 2. rewrite map_map. apply map_ext_in. intros.
-      apply not_elem_of_union in H as [_ H].
-      rewrite not_elem_of_flat_union in H.
-      apply list_elem_of_In in H0. apply H in H0.
-      destruct a, p.
-      rewrite double_renamePID_pats, double_renamePID_exp, double_renamePID_exp; try reflexivity.
-      all: simpl in *; set_solver.
-  * now rewrite double_renamePID_exp.
-  * now rewrite double_renamePID_exp.
-  * rewrite double_renamePID_exp, double_renamePID_exp; set_solver.
-  * now rewrite double_renamePID_exp.
-  * now rewrite double_renamePID_val.
-Qed.
-
-(** Renaming the PID `from` to `to` and then back restores a frame stack in which
-    `to` does not occur. *)
-Corollary double_renamePID_stack :
-  forall fs from to, to ∉ (usedPIDsStack fs) -> fs.⟦from ↦ to⟧ₛₜ.⟦to ↦ from⟧ₛₜ = fs.
-Proof.
-  intros. unfold renamePIDStack, usedPIDsStack in *.
-  rewrite <- (map_id fs) at 2. rewrite map_map. apply map_ext_in. intros.
-  rewrite not_elem_of_flat_union in H.
-  apply list_elem_of_In in H0.
-  rewrite double_renamePID_frame; set_solver.
-Qed.
-
-(** The converse of `renamePID_preserves_scope`: if the renamed term is
-    well-scoped, so is the original. *)
-Lemma renamePID_implies_scope :
-  (forall e Γ from to, EXP Γ ⊢ renamePID from to e -> EXP Γ ⊢ e) /\
-  (forall e Γ from to, NVAL Γ ⊢ renamePIDNVal from to e -> NVAL Γ ⊢ e) /\
-  (forall e Γ from to, VAL Γ ⊢ renamePIDVal from to e -> VAL Γ ⊢ e) /\
-  (forall p Γ from to, PAT Γ ⊢ renamePIDPat from to p -> PAT Γ ⊢ p).
-Proof.
-  apply Exp_ind with
-    (PQ := fun l => Forall (fun p => forall Γ from to, PAT Γ ⊢ renamePIDPat from to p -> PAT Γ ⊢ p) l)
-    (PR := fun l => Forall (fun '(p1, p2) => forall Γ from to,
-        (PAT Γ ⊢ renamePIDPat from to p1 -> PAT Γ ⊢ p1) /\
-        (PAT Γ ⊢ renamePIDPat from to p2 -> PAT Γ ⊢ p2)) l)
-    (PT := fun l => Forall (fun seg => forall Γ from to,
-        (PAT Γ ⊢ renamePIDPat from to (seg_val seg) -> PAT Γ ⊢ seg_val seg) /\
-        (VAL Γ ⊢ renamePIDVal from to (seg_size seg) -> VAL Γ ⊢ seg_size seg)) l)
-    (Q := fun l => Forall (fun e => forall Γ from to, EXP Γ ⊢ renamePID from to e -> EXP Γ ⊢ e) l)
-    (QV := fun l => Forall (fun e => forall Γ from to, VAL Γ ⊢ renamePIDVal from to e -> VAL Γ ⊢ e) l)
-    (R := fun l => Forall (fun '(e1, e2) => forall Γ from to, (EXP Γ ⊢ renamePID from to e1 -> EXP Γ ⊢ e1) /\ (EXP Γ ⊢ renamePID from to e2 -> EXP Γ ⊢ e2)) l)
-    (RV := fun l => Forall (fun '(e1, e2) => forall Γ from to, (VAL Γ ⊢ renamePIDVal from to e1 -> VAL Γ ⊢ e1) /\ (VAL Γ ⊢ renamePIDVal from to e2 -> VAL Γ ⊢ e2)) l)
-    (VV := fun l => Forall (fun '(_, _, e) => forall Γ from to, EXP Γ ⊢ renamePID from to e -> EXP Γ ⊢ e) l)
-    (W := fun l => Forall (fun '(p,g,e) =>
-        Forall (fun pat => forall Γ from to, PAT Γ ⊢ renamePIDPat from to pat -> PAT Γ ⊢ pat) p /\
-        forall Γ from to, (EXP Γ ⊢ renamePID from to g -> EXP Γ ⊢ g) /\ (EXP Γ ⊢ renamePID from to e -> EXP Γ ⊢ e)) l)
-    (Z := fun l => Forall (fun '(_, e) => forall Γ from to, EXP Γ ⊢ renamePID from to e -> EXP Γ ⊢ e) l).
-  all: intros.
-  all: try now (constructor; auto).
-  all: try now (constructor; [intros; split; firstorder|auto]).
-  all: simpl in *; destruct_scopes; try (by (constructor; firstorder)).
-  * rewrite Forall_nth in H. constructor. intros.
-    eapply H; auto.
-    rewrite <- map_nth. eapply H3. by rewrite length_map.
-  * rewrite (Forall_nth) in H. Unshelve. 2: exact (VNil, VNil).
-    constructor; intros.
-    - apply H in H0 as H0'. rewrite length_map in *.
-      apply H2 in H0. rewrite map_nth with (d := (VNil, VNil)).
-      rewrite map_map, map_nth with (d := (VNil, VNil)) in H0. destruct (nth i l _).
-      simpl in *. eapply (proj1 (H0' _ _ _)). apply H0.
-    - apply H in H0 as H0'. rewrite length_map in *.
-      apply H4 in H0. rewrite map_nth with (d := (VNil, VNil)).
-      rewrite map_map, map_nth with (d := (VNil, VNil)) in H0. destruct (nth i l _).
-      simpl in *. eapply (proj2 (H0' _ _ _)). apply H0.
-  * rewrite (Forall_nth) in H. Unshelve. 2: exact (0,0, ˝VNil).
-    constructor; intros.
-    - apply H in H1 as H1'. rewrite length_map in *.
-      apply H5 in H1. do 2 rewrite map_nth with (d := (0,0, ˝VNil)).
-      do 2 rewrite map_map in H1.
-      do 2 rewrite map_nth with (d := (0,0, ˝VNil)) in H1. destruct (nth i ext _).
-      simpl in *. destruct p. eapply (H1' _ _ _). apply H1.
-    - eapply H0. rewrite length_map in H8. eapply H8.
-  * rewrite Forall_nth in H. constructor. intros.
-    eapply H; auto.
-    rewrite <- map_nth. eapply H3. by rewrite length_map.
-  * rewrite Forall_nth in H. constructor. intros.
-    eapply H; auto.
-    rewrite <- map_nth. eapply H3. by rewrite length_map.
-  * rewrite (Forall_nth) in H. Unshelve. 2: exact (˝VNil, ˝VNil).
-    constructor; intros.
-    - apply H in H0 as H0'. rewrite length_map in *.
-      apply H2 in H0. rewrite map_nth with (d := (˝VNil, ˝VNil)).
-      rewrite map_map, map_nth with (d := (˝VNil, ˝VNil)) in H0. destruct (nth i l _).
-      simpl in *. eapply (proj1 (H0' _ _ _)). apply H0.
-    - apply H in H0 as H0'. rewrite length_map in *.
-      apply H4 in H0. rewrite map_nth with (d := (˝VNil, ˝VNil)).
-      rewrite map_map, map_nth with (d := (˝VNil, ˝VNil)) in H0. destruct (nth i l _).
-      simpl in *. eapply (proj2 (H0' _ _ _)). apply H0.
-  * constructor.
-    - rewrite Forall_nth in H1. intros.
-      eapply H1; auto.
-      rewrite <- map_nth. eapply H7. by rewrite length_map.
-    - by eapply H.
-    - by eapply H0.
-  * rewrite Forall_nth in H. constructor. intros.
-    eapply H; auto.
-    rewrite <- map_nth. eapply H3. by rewrite length_map.
-  * constructor.
-    - by eapply H.
-    - rewrite Forall_nth in H0. intros.
-      eapply H0; auto.
-      rewrite <- map_nth. eapply H6. by rewrite length_map.
-  * (* ECase *)
-    rewrite (Forall_nth) in H0. Unshelve. 2: exact ([], ˝VNil, ˝VNil).
-    constructor.
-    - by eapply H.
-    - intros i Hi.
-      specialize (H5 i ltac:(rewrite length_map; exact Hi)) as H5i. specialize (H0 i Hi) as H0i.
-      do 2 rewrite map_map in H5i. do 2 rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H5i.
-      setoid_rewrite (map_nth (fst ∘ fst)) with (d := ([], ˝VNil, ˝VNil)).
-      setoid_rewrite (map_nth (snd ∘ fst)) with (d := ([], ˝VNil, ˝VNil)).
-      destruct (nth i l ([], ˝VNil, ˝VNil)) as [[ps g] b]. cbn in *.
-      rewrite PatListVars_renamePID in H5i.
-      destruct H0i as [_ Hg]. eapply (proj1 (Hg _ _ _)). exact H5i.
-    - intros i Hi.
-      specialize (H7 i ltac:(rewrite length_map; exact Hi)) as H7i. specialize (H0 i Hi) as H0i.
-      do 2 rewrite map_map in H7i. do 2 rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H7i.
-      setoid_rewrite (map_nth (fst ∘ fst)) with (d := ([], ˝VNil, ˝VNil)).
-      setoid_rewrite (map_nth snd) with (d := ([], ˝VNil, ˝VNil)).
-      destruct (nth i l ([], ˝VNil, ˝VNil)) as [[ps g] b]. cbn in *.
-      rewrite PatListVars_renamePID in H7i.
-      destruct H0i as [_ Hg]. eapply (proj2 (Hg _ _ _)). exact H7i.
-    - intros i Hi j Hj.
-      pose proof (H0 i Hi) as H0i.
-      specialize (H8 i ltac:(rewrite length_map; exact Hi) j) as H8ij.
-      rewrite map_map in H8ij. rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H8ij.
-      setoid_rewrite (map_nth (fst ∘ fst)) with (d := ([], ˝VNil, ˝VNil)) in Hj.
-      setoid_rewrite (map_nth (fst ∘ fst)) with (d := ([], ˝VNil, ˝VNil)).
-      destruct (nth i l ([], ˝VNil, ˝VNil)) as [[ps g] b]. cbn in *.
-      destruct H0i as [Hp _].
-      rewrite length_map in H8ij. specialize (H8ij Hj).
-      rewrite map_nth with (d := PNil) in H8ij.
-      rewrite Forall_nth in Hp.
-      eapply (Hp j Hj). exact H8ij.
-  * constructor.
-    - rewrite Forall_nth in H0. Unshelve. 2: exact (0, ˝VNil). intros.
-      rewrite length_map in *.
-      do 2 rewrite map_nth with (d := (0, ˝VNil)).
-      apply H0 in H1 as P.
-      apply H5 in H1.
-      do 2 rewrite map_map in H1.
-      do 2 rewrite map_nth with (d := (0, ˝VNil)) in H1. destruct nth.
-      eapply P. apply H1.
-    - eapply H. by rewrite length_map in H6.
-  * (* EBin *)
-    rewrite Forall_nth in H. constructor. intros.
-    eapply H; auto.
-    rewrite <- map_nth.
-    apply H3; by rewrite length_map.
-  * (* ESeg *)
-    destruct seg as [v s u t sg en]. simpl in *. destruct_scopes.
-    constructor; simpl; [eapply H | eapply H0]; eassumption.
-  * (* PTuple *)
-    rewrite Forall_nth in H. constructor. intros.
-    eapply H; auto.
-    rewrite <- map_nth.
-    apply H3; by rewrite length_map.
-  * (* PMap *)
-    rewrite (Forall_nth) in H. Unshelve. 2: exact (PNil, PNil).
-    constructor; intros.
-    - apply H in H0 as H0'. rewrite length_map in *.
-      apply H2 in H0. rewrite map_nth with (d := (PNil, PNil)).
-      rewrite map_map, map_nth with (d := (PNil, PNil)) in H0. destruct (nth i l _).
-      simpl in *. eapply (proj1 (H0' _ _ _)). apply H0.
-    - apply H in H0 as H0'. rewrite length_map in *.
-      apply H4 in H0. rewrite map_nth with (d := (PNil, PNil)).
-      rewrite map_map, map_nth with (d := (PNil, PNil)) in H0. destruct (nth i l _).
-      simpl in *. eapply (proj2 (H0' _ _ _)). apply H0.
-  * (* PBin *)
-    rewrite (Forall_nth) in H. Unshelve. 2: exact default_segment.
-    constructor; intros.
-    - pose proof (H i H0) as H0'. rewrite length_map in *.
-      specialize (H2 i H0). rewrite map_map in H2. rewrite map_nth with (d := default_segment) in H2.
-      rewrite map_nth with (d := default_segment). cbn in H2 |- *.
-      eapply (proj1 (H0' _ _ _)). exact H2.
-    - pose proof (H i H0) as H0'. rewrite length_map in *.
-      specialize (H4 i H0). rewrite map_map in H4. rewrite map_nth with (d := default_segment) in H4.
-      rewrite map_nth with (d := default_segment). cbn in H4 |- *.
-      eapply (proj2 (H0' _ _ _)). exact H4.
-Qed.
-
 (** * Identity PID renamings *)
 
 (** Renaming a PID to itself is the identity. *)
@@ -2869,83 +1780,63 @@ Lemma renamePID_id :
   (forall pt p, renamePIDPat p p pt = pt).
 Proof.
   apply Exp_ind with
-    (PQ := fun l => Forall (fun pt => forall p, renamePIDPat p p pt = pt) l)
-    (PR := fun l => Forall (fun '(p1, p2) => forall p, (renamePIDPat p p p1 = p1) /\ (renamePIDPat p p p2 = p2)) l)
-    (PT := fun l => Forall (fun seg => forall p, (renamePIDPat p p (seg_val seg) = seg_val seg) /\ (renamePIDVal p p (seg_size seg) = seg_size seg)) l)
-    (Q := fun l => Forall (fun e => forall p, renamePID p p e = e) l)
-    (QV := fun l => Forall (fun e => forall p, renamePIDVal p p e = e) l)
-    (R := fun l => Forall (fun '(e1, e2) => forall p, (renamePID p p e1 = e1) /\ (renamePID p p e2 = e2)) l)
-    (RV := fun l => Forall (fun '(e1, e2) => forall p, (renamePIDVal p p e1 = e1) /\ (renamePIDVal p p e2 = e2)) l)
-    (VV := fun l => Forall (fun '(_, _, e) => forall p, renamePID p p e = e) l)
-    (W := fun l => Forall (fun '(pl,g,e) => forall p, (map (renamePIDPat p p) pl = pl) /\ (renamePID p p g = g) /\ (renamePID p p e = e)) l)
-    (Z := fun l => Forall (fun '(_, e) => forall p, renamePID p p e = e) l).
+    (PQ := Forall (fun pt => forall p, renamePIDPat p p pt = pt))
+    (PR := Forall (PBoth (fun pt => forall p, renamePIDPat p p pt = pt)))
+    (PT := Forall (fun seg => (forall p, renamePIDPat p p (seg_val seg) = seg_val seg) /\
+                              (forall p, renamePIDVal p p (seg_size seg) = seg_size seg)))
+    (Q := Forall (fun e => forall p, renamePID p p e = e))
+    (QV := Forall (fun e => forall p, renamePIDVal p p e = e))
+    (R := Forall (PBoth (fun e => forall p, renamePID p p e = e)))
+    (RV := Forall (PBoth (fun e => forall p, renamePIDVal p p e = e)))
+    (VV := Forall (fun '(_, _, e) => forall p, renamePID p p e = e))
+    (W := Forall (fun '(pl, g, e) => Forall (fun pt => forall p, renamePIDPat p p pt = pt) pl /\
+                                     (forall p, renamePID p p g = g) /\
+                                     (forall p, renamePID p p e = e)))
+    (Z := Forall (fun '(_, e) => forall p, renamePID p p e = e)).
   all: try now (constructor; auto).
   all: intros; simpl; try reflexivity.
   all: try rewrite H; try rewrite H0; try rewrite H1; auto.
-  * case_match; eqb_to_eq; auto.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H. apply list_elem_of_In in H0.
-    eapply H in H0. eassumption.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H. apply list_elem_of_In in H0.
-    eapply H in H0. destruct a; destruct_hyps. cbn.
-    f_equal; apply H0.
-  * f_equal. rewrite <- (map_id ext) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H. apply list_elem_of_In in H1.
-    eapply H in H1. destruct a, p0. by rewrite H1.
-  * f_equal. rewrite <- (map_id el) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H. apply list_elem_of_In in H0.
-    eapply H in H0. eassumption.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H. apply list_elem_of_In in H0.
-    eapply H in H0. eassumption.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H. apply list_elem_of_In in H0.
-    eapply H in H0. destruct a; destruct_hyps. cbn.
-    f_equal; apply H0.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H1. apply list_elem_of_In in H2.
-    eapply H1 in H2. eassumption.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H. apply list_elem_of_In in H0.
-    eapply H in H0. eassumption.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H0. apply list_elem_of_In in H1.
-    eapply H0 in H1. eassumption.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H0. apply list_elem_of_In in H1.
-    eapply H0 in H1. destruct a, p0. repeat f_equal; auto; apply H1.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H0. apply list_elem_of_In in H1.
-    eapply H0 in H1. destruct a. f_equal; apply H1.
+  * case_match; eqb_to_eq; by subst.
+  * (* VTuple *)
+    f_equal. apply (map_id_Forall _ _ _ H); auto.
+  * (* VMap *)
+    f_equal. apply (map_id_Forall _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy.
+  * (* VClos *)
+    f_equal. apply (map_id_Forall _ _ _ H).
+    intros [[? ?] b] Hb. by rewrite Hb.
+  * (* EValues *)
+    f_equal. apply (map_id_Forall _ _ _ H); auto.
+  * (* ETuple *)
+    f_equal. apply (map_id_Forall _ _ _ H); auto.
+  * (* EMap *)
+    f_equal. apply (map_id_Forall _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy.
+  * (* ECall *)
+    f_equal. apply (map_id_Forall _ _ _ H1); auto.
+  * (* EPrimOp *)
+    f_equal. apply (map_id_Forall _ _ _ H); auto.
+  * (* EApp *)
+    f_equal. apply (map_id_Forall _ _ _ H0); auto.
+  * (* ECase *)
+    f_equal. apply (map_id_Forall _ _ _ H0).
+    intros [[ps g] b] (Hps & Hg & Hb). rewrite Hg, Hb. do 2 f_equal.
+    apply (map_id_Forall _ _ _ Hps); auto.
+  * (* ELetRec *)
+    f_equal. apply (map_id_Forall _ _ _ H0).
+    intros [? b] Hb. by rewrite Hb.
   * (* EBin *)
-    f_equal. rewrite <- (map_id l) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H. apply list_elem_of_In in H0.
-    eapply H in H0. eassumption.
+    f_equal. apply (map_id_Forall _ _ _ H); auto.
   * (* ESeg *)
-    destruct seg as [v s u t sg en]. simpl in *.
-    now rewrite H, H0.
+    destruct seg as [v s u t sg en]. simpl in *. by rewrite H, H0.
   * (* PTuple *)
-    f_equal. rewrite <- (map_id l) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H. apply list_elem_of_In in H0.
-    eapply H in H0. eassumption.
+    f_equal. apply (map_id_Forall _ _ _ H); auto.
   * (* PMap *)
-    f_equal. rewrite <- (map_id l) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H. apply list_elem_of_In in H0.
-    eapply H in H0. destruct a; destruct_hyps. cbn.
-    f_equal; apply H0.
+    f_equal. apply (map_id_Forall _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy.
   * (* PBin *)
-    f_equal. rewrite <- (map_id l) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H. apply list_elem_of_In in H0.
-    pose proof (H _ H0 p) as [H1 H2].
-    destruct a as [v s u t sg en]. cbn in *.
-    now rewrite H1, H2.
-  * (* clauses of ECase *)
-    constructor; [|assumption].
-    intros p. split; [|split]; [| apply H0 | apply H1].
-    rewrite <- (map_id l) at 2. apply map_ext_in; intros.
-    rewrite Forall_forall in H. apply list_elem_of_In in H3.
-    eapply H in H3. eassumption.
+    f_equal. apply (map_id_Forall _ _ _ H).
+    intros [v s u t sg en] [Hv Hs]. cbn in *. by rewrite Hv, Hs.
 Qed.
 
 (** Renaming a PID to itself leaves a value unchanged. *)
@@ -2973,7 +1864,7 @@ Qed.
 Lemma renamePID_id_pats :
   forall l p, map (renamePIDPat p p) l = l.
 Proof.
-  intros. rewrite <- (map_id l) at 2. apply map_ext. intros. apply renamePID_id_pat.
+  intros. apply map_id_ext. intros. apply renamePID_id_pat.
 Qed.
 
 (** Renaming a PID to itself leaves a redex unchanged. *)
@@ -2982,8 +1873,7 @@ Corollary renamePID_id_red :
 Proof.
   destruct r; intros; cbn; auto.
   * f_equal. apply renamePID_id.
-  * rewrite <- (map_id vs) at 2. f_equal. apply map_ext_in.
-    intros. apply renamePID_id.
+  * f_equal. apply map_id_ext. intros. apply renamePID_id.
   * destruct e, p0.
     by do 2 rewrite renamePID_id_val.
 Qed.
@@ -3001,424 +1891,546 @@ Qed.
 Lemma renamePID_id_frame :
   forall f p, renamePIDFrame p p f = f.
 Proof.
-  destruct f; intros; simpl;
-    try repeat rewrite (proj1 renamePID_id); try rewrite renamePID_id_val;
-    try by reflexivity.
-  * rewrite renamePID_id_frameId. f_equal.
-    - rewrite <- (map_id vl) at 2. apply map_ext. intros. apply renamePID_id.
-    - rewrite <- (map_id el) at 2. apply map_ext. intros. apply renamePID_id.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext. intros. apply renamePID_id.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext. intros. apply renamePID_id.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext. intros. apply renamePID_id.
-  * f_equal. rewrite <- (map_id l) at 2. apply map_ext. intros.
-    destruct a, p0. cbn. rewrite renamePID_id_pats. by do 2 rewrite (proj1 renamePID_id).
-  * f_equal.
-    - rewrite <- (map_id lv) at 2. apply map_ext. intros. apply renamePID_id.
-    - rewrite <- (map_id le) at 2. apply map_ext. intros.
-      destruct a, p0. cbn. rewrite renamePID_id_pats. by do 2 rewrite (proj1 renamePID_id).
+  intros f p.
+  assert (Hcl : forall le, map (fun '(ps, g, e) =>
+      (map (renamePIDPat p p) ps, renamePID p p g, renamePID p p e)) le = le). {
+    intros le. apply map_id_ext. intros [[ps g] e].
+    by rewrite renamePID_id_pats, !renamePID_id_exp.
+  }
+  destruct f; simpl; rewrite ?renamePID_id_exp, ?renamePID_id_val, ?renamePID_id_frameId, ?Hcl;
+    f_equal; apply map_id_ext; intros; apply renamePID_id.
 Qed.
 
 (** Renaming a PID to itself leaves a frame stack unchanged. *)
 Lemma renamePID_id_stack :
   forall fs p, renamePIDStack p p fs = fs.
 Proof.
-  intros. rewrite <- (map_id fs) at 2. f_equal. apply map_ext_in.
-  intros. by apply renamePID_id_frame.
+  intros. apply map_id_ext. intros. apply renamePID_id_frame.
+Qed.
+
+(** * Agreeing PID renamings
+
+    If two pairs of PID renamings have the same effect on the PIDs used in a
+    term, then they have the same effect on the term itself. The properties of
+    the next sections (renaming unused PIDs, reverting renamings and commuting
+    renamings) are all consequences of this fact. *)
+
+Section AgreeingRenamings.
+
+  Variables f1 t1 f2 t2 f3 t3 f4 t4 : PID.
+
+  (** Renaming `f2 ↦ t2` and then `f1 ↦ t1` has the same effect on the PID `ι` as
+      renaming `f4 ↦ t4` and then `f3 ↦ t3`. *)
+  Definition renamings_agree (ι : PID) : Prop :=
+    (VPid ι).⟦f2 ↦ t2⟧ᵥ.⟦f1 ↦ t1⟧ᵥ = (VPid ι).⟦f4 ↦ t4⟧ᵥ.⟦f3 ↦ t3⟧ᵥ.
+
+  (** Agreeing renamings have the same effect on expressions, non-value
+      expressions, values and patterns. *)
+  Theorem renamePID_agree :
+    (forall e, (forall ι, ι ∈ usedPIDsExp e -> renamings_agree ι) ->
+       e.⟦f2 ↦ t2⟧.⟦f1 ↦ t1⟧ = e.⟦f4 ↦ t4⟧.⟦f3 ↦ t3⟧) /\
+    (forall e, (forall ι, ι ∈ usedPIDsNVal e -> renamings_agree ι) ->
+       e.⟦f2 ↦ t2⟧ₙ.⟦f1 ↦ t1⟧ₙ = e.⟦f4 ↦ t4⟧ₙ.⟦f3 ↦ t3⟧ₙ) /\
+    (forall v, (forall ι, ι ∈ usedPIDsVal v -> renamings_agree ι) ->
+       v.⟦f2 ↦ t2⟧ᵥ.⟦f1 ↦ t1⟧ᵥ = v.⟦f4 ↦ t4⟧ᵥ.⟦f3 ↦ t3⟧ᵥ) /\
+    (forall p, (forall ι, ι ∈ usedPIDsPat p -> renamings_agree ι) ->
+       p.⟦f2 ↦ t2⟧ₚ.⟦f1 ↦ t1⟧ₚ = p.⟦f4 ↦ t4⟧ₚ.⟦f3 ↦ t3⟧ₚ).
+  Proof.
+    apply Exp_ind with
+      (PQ := Forall (fun p => (forall ι, ι ∈ usedPIDsPat p -> renamings_agree ι) ->
+         p.⟦f2 ↦ t2⟧ₚ.⟦f1 ↦ t1⟧ₚ = p.⟦f4 ↦ t4⟧ₚ.⟦f3 ↦ t3⟧ₚ))
+      (PR := Forall (PBoth (fun p => (forall ι, ι ∈ usedPIDsPat p -> renamings_agree ι) ->
+         p.⟦f2 ↦ t2⟧ₚ.⟦f1 ↦ t1⟧ₚ = p.⟦f4 ↦ t4⟧ₚ.⟦f3 ↦ t3⟧ₚ)))
+      (PT := Forall (fun seg =>
+         ((forall ι, ι ∈ usedPIDsPat (seg_val seg) -> renamings_agree ι) ->
+            (seg_val seg).⟦f2 ↦ t2⟧ₚ.⟦f1 ↦ t1⟧ₚ = (seg_val seg).⟦f4 ↦ t4⟧ₚ.⟦f3 ↦ t3⟧ₚ) /\
+         ((forall ι, ι ∈ usedPIDsVal (seg_size seg) -> renamings_agree ι) ->
+            (seg_size seg).⟦f2 ↦ t2⟧ᵥ.⟦f1 ↦ t1⟧ᵥ = (seg_size seg).⟦f4 ↦ t4⟧ᵥ.⟦f3 ↦ t3⟧ᵥ)))
+      (Q := Forall (fun e => (forall ι, ι ∈ usedPIDsExp e -> renamings_agree ι) ->
+         e.⟦f2 ↦ t2⟧.⟦f1 ↦ t1⟧ = e.⟦f4 ↦ t4⟧.⟦f3 ↦ t3⟧))
+      (QV := Forall (fun v => (forall ι, ι ∈ usedPIDsVal v -> renamings_agree ι) ->
+         v.⟦f2 ↦ t2⟧ᵥ.⟦f1 ↦ t1⟧ᵥ = v.⟦f4 ↦ t4⟧ᵥ.⟦f3 ↦ t3⟧ᵥ))
+      (R := Forall (PBoth (fun e => (forall ι, ι ∈ usedPIDsExp e -> renamings_agree ι) ->
+         e.⟦f2 ↦ t2⟧.⟦f1 ↦ t1⟧ = e.⟦f4 ↦ t4⟧.⟦f3 ↦ t3⟧)))
+      (RV := Forall (PBoth (fun v => (forall ι, ι ∈ usedPIDsVal v -> renamings_agree ι) ->
+         v.⟦f2 ↦ t2⟧ᵥ.⟦f1 ↦ t1⟧ᵥ = v.⟦f4 ↦ t4⟧ᵥ.⟦f3 ↦ t3⟧ᵥ)))
+      (VV := Forall (fun '(_, _, e) => (forall ι, ι ∈ usedPIDsExp e -> renamings_agree ι) ->
+         e.⟦f2 ↦ t2⟧.⟦f1 ↦ t1⟧ = e.⟦f4 ↦ t4⟧.⟦f3 ↦ t3⟧))
+      (W := Forall (fun '(pl, g, e) =>
+         Forall (fun p => (forall ι, ι ∈ usedPIDsPat p -> renamings_agree ι) ->
+           p.⟦f2 ↦ t2⟧ₚ.⟦f1 ↦ t1⟧ₚ = p.⟦f4 ↦ t4⟧ₚ.⟦f3 ↦ t3⟧ₚ) pl /\
+         ((forall ι, ι ∈ usedPIDsExp g -> renamings_agree ι) ->
+           g.⟦f2 ↦ t2⟧.⟦f1 ↦ t1⟧ = g.⟦f4 ↦ t4⟧.⟦f3 ↦ t3⟧) /\
+         ((forall ι, ι ∈ usedPIDsExp e -> renamings_agree ι) ->
+           e.⟦f2 ↦ t2⟧.⟦f1 ↦ t1⟧ = e.⟦f4 ↦ t4⟧.⟦f3 ↦ t3⟧)))
+      (Z := Forall (fun '(_, e) => (forall ι, ι ∈ usedPIDsExp e -> renamings_agree ι) ->
+         e.⟦f2 ↦ t2⟧.⟦f1 ↦ t1⟧ = e.⟦f4 ↦ t4⟧.⟦f3 ↦ t3⟧)).
+    all: try now (constructor; auto).
+    all: intros; simpl in *; try reflexivity.
+    (* subterms not in lists *)
+    all: try rewrite H by set_solver; try rewrite H0 by set_solver;
+         try rewrite H1 by set_solver; try reflexivity.
+    * (* VPid *)
+      apply (H p). set_solver.
+    * (* VTuple *)
+      f_equal. rewrite !map_map. by apply (map_ext_flat_union _ _ _ _ _ _ H H0).
+    * (* VMap *)
+      f_equal. rewrite !map_map. apply (map_ext_flat_union _ _ _ _ _ _ H H0).
+      intros [x y] [Hx Hy] Hι. cbn in *. rewrite Hx, Hy; set_solver.
+    * (* VClos *)
+      f_equal. rewrite !map_map.
+      apply (map_ext_flat_union _ (fun x => usedPIDsExp x.2) renamings_agree _ _ _ H). 1: set_solver.
+      intros [[? ?] b] Hb Hι. by rewrite Hb.
+    * (* EValues *)
+      f_equal. rewrite !map_map. by apply (map_ext_flat_union _ _ _ _ _ _ H H0).
+    * (* ETuple *)
+      f_equal. rewrite !map_map. by apply (map_ext_flat_union _ _ _ _ _ _ H H0).
+    * (* EMap *)
+      f_equal. rewrite !map_map. apply (map_ext_flat_union _ _ _ _ _ _ H H0).
+      intros [x y] [Hx Hy] Hι. cbn in *. rewrite Hx, Hy; set_solver.
+    * (* ECall *)
+      f_equal. rewrite !map_map.
+      apply (map_ext_flat_union _ usedPIDsExp renamings_agree _ _ _ H1); set_solver.
+    * (* EPrimOp *)
+      f_equal. rewrite !map_map. by apply (map_ext_flat_union _ _ _ _ _ _ H H0).
+    * (* EApp *)
+      f_equal. rewrite !map_map.
+      apply (map_ext_flat_union _ usedPIDsExp renamings_agree _ _ _ H0); set_solver.
+    * (* ECase *)
+      f_equal. rewrite !map_map.
+      apply (map_ext_flat_union _ (fun x =>
+        flat_union usedPIDsPat x.1.1 ∪ usedPIDsExp x.1.2 ∪ usedPIDsExp x.2) renamings_agree _ _ _ H0).
+      1: set_solver.
+      intros [[ps g] b] (Hps & Hg & Hb) Hι. cbn in *.
+      rewrite Hg, Hb by set_solver. do 2 f_equal. rewrite !map_map.
+      apply (map_ext_flat_union _ usedPIDsPat renamings_agree _ _ _ Hps); set_solver.
+    * (* ELetRec *)
+      f_equal. rewrite !map_map.
+      apply (map_ext_flat_union _ (fun x => usedPIDsExp x.2) renamings_agree _ _ _ H0). 1: set_solver.
+      intros [? b] Hb Hι. by rewrite Hb.
+    * (* EBin *)
+      f_equal. rewrite !map_map. by apply (map_ext_flat_union _ _ _ _ _ _ H H0).
+    * (* ESeg *)
+      destruct seg as [v s u t sg en]. simpl in *. rewrite H, H0; set_solver.
+    * (* PTuple *)
+      f_equal. rewrite !map_map. by apply (map_ext_flat_union _ _ _ _ _ _ H H0).
+    * (* PMap *)
+      f_equal. rewrite !map_map. apply (map_ext_flat_union _ _ _ _ _ _ H H0).
+      intros [x y] [Hx Hy] Hι. cbn in *. rewrite Hx, Hy; set_solver.
+    * (* PBin *)
+      f_equal. rewrite !map_map. apply (map_ext_flat_union _ _ _ _ _ _ H H0).
+      intros [v s u t sg en] [Hv Hs] Hι. cbn in *. rewrite Hv, Hs; set_solver.
+  Qed.
+
+  (** Agreeing renamings have the same effect on lists of expressions. *)
+  Corollary renamePID_agree_exps : forall l,
+    (forall ι, ι ∈ flat_union usedPIDsExp l -> renamings_agree ι) ->
+    map (renamePID f1 t1) (map (renamePID f2 t2) l) =
+    map (renamePID f3 t3) (map (renamePID f4 t4) l).
+  Proof.
+    intros l Hl. rewrite !map_map.
+    apply (map_ext_flat_union (fun _ => True) _ _ _ _ _ (Forall_true _ l (fun _ => I)) Hl).
+    intros e _. apply renamePID_agree.
+  Qed.
+
+  (** Agreeing renamings have the same effect on lists of values. *)
+  Corollary renamePID_agree_vals : forall l,
+    (forall ι, ι ∈ flat_union usedPIDsVal l -> renamings_agree ι) ->
+    map (renamePIDVal f1 t1) (map (renamePIDVal f2 t2) l) =
+    map (renamePIDVal f3 t3) (map (renamePIDVal f4 t4) l).
+  Proof.
+    intros l Hl. rewrite !map_map.
+    apply (map_ext_flat_union (fun _ => True) _ _ _ _ _ (Forall_true _ l (fun _ => I)) Hl).
+    intros v _. apply renamePID_agree.
+  Qed.
+
+  (** Agreeing renamings have the same effect on lists of patterns. *)
+  Corollary renamePID_agree_pats : forall l,
+    (forall ι, ι ∈ flat_union usedPIDsPat l -> renamings_agree ι) ->
+    map (renamePIDPat f1 t1) (map (renamePIDPat f2 t2) l) =
+    map (renamePIDPat f3 t3) (map (renamePIDPat f4 t4) l).
+  Proof.
+    intros l Hl. rewrite !map_map.
+    apply (map_ext_flat_union (fun _ => True) _ _ _ _ _ (Forall_true _ l (fun _ => I)) Hl).
+    intros p _. apply renamePID_agree.
+  Qed.
+
+  (** Agreeing renamings have the same effect on redexes. *)
+  Corollary renamePID_agree_red : forall r,
+    (forall ι, ι ∈ usedPIDsRed r -> renamings_agree ι) ->
+    r.⟦f2 ↦ t2⟧ᵣ.⟦f1 ↦ t1⟧ᵣ = r.⟦f4 ↦ t4⟧ᵣ.⟦f3 ↦ t3⟧ᵣ.
+  Proof.
+    destruct r as [e | vs | [[c reas] det] |]; simpl; intros Hr.
+    * f_equal. by apply renamePID_agree.
+    * f_equal. by apply renamePID_agree_vals.
+    * do 2 f_equal; [f_equal|]; apply renamePID_agree; set_solver.
+    * reflexivity.
+  Qed.
+
+  (** Agreeing renamings have the same effect on frame identifiers. *)
+  Corollary renamePID_agree_frameId : forall i,
+    (forall ι, ι ∈ usedPIDsFrameId i -> renamings_agree ι) ->
+    i.⟦f2 ↦ t2⟧ᵢ.⟦f1 ↦ t1⟧ᵢ = i.⟦f4 ↦ t4⟧ᵢ.⟦f3 ↦ t3⟧ᵢ.
+  Proof.
+    destruct i; simpl; intros Hi; try reflexivity; f_equal; apply renamePID_agree; set_solver.
+  Qed.
+
+  (** Agreeing renamings have the same effect on the clauses of `case`
+      expressions. *)
+  Corollary renamePID_agree_clauses : forall l,
+    (forall ι, ι ∈ flat_union (fun x =>
+       flat_union usedPIDsPat x.1.1 ∪ usedPIDsExp x.1.2 ∪ usedPIDsExp x.2) l -> renamings_agree ι) ->
+    map (fun '(p, g, e) => (map (renamePIDPat f1 t1) p, g.⟦f1 ↦ t1⟧, e.⟦f1 ↦ t1⟧))
+      (map (fun '(p, g, e) => (map (renamePIDPat f2 t2) p, g.⟦f2 ↦ t2⟧, e.⟦f2 ↦ t2⟧)) l) =
+    map (fun '(p, g, e) => (map (renamePIDPat f3 t3) p, g.⟦f3 ↦ t3⟧, e.⟦f3 ↦ t3⟧))
+      (map (fun '(p, g, e) => (map (renamePIDPat f4 t4) p, g.⟦f4 ↦ t4⟧, e.⟦f4 ↦ t4⟧)) l).
+  Proof.
+    intros l Hl. rewrite !map_map.
+    apply (map_ext_flat_union (fun _ => True) _ _ _ _ _ (Forall_true _ l (fun _ => I)) Hl).
+    intros [[ps g] e] _ Hι. cbn in Hι.
+    rewrite renamePID_agree_pats by set_solver.
+    rewrite (proj1 renamePID_agree g), (proj1 renamePID_agree e); set_solver.
+  Qed.
+
+  (** Agreeing renamings have the same effect on frames. *)
+  Corollary renamePID_agree_frame : forall f,
+    (forall ι, ι ∈ usedPIDsFrame f -> renamings_agree ι) ->
+    f.⟦f2 ↦ t2⟧ₖ.⟦f1 ↦ t1⟧ₖ = f.⟦f4 ↦ t4⟧ₖ.⟦f3 ↦ t3⟧ₖ.
+  Proof.
+    destruct f; simpl; intros Hf; f_equal.
+    (* expressions and values *)
+    all: try (apply renamePID_agree; set_solver).
+    * apply renamePID_agree_frameId. set_solver.
+    * apply renamePID_agree_vals. set_solver.
+    * apply renamePID_agree_exps. set_solver.
+    * by apply renamePID_agree_exps.
+    * apply renamePID_agree_exps. set_solver.
+    * apply renamePID_agree_exps. set_solver.
+    * by apply renamePID_agree_clauses.
+    * apply renamePID_agree_vals. set_solver.
+    * apply renamePID_agree_clauses. set_solver.
+  Qed.
+
+  (** Agreeing renamings have the same effect on frame stacks. *)
+  Corollary renamePID_agree_stack : forall fs,
+    (forall ι, ι ∈ usedPIDsStack fs -> renamings_agree ι) ->
+    fs.⟦f2 ↦ t2⟧ₛₜ.⟦f1 ↦ t1⟧ₛₜ = fs.⟦f4 ↦ t4⟧ₛₜ.⟦f3 ↦ t3⟧ₛₜ.
+  Proof.
+    intros fs Hfs. unfold renamePIDStack. rewrite !map_map.
+    apply (map_ext_flat_union (fun _ => True) _ _ _ _ _ (Forall_true _ fs (fun _ => I)) Hfs).
+    intros f _. apply renamePID_agree_frame.
+  Qed.
+End AgreeingRenamings.
+
+(** * Renaming unused PIDs *)
+
+(** Renaming a PID which is not used agrees with an identity renaming. *)
+Lemma renamings_agree_unused : forall from to (S : gset PID),
+  from ∉ S -> forall ι, ι ∈ S -> renamings_agree 0 0 from to 0 0 0 0 ι.
+Proof.
+  intros from to S Hfrom ι Hι. unfold renamings_agree.
+  rewrite !renamePID_id_val. cbn.
+  case_match; [|reflexivity]. eqb_to_eq. by subst.
+Qed.
+
+(** Renaming a PID that does not occur in an expression leaves the
+    expression unchanged. *)
+Corollary isNotUsed_renamePID_exp :
+  (forall e from to, from ∉ (usedPIDsExp e) -> renamePID from to e = e).
+Proof.
+  intros x from to Hfrom.
+  pose proof (proj1 (renamePID_agree 0 0 from to 0 0 0 0) x (renamings_agree_unused _ _ _ Hfrom)) as Hx.
+  by rewrite !renamePID_id_exp in Hx.
+Qed.
+
+(** Renaming a PID that does not occur in a non-value expression leaves it
+    unchanged. *)
+Corollary isNotUsed_renamePID_nval :
+  (forall e from to, from ∉ (usedPIDsNVal e) -> renamePIDNVal from to e = e).
+Proof.
+  intros x from to Hfrom.
+  pose proof (proj1 (proj2 (renamePID_agree 0 0 from to 0 0 0 0)) x (renamings_agree_unused _ _ _ Hfrom)) as Hx.
+  by rewrite !(proj1 (proj2 renamePID_id)) in Hx.
+Qed.
+
+(** Renaming a PID that does not occur in a value leaves the value
+    unchanged. *)
+Corollary isNotUsed_renamePID_val :
+  (forall e from to, from ∉ (usedPIDsVal e) -> renamePIDVal from to e = e).
+Proof.
+  intros x from to Hfrom.
+  pose proof (proj1 (proj2 (proj2 (renamePID_agree 0 0 from to 0 0 0 0))) x (renamings_agree_unused _ _ _ Hfrom)) as Hx.
+  by rewrite !renamePID_id_val in Hx.
+Qed.
+
+(** Renaming a PID that does not occur in a pattern leaves the pattern
+    unchanged. *)
+Corollary isNotUsed_renamePID_pat :
+  (forall p from to, from ∉ (usedPIDsPat p) -> renamePIDPat from to p = p).
+Proof.
+  intros x from to Hfrom.
+  pose proof (proj2 (proj2 (proj2 (renamePID_agree 0 0 from to 0 0 0 0))) x (renamings_agree_unused _ _ _ Hfrom)) as Hx.
+  by rewrite !renamePID_id_pat in Hx.
+Qed.
+
+(** Renaming a PID that does not occur in a list of patterns leaves the list
+    unchanged. *)
+Corollary isNotUsed_renamePID_pats :
+  (forall l from to, from ∉ (flat_union usedPIDsPat l) -> map (renamePIDPat from to) l = l).
+Proof.
+  intros x from to Hfrom.
+  pose proof (renamePID_agree_pats 0 0 from to 0 0 0 0 x (renamings_agree_unused _ _ _ Hfrom)) as Hx.
+  by rewrite !renamePID_id_pats in Hx.
+Qed.
+
+(** Renaming a PID that does not occur in a redex leaves the redex
+    unchanged. *)
+Corollary isNotUsed_renamePID_red :
+  (forall e from to, from ∉ (usedPIDsRed e) -> renamePIDRed from to e = e).
+Proof.
+  intros x from to Hfrom.
+  pose proof (renamePID_agree_red 0 0 from to 0 0 0 0 x (renamings_agree_unused _ _ _ Hfrom)) as Hx.
+  by rewrite !renamePID_id_red in Hx.
+Qed.
+
+(** Renaming a PID that does not occur in a frame identifier leaves the
+    identifier unchanged. *)
+Corollary isNotUsed_renamePID_frameId :
+  forall ident from to, from ∉ (usedPIDsFrameId ident) -> renamePIDFrameId from to ident = ident.
+Proof.
+  intros x from to Hfrom.
+  pose proof (renamePID_agree_frameId 0 0 from to 0 0 0 0 x (renamings_agree_unused _ _ _ Hfrom)) as Hx.
+  by rewrite !renamePID_id_frameId in Hx.
+Qed.
+
+(** Renaming a PID that does not occur in a frame leaves the frame
+    unchanged. *)
+Corollary isNotUsed_renamePID_frame :
+  forall f from to, from ∉ (usedPIDsFrame f) -> renamePIDFrame from to f = f.
+Proof.
+  intros x from to Hfrom.
+  pose proof (renamePID_agree_frame 0 0 from to 0 0 0 0 x (renamings_agree_unused _ _ _ Hfrom)) as Hx.
+  by rewrite !renamePID_id_frame in Hx.
+Qed.
+
+(** Renaming a PID that does not occur in a frame stack leaves the stack
+    unchanged. *)
+Corollary isNotUsed_renamePID_stack :
+  forall fs from to, from ∉ (usedPIDsStack fs) -> renamePIDStack from to fs = fs.
+Proof.
+  intros x from to Hfrom.
+  pose proof (renamePID_agree_stack 0 0 from to 0 0 0 0 x (renamings_agree_unused _ _ _ Hfrom)) as Hx.
+  by rewrite !renamePID_id_stack in Hx.
+Qed.
+
+(** * Reverting PID renamings *)
+
+(** Renaming to a PID which is not used and back agrees with an identity
+    renaming. *)
+Lemma renamings_agree_double : forall from to (S : gset PID),
+  to ∉ S -> forall ι, ι ∈ S -> renamings_agree to from from to 0 0 0 0 ι.
+Proof.
+  intros from to S Hto ι Hι. unfold renamings_agree.
+  rewrite !renamePID_id_val. cbn.
+  repeat (case_match; cbn); eqb_to_eq; subst; congruence.
+Qed.
+
+(** Renaming the PID `from` to `to` and then back restores an expression in which
+    `to` does not occur. *)
+Corollary double_renamePID_exp :
+  forall e from to, to ∉ (usedPIDsExp e) -> e.⟦from ↦ to⟧.⟦to ↦ from⟧ = e.
+Proof.
+  intros x from to Hto.
+  pose proof (proj1 (renamePID_agree to from from to 0 0 0 0) x (renamings_agree_double _ _ _ Hto)) as Hx.
+  by rewrite !renamePID_id_exp in Hx.
+Qed.
+
+(** Renaming the PID `from` to `to` and then back restores a non-value expression in
+    which `to` does not occur. *)
+Corollary double_renamePID_nval :
+  forall e from to, to ∉ (usedPIDsNVal e) -> e.⟦from ↦ to⟧ₙ.⟦to ↦ from⟧ₙ = e.
+Proof.
+  intros x from to Hto.
+  pose proof (proj1 (proj2 (renamePID_agree to from from to 0 0 0 0)) x (renamings_agree_double _ _ _ Hto)) as Hx.
+  by rewrite !(proj1 (proj2 renamePID_id)) in Hx.
+Qed.
+
+(** Renaming the PID `from` to `to` and then back restores a value in which `to`
+    does not occur. *)
+Corollary double_renamePID_val :
+  forall e from to, to ∉ (usedPIDsVal e) -> e.⟦from ↦ to⟧ᵥ.⟦to ↦ from⟧ᵥ = e.
+Proof.
+  intros x from to Hto.
+  pose proof (proj1 (proj2 (proj2 (renamePID_agree to from from to 0 0 0 0))) x (renamings_agree_double _ _ _ Hto)) as Hx.
+  by rewrite !renamePID_id_val in Hx.
+Qed.
+
+(** Renaming the PID `from` to `to` and then back restores a pattern in which `to`
+    does not occur. *)
+Corollary double_renamePID_pat :
+  forall p from to, to ∉ (usedPIDsPat p) ->
+    renamePIDPat to from (renamePIDPat from to p) = p.
+Proof.
+  intros x from to Hto.
+  pose proof (proj2 (proj2 (proj2 (renamePID_agree to from from to 0 0 0 0))) x (renamings_agree_double _ _ _ Hto)) as Hx.
+  by rewrite !renamePID_id_pat in Hx.
+Qed.
+
+(** Renaming the PID `from` to `to` and then back restores a list of patterns in
+    which `to` does not occur. *)
+Corollary double_renamePID_pats :
+  forall l from to, to ∉ (flat_union usedPIDsPat l) ->
+    map (renamePIDPat to from) (map (renamePIDPat from to) l) = l.
+Proof.
+  intros x from to Hto.
+  pose proof (renamePID_agree_pats to from from to 0 0 0 0 x (renamings_agree_double _ _ _ Hto)) as Hx.
+  by rewrite !renamePID_id_pats in Hx.
+Qed.
+
+(** Renaming the PID `from` to `to` and then back restores a redex in which `to`
+    does not occur. *)
+Corollary double_renamePID_red :
+  forall e from to, to ∉ (usedPIDsRed e) -> e.⟦from ↦ to⟧ᵣ.⟦to ↦ from⟧ᵣ = e.
+Proof.
+  intros x from to Hto.
+  pose proof (renamePID_agree_red to from from to 0 0 0 0 x (renamings_agree_double _ _ _ Hto)) as Hx.
+  by rewrite !renamePID_id_red in Hx.
+Qed.
+
+(** Renaming the PID `from` to `to` and then back restores a frame identifier in
+    which `to` does not occur. *)
+Corollary double_renamePID_frameId :
+  forall ident from to, to ∉ (usedPIDsFrameId ident) -> ident.⟦from ↦ to⟧ᵢ.⟦to ↦ from⟧ᵢ = ident.
+Proof.
+  intros x from to Hto.
+  pose proof (renamePID_agree_frameId to from from to 0 0 0 0 x (renamings_agree_double _ _ _ Hto)) as Hx.
+  by rewrite !renamePID_id_frameId in Hx.
+Qed.
+
+(** Renaming the PID `from` to `to` and then back restores a frame in which `to`
+    does not occur. *)
+Corollary double_renamePID_frame :
+  forall f from to, to ∉ (usedPIDsFrame f) -> f.⟦from ↦ to⟧ₖ.⟦to ↦ from⟧ₖ = f.
+Proof.
+  intros x from to Hto.
+  pose proof (renamePID_agree_frame to from from to 0 0 0 0 x (renamings_agree_double _ _ _ Hto)) as Hx.
+  by rewrite !renamePID_id_frame in Hx.
+Qed.
+
+(** Renaming the PID `from` to `to` and then back restores a frame stack in which
+    `to` does not occur. *)
+Corollary double_renamePID_stack :
+  forall fs from to, to ∉ (usedPIDsStack fs) -> fs.⟦from ↦ to⟧ₛₜ.⟦to ↦ from⟧ₛₜ = fs.
+Proof.
+  intros x from to Hto.
+  pose proof (renamePID_agree_stack to from from to 0 0 0 0 x (renamings_agree_double _ _ _ Hto)) as Hx.
+  by rewrite !renamePID_id_stack in Hx.
 Qed.
 
 (** * The used PIDs of renamed terms
 
     Renaming the PID `p` to `p'` removes `p` from the used PIDs, and adds `p'` if `p`
-    was used. The `*_flat_union_helper` lemmas lift this property from the
-    elements of lists to `flat_union`s, given it as an induction hypothesis
-    for the elements. *)
+    was used. *)
 
-(** If PID renaming changes the used PIDs of each value of a list as stated by
-    `usedPIDs_rename_ind`, then it changes the used PIDs of the whole list
-    (e.g., of a tuple) in the same way. *)
-Local Lemma usedPIDsVal_flat_union_helper :
-  forall l p p',
-  (Forall (fun x => forall p p', usedPIDsVal (renamePIDVal p p' x) = if decide (p ∈ usedPIDsVal x)
-                                        then {[p']} ∪ usedPIDsVal x ∖ {[p]}
-                                        else usedPIDsVal x ∖ {[p]}) l) ->
-  flat_union usedPIDsVal (map (renamePIDVal p p') l) =
-  if (decide (p ∈ flat_union usedPIDsVal l))
-  then {[p']} ∪ flat_union usedPIDsVal l ∖ {[p]}
-  else flat_union usedPIDsVal l ∖ {[p]}.
+(** The effect of renaming the PID `p` to `p'` on a set of PIDs. *)
+Definition renamePIDSet (p p' : PID) (S : gset PID) : gset PID :=
+  if decide (p ∈ S) then {[p']} ∪ S ∖ {[p]} else S ∖ {[p]}.
+
+(** `renamePIDSet` does not change the empty set. *)
+Lemma renamePIDSet_empty : forall p p', renamePIDSet p p' ∅ = ∅.
 Proof.
-  induction l; intros; simpl. set_solver.
-  rewrite Forall_forall in H.
-  rewrite IHl, H. clear. repeat destruct decide; set_solver.
-  set_solver.
-  apply Forall_forall. intros. apply H. set_solver.
+  intros. unfold renamePIDSet. destruct decide; set_solver.
 Qed.
 
-(** If PID renaming changes the used PIDs of each expression of a list as stated
-    by `usedPIDs_rename_ind`, then it changes the used PIDs of the whole list
-    (e.g., of call parameters) in the same way. *)
-Local Lemma usedPIDsExp_flat_union_helper :
-  forall l p p',
-  (Forall (fun x => forall p p', usedPIDsExp (renamePID p p' x) = if decide (p ∈ usedPIDsExp x)
-                                        then {[p']} ∪ usedPIDsExp x ∖ {[p]}
-                                        else usedPIDsExp x ∖ {[p]}) l) ->
-  flat_union usedPIDsExp (map (renamePID p p') l) =
-  if (decide (p ∈ flat_union usedPIDsExp l))
-  then {[p']} ∪ flat_union usedPIDsExp l ∖ {[p]}
-  else flat_union usedPIDsExp l ∖ {[p]}.
+(** `renamePIDSet` distributes over unions. *)
+Lemma renamePIDSet_union : forall p p' S1 S2,
+  renamePIDSet p p' (S1 ∪ S2) = renamePIDSet p p' S1 ∪ renamePIDSet p p' S2.
 Proof.
-  induction l; intros; simpl. set_solver.
-  rewrite Forall_forall in H.
-  rewrite IHl, H. clear. repeat destruct decide; set_solver.
-  set_solver.
-  apply Forall_forall. intros. apply H. set_solver.
+  intros. unfold renamePIDSet. repeat destruct decide; set_solver.
 Qed.
 
-(** If PID renaming changes the used PIDs of both components of each pair of
-    values in a list as stated by `usedPIDs_rename_ind`, then it changes the
-    used PIDs of the whole list (i.e., of a map value) in the same way. *)
-Local Lemma usedPIDsVal_flat_union_helper_prod :
-  forall l p p',
-  (Forall (fun '(x1, x2) => forall p p', (usedPIDsVal (renamePIDVal p p' x1) = if decide (p ∈ usedPIDsVal x1)
-                                        then {[p']} ∪ usedPIDsVal x1 ∖ {[p]}
-                                        else usedPIDsVal x1 ∖ {[p]}) /\
-                                        (usedPIDsVal (renamePIDVal p p' x2) = if decide (p ∈ usedPIDsVal x2)
-                                        then {[p']} ∪ usedPIDsVal x2 ∖ {[p]}
-                                        else usedPIDsVal x2 ∖ {[p]})) l) ->
-  flat_union (λ x, usedPIDsVal x.1 ∪ usedPIDsVal x.2)
-  (map (λ '(x, y), (x .⟦ p ↦ p' ⟧ᵥ, y .⟦ p ↦ p' ⟧ᵥ)) l) =
-  if (decide (p ∈ flat_union (fun x => usedPIDsVal x.1 ∪ usedPIDsVal x.2) l))
-  then {[p']} ∪ flat_union (fun x => usedPIDsVal x.1 ∪ usedPIDsVal x.2) l ∖ {[p]}
-  else flat_union (fun x => usedPIDsVal x.1 ∪ usedPIDsVal x.2) l ∖ {[p]}.
+(** If `f` changes the PIDs (`used`) of each element of a list as
+    `renamePIDSet`, then it changes the PIDs of the whole list in the same way.
+    `P` is some property of the elements (typically, an induction
+    hypothesis). *)
+Lemma flat_union_renamePIDSet {A} (P : A -> Prop) (used : A -> gset PID) (f : A -> A) p p' l :
+  Forall P l -> (forall x, P x -> used (f x) = renamePIDSet p p' (used x)) ->
+  flat_union used (map f l) = renamePIDSet p p' (flat_union used l).
 Proof.
-  induction l; intros; simpl. set_solver.
-  rewrite Forall_forall in H.
-  rewrite IHl. destruct a. specialize (H (v, v0) ltac:(set_solver)).
-  simpl in *. rewrite (proj1 (H _ _)), (proj2 (H _ _)).
-  clear. repeat destruct decide; set_solver.
-  apply Forall_forall. intros. apply H. set_solver.
-Qed.
-
-(** If PID renaming changes the used PIDs of both components of each pair of
-    expressions in a list as stated by `usedPIDs_rename_ind`, then it changes
-    the used PIDs of the whole list (i.e., of a map expression) in the same
-    way. *)
-Local Lemma usedPIDsExp_flat_union_helper_prod :
-forall l p p',
-  (Forall (fun '(x1, x2) => forall p p', (usedPIDsExp (renamePID p p' x1) = if decide (p ∈ usedPIDsExp x1)
-                                        then {[p']} ∪ usedPIDsExp x1 ∖ {[p]}
-                                        else usedPIDsExp x1 ∖ {[p]}) /\
-                                        (usedPIDsExp (renamePID p p' x2) = if decide (p ∈ usedPIDsExp x2)
-                                        then {[p']} ∪ usedPIDsExp x2 ∖ {[p]}
-                                        else usedPIDsExp x2 ∖ {[p]})) l) ->
-  flat_union (λ x, usedPIDsExp x.1 ∪ usedPIDsExp x.2)
-  (map (prod_map (renamePID p p') (renamePID p p')) l) =
-  if (decide (p ∈ flat_union (fun x => usedPIDsExp x.1 ∪ usedPIDsExp x.2) l))
-  then {[p']} ∪ flat_union (fun x => usedPIDsExp x.1 ∪ usedPIDsExp x.2) l ∖ {[p]}
-  else flat_union (fun x => usedPIDsExp x.1 ∪ usedPIDsExp x.2) l ∖ {[p]}.
-Proof.
-  induction l; intros; simpl. set_solver.
-  rewrite Forall_forall in H.
-  rewrite IHl. destruct a. specialize (H (e, e0) ltac:(set_solver)).
-  simpl in *. rewrite (proj1 (H _ _)), (proj2 (H _ _)).
-  clear. repeat destruct decide; set_solver.
-  apply Forall_forall. intros. apply H. set_solver.
-Qed.
-
-(** If PID renaming changes the used PIDs of each function body of a closure
-    extension as stated by `usedPIDs_rename_ind`, then it changes the used
-    PIDs of the whole extension in the same way. *)
-Local Lemma usedPIDsClos_flat_union_helper :
-  forall l p p',
-  (Forall (fun '(_, _, x) => forall p p', usedPIDsExp (renamePID p p' x) = if decide (p ∈ usedPIDsExp x)
-                                        then {[p']} ∪ usedPIDsExp x ∖ {[p]}
-                                        else usedPIDsExp x ∖ {[p]}) l) ->
-  flat_union (λ x : nat * nat * Exp, usedPIDsExp x.2)
-    (map (λ '(id0, vl0, e0), (id0, vl0, e0 .⟦ p ↦ p' ⟧)) l) =
-  if (decide (p ∈ flat_union (λ x : nat * nat * Exp, usedPIDsExp x.2) l))
-  then {[p']} ∪ flat_union (λ x : nat * nat * Exp, usedPIDsExp x.2) l ∖ {[p]}
-  else flat_union (λ x : nat * nat * Exp, usedPIDsExp x.2) l ∖ {[p]}.
-Proof.
-  induction l; intros; simpl. set_solver.
-  destruct a, p0; simpl.
-  rewrite Forall_forall in H.
-  rewrite IHl.
-  rewrite (H (n, n0, e)). 2: set_solver.
-  clear. repeat destruct decide; set_solver.
-  apply Forall_forall. intros. apply H. set_solver.
-Qed.
-
-(** If PID renaming changes the used PIDs of each pattern of a list as stated by
-    `usedPIDs_rename_ind`, then it changes the used PIDs of the whole list
-    (e.g., of a tuple pattern) in the same way. *)
-Local Lemma usedPIDsPat_flat_union_helper :
-  forall l p p',
-  (Forall (fun x => forall p p', usedPIDsPat (renamePIDPat p p' x) = if decide (p ∈ usedPIDsPat x)
-                                        then {[p']} ∪ usedPIDsPat x ∖ {[p]}
-                                        else usedPIDsPat x ∖ {[p]}) l) ->
-  flat_union usedPIDsPat (map (renamePIDPat p p') l) =
-  if (decide (p ∈ flat_union usedPIDsPat l))
-  then {[p']} ∪ flat_union usedPIDsPat l ∖ {[p]}
-  else flat_union usedPIDsPat l ∖ {[p]}.
-Proof.
-  induction l; intros; simpl. set_solver.
-  rewrite Forall_forall in H.
-  rewrite IHl, H. clear. repeat destruct decide; set_solver.
-  set_solver.
-  apply Forall_forall. intros. apply H. set_solver.
-Qed.
-
-(** If PID renaming changes the used PIDs of both components of each pair of
-    patterns in a list as stated by `usedPIDs_rename_ind`, then it changes the
-    used PIDs of the whole list (i.e., of a map pattern) in the same way. *)
-Local Lemma usedPIDsPat_flat_union_helper_prod :
-  forall l p p',
-  (Forall (fun '(x1, x2) => forall p p', (usedPIDsPat (renamePIDPat p p' x1) = if decide (p ∈ usedPIDsPat x1)
-                                        then {[p']} ∪ usedPIDsPat x1 ∖ {[p]}
-                                        else usedPIDsPat x1 ∖ {[p]}) /\
-                                        (usedPIDsPat (renamePIDPat p p' x2) = if decide (p ∈ usedPIDsPat x2)
-                                        then {[p']} ∪ usedPIDsPat x2 ∖ {[p]}
-                                        else usedPIDsPat x2 ∖ {[p]})) l) ->
-  flat_union (λ x, usedPIDsPat x.1 ∪ usedPIDsPat x.2)
-  (map (prod_map (renamePIDPat p p') (renamePIDPat p p')) l) =
-  if (decide (p ∈ flat_union (fun x => usedPIDsPat x.1 ∪ usedPIDsPat x.2) l))
-  then {[p']} ∪ flat_union (fun x => usedPIDsPat x.1 ∪ usedPIDsPat x.2) l ∖ {[p]}
-  else flat_union (fun x => usedPIDsPat x.1 ∪ usedPIDsPat x.2) l ∖ {[p]}.
-Proof.
-  induction l; intros; simpl. set_solver.
-  rewrite Forall_forall in H.
-  rewrite IHl. destruct a. specialize (H (p0, p1) ltac:(set_solver)).
-  simpl in *. rewrite (proj1 (H _ _)), (proj2 (H _ _)).
-  clear. repeat destruct decide; set_solver.
-  apply Forall_forall. intros. apply H. set_solver.
-Qed.
-
-(** If PID renaming changes the used PIDs of the value pattern and the size of
-    each segment of a binary pattern as stated by `usedPIDs_rename_ind`, then
-    it changes the used PIDs of the whole binary pattern in the same way. *)
-Local Lemma usedPIDsPatSeg_flat_union_helper :
-  forall l p p',
-  (Forall (fun seg => forall p p',
-      (usedPIDsPat (renamePIDPat p p' (seg_val seg)) = if decide (p ∈ usedPIDsPat (seg_val seg))
-                                        then {[p']} ∪ usedPIDsPat (seg_val seg) ∖ {[p]}
-                                        else usedPIDsPat (seg_val seg) ∖ {[p]}) /\
-      (usedPIDsVal (renamePIDVal p p' (seg_size seg)) = if decide (p ∈ usedPIDsVal (seg_size seg))
-                                        then {[p']} ∪ usedPIDsVal (seg_size seg) ∖ {[p]}
-                                        else usedPIDsVal (seg_size seg) ∖ {[p]})) l) ->
-  flat_union (fun x => usedPIDsPat (seg_val x) ∪ usedPIDsVal (seg_size x))
-    (map (fun seg => {| seg_val :=renamePIDPat p p' (seg_val seg);
-                        seg_size := renamePIDVal p p' (seg_size seg);
-                        seg_unit := seg_unit seg;
-                        seg_type := seg_type seg;
-                        seg_sign := seg_sign seg;
-                        seg_endian := seg_endian seg |}) l) =
-  if (decide (p ∈ flat_union (fun x => usedPIDsPat (seg_val x) ∪ usedPIDsVal (seg_size x)) l))
-  then {[p']} ∪ flat_union (fun x => usedPIDsPat (seg_val x) ∪ usedPIDsVal (seg_size x)) l ∖ {[p]}
-  else flat_union (fun x => usedPIDsPat (seg_val x) ∪ usedPIDsVal (seg_size x)) l ∖ {[p]}.
-Proof.
-  induction l; intros; simpl. set_solver.
-  rewrite Forall_forall in H.
-  rewrite IHl. specialize (H a ltac:(set_solver)).
-  simpl in *. rewrite (proj1 (H _ _)), (proj2 (H _ _)).
-  clear. repeat destruct decide; set_solver.
-  apply Forall_forall. intros. apply H. set_solver.
-Qed.
-
-(** If PID renaming changes the used PIDs of the patterns, the guard and the body
-    of each `case` clause as stated by `usedPIDs_rename_ind`, then it changes
-    the used PIDs of the whole list of clauses in the same way. *)
-Local Lemma usedPIDsCase_flat_union_helper :
-  forall l p p',
-  (Forall
-       (λ '(pl, g, e),
-          ∀ p p' : PID,
-            flat_union usedPIDsPat (map (renamePIDPat p p') pl) =
-            (if decide (p ∈ flat_union usedPIDsPat pl)
-             then {[p']} ∪ flat_union usedPIDsPat pl ∖ {[p]}
-             else flat_union usedPIDsPat pl ∖ {[p]})
-            ∧ usedPIDsExp g .⟦ p ↦ p' ⟧ =
-            (if decide (p ∈ usedPIDsExp g)
-             then {[p']} ∪ usedPIDsExp g ∖ {[p]}
-             else usedPIDsExp g ∖ {[p]})
-            ∧ usedPIDsExp e .⟦ p ↦ p' ⟧ =
-              (if decide (p ∈ usedPIDsExp e)
-               then {[p']} ∪ usedPIDsExp e ∖ {[p]}
-               else usedPIDsExp e ∖ {[p]})) l) ->
-  flat_union (λ x : list Pat * Exp * Exp,
-                flat_union usedPIDsPat x.1.1 ∪ usedPIDsExp x.1.2 ∪ usedPIDsExp x.2)
-    (map (λ '(p0, g, e0), (map (renamePIDPat p p') p0, g .⟦ p ↦ p' ⟧, e0 .⟦ p ↦ p' ⟧)) l) =
-  if (decide (p ∈ flat_union (λ x : list Pat * Exp * Exp,
-                flat_union usedPIDsPat x.1.1 ∪ usedPIDsExp x.1.2 ∪ usedPIDsExp x.2) l))
-  then {[p']} ∪ flat_union (λ x : list Pat * Exp * Exp,
-                flat_union usedPIDsPat x.1.1 ∪ usedPIDsExp x.1.2 ∪ usedPIDsExp x.2) l ∖ {[p]}
-  else flat_union (λ x : list Pat * Exp * Exp,
-                flat_union usedPIDsPat x.1.1 ∪ usedPIDsExp x.1.2 ∪ usedPIDsExp x.2) l ∖ {[p]}.
-Proof.
-  induction l; intros; simpl. set_solver.
-  destruct a, p0; simpl.
-  rewrite Forall_forall in H.
-  rewrite IHl.
-  specialize (H (l0, e0, e) ltac:(set_solver) p p') as X.
-  simpl in X. destruct X as [X1 [X2 X3]]. rewrite X1, X2, X3.
-  clear. repeat destruct decide; set_solver.
-  apply Forall_forall. intros. apply H. set_solver.
-Qed.
-
-(** If PID renaming changes the used PIDs of each function body of a `letrec` as
-    stated by `usedPIDs_rename_ind`, then it changes the used PIDs of all the
-    definitions in the same way. *)
-Local Lemma usedPIDsLetRec_flat_union_helper :
-  forall l p p',
-  (Forall
-       (λ '(_, e),
-          ∀ p p' : PID,
-            usedPIDsExp e .⟦ p ↦ p' ⟧ =
-            (if decide (p ∈ usedPIDsExp e)
-             then {[p']} ∪ usedPIDsExp e ∖ {[p]}
-             else usedPIDsExp e ∖ {[p]})) l) ->
-  flat_union (λ x : nat * Exp, usedPIDsExp x.2)
-    (map (λ '(vl, e0), (vl, e0 .⟦ p ↦ p' ⟧)) l) =
-  if (decide (p ∈ flat_union (λ x : nat * Exp, usedPIDsExp x.2) l))
-  then {[p']} ∪ flat_union (λ x : nat * Exp, usedPIDsExp x.2) l ∖ {[p]}
-  else flat_union (λ x : nat * Exp, usedPIDsExp x.2) l ∖ {[p]}.
-Proof.
-  induction l; intros; simpl. set_solver.
-  destruct a. simpl.
-  rewrite Forall_forall in H.
-  rewrite IHl.
-  rewrite (H (n, e)). 2: set_solver.
-  clear. repeat destruct decide; set_solver.
-  apply Forall_forall. intros. apply H. set_solver.
+  intros Hl Hf. induction Hl as [|x l Hx _ IH]; simpl.
+  * by rewrite renamePIDSet_empty.
+  * by rewrite renamePIDSet_union, IH, Hf.
 Qed.
 
 (** The used PIDs of renamed terms *)
-Lemma usedPIDs_rename_ind :
-  (forall e p p',
-    usedPIDsExp (renamePID p p' e) = if decide (p ∈ usedPIDsExp e)
-                                        then {[p']} ∪ usedPIDsExp e ∖ {[p]}
-                                        else usedPIDsExp e ∖ {[p]})
-  /\
-  (forall v p p',
-    usedPIDsNVal (renamePIDNVal p p' v) = if decide (p ∈ usedPIDsNVal v)
-                                        then {[p']} ∪ usedPIDsNVal v ∖ {[p]}
-                                        else usedPIDsNVal v ∖ {[p]})
-  /\
-  (forall v p p',
-    usedPIDsVal (renamePIDVal p p' v) = if decide (p ∈ usedPIDsVal v)
-                                        then {[p']} ∪ usedPIDsVal v ∖ {[p]}
-                                        else usedPIDsVal v ∖ {[p]})
-  /\
-  (forall pt p p',
-    usedPIDsPat (renamePIDPat p p' pt) = if decide (p ∈ usedPIDsPat pt)
-                                        then {[p']} ∪ usedPIDsPat pt ∖ {[p]}
-                                        else usedPIDsPat pt ∖ {[p]}).
+Lemma usedPIDs_rename_ind : forall p p',
+  (forall e, usedPIDsExp (renamePID p p' e) = renamePIDSet p p' (usedPIDsExp e)) /\
+  (forall e, usedPIDsNVal (renamePIDNVal p p' e) = renamePIDSet p p' (usedPIDsNVal e)) /\
+  (forall v, usedPIDsVal (renamePIDVal p p' v) = renamePIDSet p p' (usedPIDsVal v)) /\
+  (forall pt, usedPIDsPat (renamePIDPat p p' pt) = renamePIDSet p p' (usedPIDsPat pt)).
 Proof.
-  apply Exp_ind with
-    (PQ := fun l => Forall (fun pt => forall p p',
-    usedPIDsPat (renamePIDPat p p' pt) = if decide (p ∈ usedPIDsPat pt)
-                                        then {[p']} ∪ usedPIDsPat pt ∖ {[p]}
-                                        else usedPIDsPat pt ∖ {[p]}) l)
-    (PR := fun l => Forall (fun '(p1, p2) => forall p p', (usedPIDsPat (renamePIDPat p p' p1) = if decide (p ∈ usedPIDsPat p1)
-                                        then {[p']} ∪ usedPIDsPat p1 ∖ {[p]}
-                                        else usedPIDsPat p1 ∖ {[p]}) /\ (usedPIDsPat (renamePIDPat p p' p2) = if decide (p ∈ usedPIDsPat p2)
-                                        then {[p']} ∪ usedPIDsPat p2 ∖ {[p]}
-                                        else usedPIDsPat p2 ∖ {[p]})) l)
-    (PT := fun l => Forall (fun seg => forall p p',
-      (usedPIDsPat (renamePIDPat p p' (seg_val seg)) = if decide (p ∈ usedPIDsPat (seg_val seg))
-                                        then {[p']} ∪ usedPIDsPat (seg_val seg) ∖ {[p]}
-                                        else usedPIDsPat (seg_val seg) ∖ {[p]}) /\
-      (usedPIDsVal (renamePIDVal p p' (seg_size seg)) = if decide (p ∈ usedPIDsVal (seg_size seg))
-                                        then {[p']} ∪ usedPIDsVal (seg_size seg) ∖ {[p]}
-                                        else usedPIDsVal (seg_size seg) ∖ {[p]})) l)
-    (Q := fun l => Forall (fun e => forall p p',
-    usedPIDsExp (renamePID p p' e) = if decide (p ∈ usedPIDsExp e)
-                                        then {[p']} ∪ usedPIDsExp e ∖ {[p]}
-                                        else usedPIDsExp e ∖ {[p]}) l)
-    (QV := fun l => Forall (fun e => forall p p',
-    usedPIDsVal (renamePIDVal p p' e) = if decide (p ∈ usedPIDsVal e)
-                                        then {[p']} ∪ usedPIDsVal e ∖ {[p]}
-                                        else usedPIDsVal e ∖ {[p]}) l)
-    (R := fun l => Forall (fun '(e1, e2) => forall p p', (usedPIDsExp (renamePID p p' e1) = if decide (p ∈ usedPIDsExp e1)
-                                        then {[p']} ∪ usedPIDsExp e1 ∖ {[p]}
-                                        else usedPIDsExp e1 ∖ {[p]}) /\ (usedPIDsExp (renamePID p p' e2) = if decide (p ∈ usedPIDsExp e2)
-                                        then {[p']} ∪ usedPIDsExp e2 ∖ {[p]}
-                                        else usedPIDsExp e2 ∖ {[p]})) l)
-    (RV := fun l => Forall (fun '(e1, e2) => forall p p', (usedPIDsVal (renamePIDVal p p' e1) = if decide (p ∈ usedPIDsVal e1)
-                                        then {[p']} ∪ usedPIDsVal e1 ∖ {[p]}
-                                        else usedPIDsVal e1 ∖ {[p]}) /\ (usedPIDsVal (renamePIDVal p p' e2) = if decide (p ∈ usedPIDsVal e2)
-                                        then {[p']} ∪ usedPIDsVal e2 ∖ {[p]}
-                                        else usedPIDsVal e2 ∖ {[p]})) l)
-    (VV := fun l => Forall (fun '(_, _, e) => forall p p',
-    usedPIDsExp (renamePID p p' e) = if decide (p ∈ usedPIDsExp e)
-                                        then {[p']} ∪ usedPIDsExp e ∖ {[p]}
-                                        else usedPIDsExp e ∖ {[p]}) l)
-    (W := fun l => Forall (fun '(pl,g,e) => forall p p',
-      (flat_union usedPIDsPat (map (renamePIDPat p p') pl) = if decide (p ∈ flat_union usedPIDsPat pl)
-                                        then {[p']} ∪ flat_union usedPIDsPat pl ∖ {[p]}
-                                        else flat_union usedPIDsPat pl ∖ {[p]}) /\
-      (usedPIDsExp (renamePID p p' g) = if decide (p ∈ usedPIDsExp g)
-                                        then {[p']} ∪ usedPIDsExp g ∖ {[p]}
-                                        else usedPIDsExp g ∖ {[p]}) /\ (usedPIDsExp (renamePID p p' e) = if decide (p ∈ usedPIDsExp e)
-                                        then {[p']} ∪ usedPIDsExp e ∖ {[p]}
-                                        else usedPIDsExp e ∖ {[p]})) l)
-    (Z := fun l => Forall (fun '(_, e) => forall p p',
-    usedPIDsExp (renamePID p p' e) = if decide (p ∈ usedPIDsExp e)
-                                        then {[p']} ∪ usedPIDsExp e ∖ {[p]}
-                                        else usedPIDsExp e ∖ {[p]}) l).
+  intros p p'. apply Exp_ind with
+    (PQ := Forall (fun pt => usedPIDsPat (renamePIDPat p p' pt) = renamePIDSet p p' (usedPIDsPat pt)))
+    (PR := Forall (PBoth (fun pt => usedPIDsPat (renamePIDPat p p' pt) = renamePIDSet p p' (usedPIDsPat pt))))
+    (PT := Forall (fun seg =>
+       usedPIDsPat (renamePIDPat p p' (seg_val seg)) = renamePIDSet p p' (usedPIDsPat (seg_val seg)) /\
+       usedPIDsVal (renamePIDVal p p' (seg_size seg)) = renamePIDSet p p' (usedPIDsVal (seg_size seg))))
+    (Q := Forall (fun e => usedPIDsExp (renamePID p p' e) = renamePIDSet p p' (usedPIDsExp e)))
+    (QV := Forall (fun v => usedPIDsVal (renamePIDVal p p' v) = renamePIDSet p p' (usedPIDsVal v)))
+    (R := Forall (PBoth (fun e => usedPIDsExp (renamePID p p' e) = renamePIDSet p p' (usedPIDsExp e))))
+    (RV := Forall (PBoth (fun v => usedPIDsVal (renamePIDVal p p' v) = renamePIDSet p p' (usedPIDsVal v))))
+    (VV := Forall (fun '(_, _, e) => usedPIDsExp (renamePID p p' e) = renamePIDSet p p' (usedPIDsExp e)))
+    (W := Forall (fun '(pl, g, e) =>
+       Forall (fun pt => usedPIDsPat (renamePIDPat p p' pt) = renamePIDSet p p' (usedPIDsPat pt)) pl /\
+       usedPIDsExp (renamePID p p' g) = renamePIDSet p p' (usedPIDsExp g) /\
+       usedPIDsExp (renamePID p p' e) = renamePIDSet p p' (usedPIDsExp e)))
+    (Z := Forall (fun '(_, e) => usedPIDsExp (renamePID p p' e) = renamePIDSet p p' (usedPIDsExp e))).
   all: try now (constructor; auto).
-  all: simpl; intros.
-  all: try rewrite H; try rewrite H0; try rewrite H1; try reflexivity.
-  * set_solver.
-  * set_solver.
-  * case_match; eqb_to_eq; subst; simpl; destruct decide; try set_solver.
-  * repeat destruct decide; set_solver.
-  * rewrite usedPIDsVal_flat_union_helper. 2: assumption. set_solver.
-  * rewrite usedPIDsVal_flat_union_helper_prod. 2: assumption. set_solver.
-  * set_solver.
-  * set_solver.
-  * rewrite usedPIDsClos_flat_union_helper. 2: assumption.
-    repeat destruct decide; set_solver.
-  * set_solver.
-  * rewrite usedPIDsExp_flat_union_helper. 2: assumption. set_solver.
-  * clear H H0. repeat destruct decide.
-    all: set_solver.
-  * rewrite usedPIDsExp_flat_union_helper. 2: assumption. set_solver.
-  * rewrite usedPIDsExp_flat_union_helper_prod. 2: assumption. set_solver.
-  * rewrite usedPIDsExp_flat_union_helper. 2: assumption.
-    repeat destruct decide; set_solver.
-  * rewrite usedPIDsExp_flat_union_helper. 2: assumption. set_solver.
-  * rewrite usedPIDsExp_flat_union_helper. 2: assumption.
-    repeat destruct decide; set_solver.
-  * rewrite usedPIDsCase_flat_union_helper. 2: assumption.
-    repeat destruct decide; set_solver.
-  * clear H H0. repeat destruct decide.
-    all: set_solver.
-  * clear H H0. repeat destruct decide.
-    all: set_solver.
-  * rewrite usedPIDsLetRec_flat_union_helper. 2: assumption.
-    repeat destruct decide; set_solver.
-  * clear H H0 H1. repeat destruct decide.
-    all: set_solver.
+  all: intros; simpl; rewrite ?renamePIDSet_union, ?renamePIDSet_empty; try congruence.
+  * (* VPid *)
+    unfold renamePIDSet. case_match; eqb_to_eq; subst; simpl; destruct decide; set_solver.
+  * (* VTuple *)
+    by apply (flat_union_renamePIDSet _ _ _ _ _ _ H).
+  * (* VMap *)
+    apply (flat_union_renamePIDSet _ _ _ _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy, renamePIDSet_union.
+  * (* VClos *)
+    rewrite H0. f_equal. apply (flat_union_renamePIDSet _ _ _ _ _ _ H).
+    by intros [[? ?] b] Hb.
+  * (* EValues *)
+    by apply (flat_union_renamePIDSet _ _ _ _ _ _ H).
+  * (* ETuple *)
+    by apply (flat_union_renamePIDSet _ _ _ _ _ _ H).
+  * (* EMap *)
+    apply (flat_union_renamePIDSet _ _ _ _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy, renamePIDSet_union.
+  * (* ECall *)
+    rewrite H, H0. f_equal. by apply (flat_union_renamePIDSet _ _ _ _ _ _ H1).
+  * (* EPrimOp *)
+    by apply (flat_union_renamePIDSet _ _ _ _ _ _ H).
+  * (* EApp *)
+    rewrite H. f_equal. by apply (flat_union_renamePIDSet _ _ _ _ _ _ H0).
+  * (* ECase *)
+    rewrite H. f_equal. apply (flat_union_renamePIDSet _ _ _ _ _ _ H0).
+    intros [[ps g] b] (Hps & Hg & Hb). cbn.
+    rewrite Hg, Hb, !renamePIDSet_union. do 2 f_equal.
+    by apply (flat_union_renamePIDSet _ _ _ _ _ _ Hps).
+  * (* ELetRec *)
+    rewrite H. f_equal. apply (flat_union_renamePIDSet _ _ _ _ _ _ H0).
+    by intros [? b] Hb.
   * (* EBin *)
-    rewrite usedPIDsExp_flat_union_helper. 2: assumption. set_solver.
+    by apply (flat_union_renamePIDSet _ _ _ _ _ _ H).
   * (* ESeg *)
     destruct seg as [v s u t sg en]. simpl in *.
-    rewrite H, H0. repeat destruct decide; set_solver.
-  * set_solver.
-  * set_solver.
-  * set_solver.
-  * (* PCons *)
-    clear H H0. repeat destruct decide.
-    all: set_solver.
+    by rewrite H, H0.
   * (* PTuple *)
-    rewrite usedPIDsPat_flat_union_helper. 2: assumption. set_solver.
+    by apply (flat_union_renamePIDSet _ _ _ _ _ _ H).
   * (* PMap *)
-    rewrite usedPIDsPat_flat_union_helper_prod. 2: assumption. set_solver.
+    apply (flat_union_renamePIDSet _ _ _ _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy, renamePIDSet_union.
   * (* PBin *)
-    rewrite usedPIDsPatSeg_flat_union_helper. 2: assumption. set_solver.
-  * (* clauses of ECase *)
-    constructor; [|assumption].
-    intros p p'. split; [|split]; [| apply H0 | apply H1].
-    apply usedPIDsPat_flat_union_helper. exact H.
+    apply (flat_union_renamePIDSet _ _ _ _ _ _ H).
+    intros seg [Hv Hs]. cbn. by rewrite Hv, Hs, renamePIDSet_union.
 Qed.
 
 (** Renaming the PID `p` to `p'` in a value removes `p` from its used PIDs, and adds
@@ -3429,7 +2441,7 @@ Corollary usedPIDsVal_rename :
                                         then {[p']} ∪ usedPIDsVal v ∖ {[p]}
                                         else usedPIDsVal v ∖ {[p]}).
 Proof.
-  apply usedPIDs_rename_ind.
+  intros. apply usedPIDs_rename_ind.
 Qed.
 
 (** Renaming the PID `p` to `p'` in an expression removes `p` from its used PIDs, and
@@ -3440,7 +2452,7 @@ Corollary usedPIDsExp_rename :
                                         then {[p']} ∪ usedPIDsExp e ∖ {[p]}
                                         else usedPIDsExp e ∖ {[p]}).
 Proof.
-  apply usedPIDs_rename_ind.
+  intros. apply usedPIDs_rename_ind.
 Qed.
 
 (** Renaming the PID `p` to `p'` in a non-value expression removes `p` from its used
@@ -3451,7 +2463,7 @@ Corollary usedPIDsNVal_rename :
                                         then {[p']} ∪ usedPIDsNVal n ∖ {[p]}
                                         else usedPIDsNVal n ∖ {[p]}).
 Proof.
-  apply usedPIDs_rename_ind.
+  intros. apply usedPIDs_rename_ind.
 Qed.
 
 (** Renaming the PID `p` to `p'` in a pattern removes `p` from its used PIDs, and
@@ -3462,33 +2474,46 @@ Corollary usedPIDsPat_rename :
                                         then {[p']} ∪ usedPIDsPat pt ∖ {[p]}
                                         else usedPIDsPat pt ∖ {[p]}).
 Proof.
-  apply usedPIDs_rename_ind.
+  intros. apply usedPIDs_rename_ind.
 Qed.
 
 (** Renaming the PID `p` to `p'` in a list of patterns removes `p` from its used
     PIDs, and adds `p'` if `p` was used. *)
-Lemma usedPIDsPat_flat_union :
+Lemma usedPIDsPats_rename :
   forall l p p',
   flat_union usedPIDsPat (map (renamePIDPat p p') l) =
   if (decide (p ∈ flat_union usedPIDsPat l))
   then {[p']} ∪ flat_union usedPIDsPat l ∖ {[p]}
   else flat_union usedPIDsPat l ∖ {[p]}.
 Proof.
-  induction l; intros; simpl. set_solver.
-  rewrite IHl, usedPIDsPat_rename. repeat destruct decide; set_solver.
+  intros. apply (flat_union_renamePIDSet _ _ _ _ _ _ (Forall_true (fun _ => True) l (fun _ => I))).
+  intros x _. apply usedPIDsPat_rename.
 Qed.
 
 (** Renaming the PID `p` to `p'` in a list of values removes `p` from its used PIDs,
     and adds `p'` if `p` was used. *)
-Lemma usedPIDsVal_flat_union :
+Lemma usedPIDsVals_rename :
   forall l p p',
   flat_union usedPIDsVal (map (renamePIDVal p p') l) =
   if (decide (p ∈ flat_union usedPIDsVal l))
   then {[p']} ∪ flat_union usedPIDsVal l ∖ {[p]}
   else flat_union usedPIDsVal l ∖ {[p]}.
 Proof.
-  induction l; intros; simpl. set_solver.
-  rewrite IHl, usedPIDsVal_rename. repeat destruct decide; set_solver.
+  intros. apply (flat_union_renamePIDSet _ _ _ _ _ _ (Forall_true (fun _ => True) l (fun _ => I))).
+  intros x _. apply usedPIDsVal_rename.
+Qed.
+
+(** Renaming the PID `p` to `p'` in a list of expressions removes `p` from their used
+    PIDs, and adds `p'` if `p` was used. *)
+Lemma usedPIDsExps_rename :
+  forall l p p',
+  flat_union usedPIDsExp (map (renamePID p p') l) =
+  if (decide (p ∈ flat_union usedPIDsExp l))
+  then {[p']} ∪ flat_union usedPIDsExp l ∖ {[p]}
+  else flat_union usedPIDsExp l ∖ {[p]}.
+Proof.
+  intros. apply (flat_union_renamePIDSet _ _ _ _ _ _ (Forall_true (fun _ => True) l (fun _ => I))).
+  intros x _. apply usedPIDsExp_rename.
 Qed.
 
 (** Renaming the PID `p` to `p'` in a redex removes `p` from its used PIDs, and adds
@@ -3501,7 +2526,7 @@ Corollary usedPIDsRed_rename :
 Proof.
   destruct r; simpl; intros.
   * by rewrite usedPIDsExp_rename.
-  * by rewrite usedPIDsVal_flat_union.
+  * by rewrite usedPIDsVals_rename.
   * destruct e, p0.
     cbn. do 2 rewrite usedPIDsVal_rename. repeat destruct decide; set_solver.
   * set_solver.
@@ -3521,6 +2546,26 @@ Proof.
   * rewrite usedPIDsVal_rename; repeat destruct decide; set_solver.
 Qed.
 
+(** Renaming the PID `p` to `p'` in the clauses of a `case` expression removes `p`
+    from their used PIDs, and adds `p'` if `p` was used. *)
+Lemma usedPIDsClauses_rename :
+  forall l p p',
+  let used := fun x : list Pat * Exp * Exp =>
+    flat_union usedPIDsPat x.1.1 ∪ usedPIDsExp x.1.2 ∪ usedPIDsExp x.2 in
+  flat_union used (map (fun '(ps, g, e) =>
+    (map (renamePIDPat p p') ps, renamePID p p' g, renamePID p p' e)) l) =
+  if (decide (p ∈ flat_union used l))
+  then {[p']} ∪ flat_union used l ∖ {[p]}
+  else flat_union used l ∖ {[p]}.
+Proof.
+  intros. apply (flat_union_renamePIDSet _ _ _ _ _ _ (Forall_true (fun _ => True) l (fun _ => I))).
+  intros [[ps g] e] _. unfold used. cbn.
+  rewrite !renamePIDSet_union. f_equal; [f_equal|].
+  * apply usedPIDsPats_rename.
+  * apply usedPIDsExp_rename.
+  * apply usedPIDsExp_rename.
+Qed.
+
 (** Renaming the PID `p` to `p'` in a frame removes `p` from its used PIDs, and adds
     `p'` if `p` was used. *)
 Corollary usedPIDsFrame_rename :
@@ -3529,58 +2574,24 @@ Corollary usedPIDsFrame_rename :
                                         then {[p']} ∪ usedPIDsFrame f ∖ {[p]}
                                         else usedPIDsFrame f ∖ {[p]}).
 Proof.
-  destruct f; intros; simpl.
-  * by rewrite usedPIDsExp_rename.
-  * by rewrite usedPIDsVal_rename.
-  * rewrite usedPIDsFrameId_rename.
-    rewrite usedPIDsExp_flat_union_helper.
-    rewrite usedPIDsVal_flat_union_helper.
-    repeat destruct decide; set_solver.
-    1: induction vl; constructor; auto.
-    1: apply usedPIDsVal_rename.
-    1: induction el; constructor; auto.
-    1: apply usedPIDsExp_rename.
-  * rewrite usedPIDsExp_flat_union_helper. set_solver.
-    induction l; constructor; auto.
-    apply usedPIDsExp_rename.
-  * rewrite usedPIDsExp_rename, usedPIDsExp_flat_union_helper.
-    repeat destruct decide; set_solver.
-    1: induction l; constructor; auto.
-    1: apply usedPIDsExp_rename.
-  * rewrite usedPIDsVal_rename, usedPIDsExp_flat_union_helper.
-    repeat destruct decide; set_solver.
-    1: induction l; constructor; auto.
-    1: apply usedPIDsExp_rename.
-  * rewrite usedPIDsCase_flat_union_helper. set_solver.
-    1: induction l; constructor; auto. destruct a, p0; intros.
-    1: split; [apply usedPIDsPat_flat_union | split; apply usedPIDsExp_rename].
-  * rewrite usedPIDsExp_rename, usedPIDsCase_flat_union_helper, usedPIDsVal_flat_union_helper.
-    clear. repeat destruct decide; set_solver.
-    1: induction lv; constructor; auto.
-    1: apply usedPIDsVal_rename.
-    1: induction le; constructor; auto. destruct a, p0; intros.
-    1: split; [apply usedPIDsPat_flat_union | split; apply usedPIDsExp_rename].
-  * by rewrite usedPIDsExp_rename.
-  * by rewrite usedPIDsExp_rename.
-  * do 2 rewrite usedPIDsExp_rename.
-    repeat destruct decide; set_solver.
-  * (* FSeg1 *)
-    by rewrite usedPIDsExp_rename.
-  * (* FSeg2 *)
-    by rewrite usedPIDsVal_rename.
+  intros f p p'. fold (renamePIDSet p p' (usedPIDsFrame f)).
+  destruct f; simpl; rewrite ?renamePIDSet_union;
+    rewrite ?usedPIDsFrameId_rename, ?usedPIDsExps_rename, ?usedPIDsVals_rename,
+            ?usedPIDsClauses_rename, ?usedPIDsExp_rename, ?usedPIDsVal_rename;
+    reflexivity.
 Qed.
 
 (** Renaming the PID `p` to `p'` in a list of frames removes `p` from its used PIDs,
     and adds `p'` if `p` was used. *)
-Lemma usedPIDsFrame_flat_union :
+Lemma usedPIDsFrames_rename :
   forall l p p',
   flat_union usedPIDsFrame (map (renamePIDFrame p p') l) =
   if (decide (p ∈ flat_union usedPIDsFrame l))
   then {[p']} ∪ flat_union usedPIDsFrame l ∖ {[p]}
   else flat_union usedPIDsFrame l ∖ {[p]}.
 Proof.
-  induction l; intros; simpl. set_solver.
-  rewrite IHl, usedPIDsFrame_rename. repeat destruct decide; set_solver.
+  intros. apply (flat_union_renamePIDSet _ _ _ _ _ _ (Forall_true (fun _ => True) l (fun _ => I))).
+  intros x _. apply usedPIDsFrame_rename.
 Qed.
 
 (** Renaming the PID `p` to `p'` in a frame stack removes `p` from its used PIDs,
@@ -3591,148 +2602,18 @@ Corollary usedPIDsStack_rename :
                                         then {[p']} ∪ usedPIDsStack fs ∖ {[p]}
                                         else usedPIDsStack fs ∖ {[p]}).
 Proof.
-  intros. unfold renamePIDStack. by rewrite usedPIDsFrame_flat_union.
+  intros. unfold renamePIDStack. by rewrite usedPIDsFrames_rename.
 Qed.
 
 (** * Commuting PID renamings *)
 
-(** Independent PID renamings commute. *)
-Lemma renamePID_swap_ind :
-  (forall e from1 from2 to1 to2, from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 ->
-               renamePID from1 to1 (renamePID from2 to2 e) =
-               renamePID from2 to2 (renamePID from1 to1 e)) /\
-  (forall e from1 from2 to1 to2, from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 ->
-               renamePIDNVal from1 to1 (renamePIDNVal from2 to2 e) =
-               renamePIDNVal from2 to2 (renamePIDNVal from1 to1 e)) /\
-  (forall e from1 from2 to1 to2, from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 ->
-               renamePIDVal from1 to1 (renamePIDVal from2 to2 e) =
-               renamePIDVal from2 to2 (renamePIDVal from1 to1 e)) /\
-  (forall pt from1 from2 to1 to2, from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 ->
-               renamePIDPat from1 to1 (renamePIDPat from2 to2 pt) =
-               renamePIDPat from2 to2 (renamePIDPat from1 to1 pt)).
+(** The two orders of independent renamings agree. *)
+Lemma renamings_agree_swap : forall from1 from2 to1 to2,
+  from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 ->
+  forall ι, renamings_agree from1 to1 from2 to2 from2 to2 from1 to1 ι.
 Proof.
-  apply Exp_ind with
-    (PQ := fun l => Forall (fun pt => forall from1 from2 to1 to2, from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 ->
-               renamePIDPat from1 to1 (renamePIDPat from2 to2 pt) =
-               renamePIDPat from2 to2 (renamePIDPat from1 to1 pt)) l)
-    (PR := fun l => Forall (fun '(p1, p2) => forall from1 from2 to1 to2, from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 ->
-               (renamePIDPat from1 to1 (renamePIDPat from2 to2 p1) =
-                renamePIDPat from2 to2 (renamePIDPat from1 to1 p1)) /\
-               (renamePIDPat from1 to1 (renamePIDPat from2 to2 p2) =
-                renamePIDPat from2 to2 (renamePIDPat from1 to1 p2))) l)
-    (PT := fun l => Forall (fun seg => forall from1 from2 to1 to2, from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 ->
-               (renamePIDPat from1 to1 (renamePIDPat from2 to2 (seg_val seg)) =
-                renamePIDPat from2 to2 (renamePIDPat from1 to1 (seg_val seg))) /\
-               (renamePIDVal from1 to1 (renamePIDVal from2 to2 (seg_size seg)) =
-                renamePIDVal from2 to2 (renamePIDVal from1 to1 (seg_size seg)))) l)
-    (Q := fun l => Forall (fun e => forall from1 from2 to1 to2, from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 ->
-               renamePID from1 to1 (renamePID from2 to2 e) =
-               renamePID from2 to2 (renamePID from1 to1 e)) l)
-    (QV := fun l => Forall (fun e => forall from1 from2 to1 to2, from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 ->
-               renamePIDVal from1 to1 (renamePIDVal from2 to2 e) =
-               renamePIDVal from2 to2 (renamePIDVal from1 to1 e)) l)
-    (R := fun l => Forall (fun '(e1, e2) => forall from1 from2 to1 to2, from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 -> (renamePID from1 to1 (renamePID from2 to2 e1) =
-               renamePID from2 to2 (renamePID from1 to1 e1)) /\ (renamePID from1 to1 (renamePID from2 to2 e2) =
-               renamePID from2 to2 (renamePID from1 to1 e2))) l)
-    (RV := fun l => Forall (fun '(e1, e2) => forall from1 from2 to1 to2, from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 -> (renamePIDVal from1 to1 (renamePIDVal from2 to2 e1) =
-               renamePIDVal from2 to2 (renamePIDVal from1 to1 e1)) /\ (renamePIDVal from1 to1 (renamePIDVal from2 to2 e2) =
-               renamePIDVal from2 to2 (renamePIDVal from1 to1 e2))) l)
-    (VV := fun l => Forall (fun '(_, _, e) => forall from1 from2 to1 to2, from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 ->
-               renamePID from1 to1 (renamePID from2 to2 e) =
-               renamePID from2 to2 (renamePID from1 to1 e)) l)
-    (W := fun l => Forall (fun '(pl,g,e) => forall from1 from2 to1 to2, from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 ->
-               (map (renamePIDPat from1 to1) (map (renamePIDPat from2 to2) pl) =
-                map (renamePIDPat from2 to2) (map (renamePIDPat from1 to1) pl)) /\
-               (renamePID from1 to1 (renamePID from2 to2 g) =
-               renamePID from2 to2 (renamePID from1 to1 g)) /\ (renamePID from1 to1 (renamePID from2 to2 e) =
-               renamePID from2 to2 (renamePID from1 to1 e))) l)
-    (Z := fun l => Forall (fun '(_, e) => forall from1 from2 to1 to2, from1 ≠ from2 -> from1 ≠ to2 -> from2 ≠ to1 ->
-               renamePID from1 to1 (renamePID from2 to2 e) =
-               renamePID from2 to2 (renamePID from1 to1 e)) l).
-  all: try now (constructor; auto).
-  all: intros; simpl; try rewrite H; try rewrite H0; try rewrite H1; try reflexivity; try assumption.
-  * repeat case_match; eqb_to_eq; subst; try lia.
-    all: simpl; repeat case_match; eqb_to_eq; subst; try reflexivity; lia.
-  * do 2 rewrite map_map. f_equal. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H. apply list_elem_of_In in H3.
-    eapply H in H3. exact H3. all: assumption.
-  * do 2 rewrite map_map. f_equal. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H. apply list_elem_of_In in H3.
-    eapply H in H3. destruct a.
-    erewrite (proj1 (H3 _ _ _ _ _ _ _)). erewrite (proj2 (H3 _ _ _ _ _ _ _)).
-    reflexivity. Unshelve. all: lia.
-  * rewrite H0; try assumption.
-    f_equal.
-    do 2 rewrite map_map. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H. apply list_elem_of_In in H4.
-    eapply H in H4. destruct a, p.
-    rewrite H4. reflexivity. all: lia.
-  * do 2 rewrite map_map. f_equal. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H. apply list_elem_of_In in H3.
-    eapply H in H3. exact H3. all: assumption.
-  * do 2 rewrite map_map. f_equal. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H. apply list_elem_of_In in H3.
-    eapply H in H3. exact H3. all: assumption.
-  * do 2 rewrite map_map. f_equal. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H. apply list_elem_of_In in H3.
-    eapply H in H3. destruct a. cbn.
-    erewrite (proj1 (H3 _ _ _ _ _ _ _)). erewrite (proj2 (H3 _ _ _ _ _ _ _)).
-    reflexivity. Unshelve. all: lia.
-  * rewrite H, H0; try assumption.
-    do 2 rewrite map_map. f_equal. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H1. apply list_elem_of_In in H5.
-    eapply H1 in H5. exact H5. all: lia.
-  * do 2 rewrite map_map. f_equal. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H. apply list_elem_of_In in H3.
-    eapply H in H3. exact H3. all: assumption.
-  * rewrite H; try assumption.
-    do 2 rewrite map_map. f_equal. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H0. apply list_elem_of_In in H4.
-    eapply H0 in H4. exact H4. all: lia.
-  * rewrite H; try assumption.
-    f_equal.
-    do 2 rewrite map_map. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H0. apply list_elem_of_In in H4.
-    eapply H0 in H4. destruct a, p.
-    pose proof (H4 from1 from2 to1 to2 ltac:(lia) ltac:(lia) ltac:(lia)) as [Hp [Hg He]].
-    cbn. rewrite Hp, Hg, He. reflexivity. all: lia.
-  * rewrite H; try assumption.
-    f_equal.
-    do 2 rewrite map_map. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H0. apply list_elem_of_In in H4.
-    eapply H0 in H4. destruct a.
-    rewrite H4. reflexivity. all: lia.
-  * (* EBin *)
-    do 2 rewrite map_map. f_equal. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H. apply list_elem_of_In in H3.
-    eapply H in H3. exact H3. all: assumption.
-  * (* ESeg *)
-    destruct seg as [v s u t sg en]. simpl in *.
-    rewrite (H from1 from2 to1 to2), (H0 from1 from2 to1 to2) by lia.
-    reflexivity.
-  * (* PTuple *)
-    do 2 rewrite map_map. f_equal. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H. apply list_elem_of_In in H3.
-    eapply H in H3. exact H3. all: assumption.
-  * (* PMap *)
-    do 2 rewrite map_map. f_equal. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H. apply list_elem_of_In in H3.
-    eapply H in H3. destruct a. cbn.
-    erewrite (proj1 (H3 _ _ _ _ _ _ _)). erewrite (proj2 (H3 _ _ _ _ _ _ _)).
-    reflexivity. Unshelve. all: lia.
-  * (* PBin *)
-    do 2 rewrite map_map. f_equal. apply map_ext_in_iff.
-    intros. rewrite Forall_forall in H. apply list_elem_of_In in H3.
-    pose proof (H _ H3 from1 from2 to1 to2 ltac:(lia) ltac:(lia) ltac:(lia)) as [Hp Hs].
-    destruct a as [v s u t sg en]. cbn in *.
-    rewrite Hp, Hs. reflexivity.
-  * (* clauses of ECase *)
-    constructor; [|assumption].
-    intros from1 from2 to1 to2 N1 N2 N3.
-    split; [|split]; [| apply H0; assumption | apply H1; assumption].
-    do 2 rewrite map_map. apply map_ext_in_iff.
-    intros a Ha. rewrite Forall_forall in H. apply list_elem_of_In in Ha.
-    eapply H in Ha. exact Ha. all: assumption.
+  intros. unfold renamings_agree. cbn.
+  repeat (case_match; cbn); eqb_to_eq; congruence.
 Qed.
 
 (** Two independent PID renamings (`from1 ≠ from2`, `from1 ≠ to2`,
@@ -3742,7 +2623,8 @@ Corollary renamePID_swap_exp :
                renamePID from1 to1 (renamePID from2 to2 e) =
                renamePID from2 to2 (renamePID from1 to1 e).
 Proof.
-  apply renamePID_swap_ind.
+  intros. apply renamePID_agree.
+  intros ι _. by apply renamings_agree_swap.
 Qed.
 
 (** Two independent PID renamings (`from1 ≠ from2`, `from1 ≠ to2`,
@@ -3752,7 +2634,8 @@ Corollary renamePID_swap_val :
                renamePIDVal from1 to1 (renamePIDVal from2 to2 v) =
                renamePIDVal from2 to2 (renamePIDVal from1 to1 v).
 Proof.
-  apply renamePID_swap_ind.
+  intros. apply renamePID_agree.
+  intros ι _. by apply renamings_agree_swap.
 Qed.
 
 (** Two independent PID renamings (`from1 ≠ from2`, `from1 ≠ to2`,
@@ -3762,7 +2645,8 @@ Corollary renamePID_swap_pat :
                renamePIDPat from1 to1 (renamePIDPat from2 to2 pt) =
                renamePIDPat from2 to2 (renamePIDPat from1 to1 pt).
 Proof.
-  apply renamePID_swap_ind.
+  intros. apply renamePID_agree.
+  intros ι _. by apply renamings_agree_swap.
 Qed.
 
 (** Two independent PID renamings (`from1 ≠ from2`, `from1 ≠ to2`,
@@ -3772,8 +2656,8 @@ Corollary renamePID_swap_pats :
                map (renamePIDPat from1 to1) (map (renamePIDPat from2 to2) l) =
                map (renamePIDPat from2 to2) (map (renamePIDPat from1 to1) l).
 Proof.
-  intros. do 2 rewrite map_map. apply map_ext_in_iff.
-  intros. by rewrite renamePID_swap_pat.
+  intros. apply renamePID_agree_pats.
+  intros ι _. by apply renamings_agree_swap.
 Qed.
 
 (** Two independent PID renamings (`from1 ≠ from2`, `from1 ≠ to2`,
@@ -3783,13 +2667,8 @@ Corollary renamePID_swap_red :
                renamePIDRed from1 to1 (renamePIDRed from2 to2 r) =
                renamePIDRed from2 to2 (renamePIDRed from1 to1 r).
 Proof.
-  destruct r; intros; simpl.
-  * by rewrite renamePID_swap_exp.
-  * do 2 rewrite map_map. f_equal. apply map_ext_in_iff.
-    intros. by rewrite renamePID_swap_val.
-  * destruct e, p. simpl.
-    by rewrite (renamePID_swap_val v), (renamePID_swap_val v0).
-  * reflexivity.
+  intros. apply renamePID_agree_red.
+  intros ι _. by apply renamings_agree_swap.
 Qed.
 
 (** Two independent PID renamings (`from1 ≠ from2`, `from1 ≠ to2`,
@@ -3799,9 +2678,8 @@ Corollary renamePID_swap_frameId :
                renamePIDFrameId from1 to1 (renamePIDFrameId from2 to2 i) =
                renamePIDFrameId from2 to2 (renamePIDFrameId from1 to1 i).
 Proof.
-  destruct i; intros; simpl; try reflexivity.
-  * by rewrite (renamePID_swap_val m), (renamePID_swap_val f).
-  * by rewrite renamePID_swap_val.
+  intros. apply renamePID_agree_frameId.
+  intros ι _. by apply renamings_agree_swap.
 Qed.
 
 (** Two independent PID renamings (`from1 ≠ from2`, `from1 ≠ to2`,
@@ -3811,40 +2689,8 @@ Corollary renamePID_swap_frame :
                renamePIDFrame from1 to1 (renamePIDFrame from2 to2 f) =
                renamePIDFrame from2 to2 (renamePIDFrame from1 to1 f).
 Proof.
-  destruct f; intros; simpl; try reflexivity.
-  * by rewrite renamePID_swap_exp.
-  * by rewrite renamePID_swap_val.
-  * rewrite renamePID_swap_frameId; try lia.
-    f_equal.
-    - do 2 rewrite map_map. apply map_ext_in_iff.
-      intros. by rewrite renamePID_swap_val.
-    - do 2 rewrite map_map. apply map_ext_in_iff.
-      intros. by rewrite renamePID_swap_exp.
-  * f_equal. do 2 rewrite map_map. apply map_ext_in_iff.
-    intros. by rewrite renamePID_swap_exp.
-  * rewrite renamePID_swap_exp; try lia. f_equal.
-    do 2 rewrite map_map. apply map_ext_in_iff.
-    intros. by rewrite renamePID_swap_exp.
-  * rewrite renamePID_swap_val; try lia. f_equal.
-    do 2 rewrite map_map. apply map_ext_in_iff.
-    intros. by rewrite renamePID_swap_exp.
-  * f_equal.
-    do 2 rewrite map_map. apply map_ext_in_iff.
-    intros. destruct a, p. cbn.
-    by rewrite (renamePID_swap_pats l0), (renamePID_swap_exp e0), (renamePID_swap_exp e).
-  * rewrite renamePID_swap_exp; try lia. f_equal.
-    - do 2 rewrite map_map. apply map_ext_in_iff.
-      intros. by rewrite renamePID_swap_val.
-    - do 2 rewrite map_map. apply map_ext_in_iff.
-      intros. destruct a, p. cbn.
-      by rewrite renamePID_swap_pats, (renamePID_swap_exp e0), (renamePID_swap_exp e).
-  * by rewrite renamePID_swap_exp.
-  * by rewrite renamePID_swap_exp.
-  * by rewrite (renamePID_swap_exp e2), (renamePID_swap_exp e3).
-  * (* FSeg1 *)
-    by rewrite renamePID_swap_exp.
-  * (* FSeg2 *)
-    by rewrite renamePID_swap_val.
+  intros. apply renamePID_agree_frame.
+  intros ι _. by apply renamings_agree_swap.
 Qed.
 
 (** Two independent PID renamings (`from1 ≠ from2`, `from1 ≠ to2`,
@@ -3854,9 +2700,8 @@ Corollary renamePID_swap_stack :
                renamePIDStack from1 to1 (renamePIDStack from2 to2 fs) =
                renamePIDStack from2 to2 (renamePIDStack from1 to1 fs).
 Proof.
-  intros. unfold renamePIDStack.
-  do 2 rewrite map_map. apply map_ext_in_iff.
-  intros. by rewrite renamePID_swap_frame.
+  intros. apply renamePID_agree_stack.
+  intros ι _. by apply renamings_agree_swap.
 Qed.
 
 (** * Used PIDs under substitution, pattern matching and BIF evaluation
@@ -3866,108 +2711,83 @@ Qed.
 
 (** Variable renaming does not change the used PIDs. *)
 Lemma rename_usedPIDs :
-  (forall e ρ, usedPIDsExp e = usedPIDsExp (rename ρ e)) /\
-  (forall e ρ, usedPIDsNVal e = usedPIDsNVal (renameNonVal ρ e)) /\
-  (forall e ρ, usedPIDsVal e = usedPIDsVal (renameVal ρ e)) /\
-  (forall p ρ, usedPIDsPat p = usedPIDsPat (renamePat ρ p)).
+  (forall e ρ, usedPIDsExp (rename ρ e) = usedPIDsExp e) /\
+  (forall e ρ, usedPIDsNVal (renameNonVal ρ e) = usedPIDsNVal e) /\
+  (forall e ρ, usedPIDsVal (renameVal ρ e) = usedPIDsVal e) /\
+  (forall p ρ, usedPIDsPat (renamePat ρ p) = usedPIDsPat p).
 Proof.
   apply Exp_ind with
-    (PQ := fun l => Forall (fun p => forall ρ, usedPIDsPat p = usedPIDsPat (renamePat ρ p)) l)
-    (PR := fun l => Forall (fun '(p1, p2) => forall ρ,
-        (usedPIDsPat p1 = usedPIDsPat (renamePat ρ p1)) /\
-        (usedPIDsPat p2 = usedPIDsPat (renamePat ρ p2))) l)
-    (PT := fun l => Forall (fun seg => forall ρ,
-        (usedPIDsPat (seg_val seg) = usedPIDsPat (renamePat ρ (seg_val seg))) /\
-        (usedPIDsVal (seg_size seg) = usedPIDsVal (renameVal ρ (seg_size seg)))) l)
-    (QV := fun l => Forall (fun e => forall ρ, usedPIDsVal e = usedPIDsVal (renameVal ρ e)) l)
-    (Q := fun l => Forall (fun e => forall ρ, usedPIDsExp e = usedPIDsExp (rename ρ e)) l)
-    (RV := fun l => Forall (fun '(e1, e2) => forall ρ,
-        (usedPIDsVal e1 = usedPIDsVal (renameVal ρ e1)) /\
-        (usedPIDsVal e2 = usedPIDsVal (renameVal ρ e2))) l)
-    (R := fun l => Forall (fun '(e1, e2) => forall ρ,
-        (usedPIDsExp e1 = usedPIDsExp (rename ρ e1)) /\
-        (usedPIDsExp e2 = usedPIDsExp (rename ρ e2))) l)
-    (W := fun l => Forall (fun '(p, g, e) => forall ρ,
-       (flat_union usedPIDsPat p = flat_union usedPIDsPat (map (renamePat ρ) p)) /\
-       (usedPIDsExp g = usedPIDsExp (rename ρ g)) /\
-       (usedPIDsExp e = usedPIDsExp (rename ρ e))) l)
-    (Z := fun l => Forall (fun '(n, e) => forall ρ, usedPIDsExp e = usedPIDsExp (rename ρ e)) l)
-   (VV := fun l => Forall
-      (fun '(id, vl, e) => forall ρ,  usedPIDsExp e = usedPIDsExp (rename ρ e)) l).
+    (PQ := Forall (fun p => forall ρ, usedPIDsPat (renamePat ρ p) = usedPIDsPat p))
+    (PR := Forall (PBoth (fun p => forall ρ, usedPIDsPat (renamePat ρ p) = usedPIDsPat p)))
+    (PT := Forall (fun seg =>
+       (forall ρ, usedPIDsPat (renamePat ρ (seg_val seg)) = usedPIDsPat (seg_val seg)) /\
+       (forall ρ, usedPIDsVal (renameVal ρ (seg_size seg)) = usedPIDsVal (seg_size seg))))
+    (QV := Forall (fun e => forall ρ, usedPIDsVal (renameVal ρ e) = usedPIDsVal e))
+    (Q := Forall (fun e => forall ρ, usedPIDsExp (rename ρ e) = usedPIDsExp e))
+    (RV := Forall (PBoth (fun e => forall ρ, usedPIDsVal (renameVal ρ e) = usedPIDsVal e)))
+    (R := Forall (PBoth (fun e => forall ρ, usedPIDsExp (rename ρ e) = usedPIDsExp e)))
+    (W := Forall (fun '(pl, g, e) =>
+       Forall (fun p => forall ρ, usedPIDsPat (renamePat ρ p) = usedPIDsPat p) pl /\
+       (forall ρ, usedPIDsExp (rename ρ g) = usedPIDsExp g) /\
+       (forall ρ, usedPIDsExp (rename ρ e) = usedPIDsExp e)))
+    (Z := Forall (fun '(_, e) => forall ρ, usedPIDsExp (rename ρ e) = usedPIDsExp e))
+    (VV := Forall (fun '(_, _, e) => forall ρ, usedPIDsExp (rename ρ e) = usedPIDsExp e)).
   all: try now (constructor; auto).
-  all: intros; simpl; try rewrite <- H; try rewrite <- H0; try rewrite H1; try reflexivity.
-  * do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H0.
-    rewrite Forall_forall in H. eapply H in H0. exact H0.
-  * do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H0.
-    rewrite Forall_forall in H. eapply H in H0.
-    destruct a. set_solver.
+  all: intros; simpl; try rewrite H; try rewrite H0; try rewrite H1; try reflexivity.
+  * (* VTuple *)
+    apply (flat_union_map_Forall _ _ _ _ _ H); auto.
+  * (* VMap *)
+    apply (flat_union_map_Forall _ _ _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy.
   * by destruct n.
-  * do 2 rewrite flat_union_map. rewrite map_map. do 2 f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H1.
-    rewrite Forall_forall in H. eapply H in H1.
-    destruct a, p. set_solver.
-  * do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H0.
-    rewrite Forall_forall in H. eapply H in H0. exact H0.
-  * do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H0.
-    rewrite Forall_forall in H. eapply H in H0. exact H0.
-  * do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H0.
-    rewrite Forall_forall in H. eapply H in H0.
-    destruct a. set_solver.
-  * f_equal.
-    do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H2.
-    rewrite Forall_forall in H1. eapply H1 in H2.
-    set_solver.
-  * do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H0.
-    rewrite Forall_forall in H. eapply H in H0. exact H0.
-  * f_equal.
-    do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H1.
-    rewrite Forall_forall in H0. eapply H0 in H1. exact H1.
-  * f_equal.
-    do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H1.
-    rewrite Forall_forall in H0. eapply H0 in H1.
-    destruct a, p. set_solver.
-  * f_equal.
-    do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H1.
-    rewrite Forall_forall in H0. eapply H0 in H1. destruct a. set_solver.
-  * by rewrite <- H1.
+  * (* VClos *)
+    f_equal. apply (flat_union_map_Forall _ _ _ _ _ H).
+    intros [[? ?] b] Hb. apply Hb.
+  * (* EValues *)
+    apply (flat_union_map_Forall _ _ _ _ _ H); auto.
+  * (* ETuple *)
+    apply (flat_union_map_Forall _ _ _ _ _ H); auto.
+  * (* EMap *)
+    apply (flat_union_map_Forall _ _ _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy.
+  * (* ECall *)
+    f_equal. apply (flat_union_map_Forall _ _ _ _ _ H1); auto.
+  * (* EPrimOp *)
+    apply (flat_union_map_Forall _ _ _ _ _ H); auto.
+  * (* EApp *)
+    f_equal. apply (flat_union_map_Forall _ _ _ _ _ H0); auto.
+  * (* ECase *)
+    f_equal. apply (flat_union_map_Forall _ _ _ _ _ H0).
+    intros [[ps g] b] (Hps & Hg & Hb). cbn. rewrite Hg, Hb. do 2 f_equal.
+    apply (flat_union_map_Forall _ _ _ _ _ Hps); auto.
+  * (* ELetRec *)
+    f_equal. apply (flat_union_map_Forall _ _ _ _ _ H0).
+    intros [? b] Hb. apply Hb.
   * (* EBin *)
-    do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H0.
-    rewrite Forall_forall in H. eapply H in H0. exact H0.
+    apply (flat_union_map_Forall _ _ _ _ _ H); auto.
   * (* ESeg *)
-    destruct seg as [v s u t sg en]. simpl in *.
-    rewrite <- H, <- H0. reflexivity.
+    destruct seg as [v s u t sg en]. simpl in *. by rewrite H, H0.
   * (* PTuple *)
-    do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H0.
-    rewrite Forall_forall in H. eapply H in H0. exact H0.
+    apply (flat_union_map_Forall _ _ _ _ _ H); auto.
   * (* PMap *)
-    do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H0.
-    rewrite Forall_forall in H. eapply H in H0.
-    destruct a. set_solver.
+    apply (flat_union_map_Forall _ _ _ _ _ H).
+    intros [x y] [Hx Hy]. cbn in *. by rewrite Hx, Hy.
   * (* PBin *)
-    do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros. apply list_elem_of_In in H0.
-    rewrite Forall_forall in H.
-    pose proof (H _ H0 ρ) as [Hp Hs].
-    destruct a as [v s u t sg en]. cbn in *. rewrite <- Hp, <- Hs. reflexivity.
-  * (* clauses of ECase *)
-    constructor; [|assumption].
-    intros ρ. split; [|split]; [| apply H0 | apply H1].
-    do 2 rewrite flat_union_map. rewrite map_map. f_equal.
-    apply map_ext_in. intros a Ha. apply list_elem_of_In in Ha.
-    rewrite Forall_forall in H. eapply H in Ha. exact Ha.
+    apply (flat_union_map_Forall _ _ _ _ _ H).
+    intros [v s u t sg en] [Hv Hs]. cbn in *. by rewrite Hv, Hs.
+Qed.
+
+(** The PID `ι` is used in one of the values of the substitution `ξ`. *)
+Local Definition usedInSubst (ι : PID) (ξ : Substitution) : Prop :=
+  exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v).
+
+(** The values of `upn n ξ` use only PIDs of the values of `ξ`. *)
+Local Lemma usedInSubst_upn : forall n ι ξ,
+  usedInSubst ι (upn n ξ) -> usedInSubst ι ξ.
+Proof.
+  intros n ι ξ (x & v & Hx & Hι). apply upn_inl_eq_1 in Hx.
+  do 2 eexists. split; [exact Hx|].
+  by rewrite (proj1 (proj2 (proj2 rename_usedPIDs))).
 Qed.
 
 (** The PIDs used in a substituted term are used either in the term, or in
@@ -3982,210 +2802,130 @@ Lemma subst_usedPIDs :
   (forall p ι ξ, ι ∈ (usedPIDsPat p.[ξ]ₚ ) -> ι ∈ (usedPIDsPat p) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v)).
 Proof.
   apply Exp_ind with
-    (PQ := fun l => Forall (fun p => forall ι ξ, ι ∈ (usedPIDsPat p.[ξ]ₚ ) -> ι ∈ (usedPIDsPat p) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v)) l)
-    (PR := fun l => Forall (fun '(p1, p2) => forall ι ξ,
-        (ι ∈ (usedPIDsPat p1.[ξ]ₚ ) -> ι ∈ (usedPIDsPat p1) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v)) /\
-        (ι ∈ (usedPIDsPat p2.[ξ]ₚ ) -> ι ∈ (usedPIDsPat p2) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v))) l)
-    (PT := fun l => Forall (fun seg => forall ι ξ,
-        (ι ∈ (usedPIDsPat (seg_val seg).[ξ]ₚ ) -> ι ∈ (usedPIDsPat (seg_val seg)) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v)) /\
-        (ι ∈ (usedPIDsVal (seg_size seg).[ξ]ᵥ ) -> ι ∈ (usedPIDsVal (seg_size seg)) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v))) l)
-    (QV := fun l => Forall (fun e => forall ι ξ, ι ∈ (usedPIDsVal e.[ξ]ᵥ ) -> ι ∈ (usedPIDsVal e) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v)) l)
-    (Q := fun l => Forall (fun e => forall ι ξ, ι ∈ (usedPIDsExp e.[ξ]) -> ι ∈ (usedPIDsExp e) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v)) l)
-    (RV := fun l => Forall (fun '(e1, e2) => forall ι ξ,
-        (ι ∈ (usedPIDsVal e1.[ξ]ᵥ ) -> ι ∈ (usedPIDsVal e1) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v)) /\
-        (ι ∈ (usedPIDsVal e2.[ξ]ᵥ ) -> ι ∈ (usedPIDsVal e2) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v))) l)
-    (R := fun l => Forall (fun '(e1, e2) => forall ι ξ,
-        (ι ∈ (usedPIDsExp e1.[ξ]) -> ι ∈ (usedPIDsExp e1) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v)) /\
-        (ι ∈ (usedPIDsExp e2.[ξ]) -> ι ∈ (usedPIDsExp e2) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v))) l)
-    (W := fun l => Forall (fun '(p, g, e) => forall ι ξ,
-       (ι ∈ (flat_union usedPIDsPat (map (substPat ξ) p)) -> ι ∈ (flat_union usedPIDsPat p) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v)) /\
-       (ι ∈ (usedPIDsExp g.[ξ]) -> ι ∈ (usedPIDsExp g) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v)) /\
-       (ι ∈ (usedPIDsExp e.[ξ]) -> ι ∈ (usedPIDsExp e) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v))) l)
-    (Z := fun l => Forall (fun '(n, e) => forall ι ξ, ι ∈ (usedPIDsExp e.[ξ]) -> ι ∈ (usedPIDsExp e) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v)) l)
-   (VV := fun l => Forall
-      (fun '(id, vl, e) => forall ι ξ,  ι ∈ (usedPIDsExp e.[ξ]) -> ι ∈ (usedPIDsExp e) \/ exists n v, ξ n = inl v /\ ι ∈ (usedPIDsVal v)) l).
-  all: intros; simpl in *.
+    (PQ := Forall (fun p => forall ι, forall ξ, ι ∈ (usedPIDsPat p.[ξ]ₚ) -> ι ∈ (usedPIDsPat p) \/ usedInSubst ι ξ))
+    (PR := Forall (PBoth (fun p => forall ι, forall ξ, ι ∈ (usedPIDsPat p.[ξ]ₚ) -> ι ∈ (usedPIDsPat p) \/ usedInSubst ι ξ)))
+    (PT := Forall (fun seg =>
+       (forall ι, forall ξ, ι ∈ (usedPIDsPat (seg_val seg).[ξ]ₚ) -> ι ∈ (usedPIDsPat (seg_val seg)) \/ usedInSubst ι ξ) /\
+       (forall ι, forall ξ, ι ∈ (usedPIDsVal (seg_size seg).[ξ]ᵥ) -> ι ∈ (usedPIDsVal (seg_size seg)) \/ usedInSubst ι ξ)))
+    (QV := Forall (fun v => forall ι, forall ξ, ι ∈ (usedPIDsVal v.[ξ]ᵥ) -> ι ∈ (usedPIDsVal v) \/ usedInSubst ι ξ))
+    (Q := Forall (fun e => forall ι, forall ξ, ι ∈ (usedPIDsExp e.[ξ]) -> ι ∈ (usedPIDsExp e) \/ usedInSubst ι ξ))
+    (RV := Forall (PBoth (fun v => forall ι, forall ξ, ι ∈ (usedPIDsVal v.[ξ]ᵥ) -> ι ∈ (usedPIDsVal v) \/ usedInSubst ι ξ)))
+    (R := Forall (PBoth (fun e => forall ι, forall ξ, ι ∈ (usedPIDsExp e.[ξ]) -> ι ∈ (usedPIDsExp e) \/ usedInSubst ι ξ)))
+    (W := Forall (fun '(pl, g, e) =>
+       Forall (fun p => forall ι, forall ξ, ι ∈ (usedPIDsPat p.[ξ]ₚ) -> ι ∈ (usedPIDsPat p) \/ usedInSubst ι ξ) pl /\
+       (forall ι, forall ξ, ι ∈ (usedPIDsExp g.[ξ]) -> ι ∈ (usedPIDsExp g) \/ usedInSubst ι ξ) /\
+       (forall ι, forall ξ, ι ∈ (usedPIDsExp e.[ξ]) -> ι ∈ (usedPIDsExp e) \/ usedInSubst ι ξ)))
+    (Z := Forall (fun '(_, e) => forall ι, forall ξ, ι ∈ (usedPIDsExp e.[ξ]) -> ι ∈ (usedPIDsExp e) \/ usedInSubst ι ξ))
+    (VV := Forall (fun '(_, _, e) => forall ι, forall ξ, ι ∈ (usedPIDsExp e.[ξ]) -> ι ∈ (usedPIDsExp e) \/ usedInSubst ι ξ)).
   all: try now (constructor; auto).
-  * by apply H in H0.
-  * by apply H in H0.
-  * apply elem_of_union in H1 as [|]; [apply H in H1 | apply H0 in H1].
-    - destruct_or!. left. set_solver. set_solver.
-    - destruct_or!. left. set_solver. set_solver.
-  * apply elem_of_flat_union in H0 as [x [P1 P2]].
-    apply elem_of_map_iff in P1 as [y [P1 P3]].
-    subst. rewrite Forall_forall in H. eapply H in P3 as P3'. 2: eassumption.
-    clear -P2 P3 P3'. destruct_or!; auto.
-    left. apply elem_of_flat_union. exists y. auto.
-  * apply elem_of_flat_union in H0 as [x [P1 P2]].
-    apply elem_of_map_iff in P1 as [y [P1 P3]].
-    subst. rewrite Forall_forall in H. eapply H in P3 as P3'. destruct y.
-    apply elem_of_union in P2 as [H0 | H0]; apply P3' in H0 as H0'; destruct_or!; auto.
-    - left. simpl in *. apply elem_of_flat_union. exists (v, v0); split; auto.
-      set_solver.
-    - left. simpl in *. apply elem_of_flat_union. exists (v, v0); split; auto.
-      set_solver.
-  * right; case_match; try inv H. set_solver.
-  * destruct n. right; case_match; try inv H. set_solver.
-  * apply elem_of_union in H1 as [|].
-    - apply H0 in H1. destruct H1. left. set_solver.
-      right. destruct_hyps. eapply upn_inl_eq_1 in H1.
-      do 2 eexists; split; try eassumption.
-      by rewrite <- (proj1 (proj2 (proj2 rename_usedPIDs))).
-    - rewrite Forall_forall in H. apply elem_of_flat_union in H1 as [x [P1 P2]].
-      apply elem_of_map_iff in P1 as [y [P1 P3]]. eapply H in P3 as P3'. destruct y, p.
-      inv P1. apply P3' in P2. destruct P2 as [|].
-      + left. apply elem_of_union. right.
-        apply elem_of_flat_union. exists (n, n0, e0); auto.
-      + right. destruct H1 as [n' [v' [H2_1 H2_2]]].
-        eapply upn_inl_eq_1 with (n:=length ext + n0) in H2_1.
-        do 2 eexists; split; try eassumption.
-        by rewrite <- (proj1 (proj2 (proj2 rename_usedPIDs))).
-  * apply H in H0. destruct H0; auto.
-    right. destruct H0 as [n' [v' [H0_1 H0_2]]].
-    apply upn_inl_eq_1 in H0_1.
-    do 2 eexists; split; try eassumption.
-    by rewrite <- (proj1 (proj2 (proj2 rename_usedPIDs))).
-  * apply elem_of_flat_union in H0 as [x [P1 P2]]. apply elem_of_map_iff in P1 as [y [P1 P3]].
-    subst. rewrite Forall_forall in H. eapply H in P3 as P3'. 2: eassumption.
-    clear -P2 P3 P3'. destruct_or!; auto.
-    left. apply elem_of_flat_union. exists y. auto.
-  * apply elem_of_union in H1 as [|]; [apply H in H1 | apply H0 in H1].
-    - destruct_or!. left. apply elem_of_union. by left.
-      by right.
-    - destruct_or!. left. apply elem_of_union. by right.
-      by right.
-  * apply elem_of_flat_union in H0 as [x [P1 P2]]. apply elem_of_map_iff in P1 as [y [P1 P3]].
-    subst. rewrite Forall_forall in H. eapply H in P3 as P3'. 2: eassumption.
-    clear -P2 P3 P3'. destruct_or!; auto.
-    left. apply elem_of_flat_union. exists y. auto.
-  * apply elem_of_flat_union in H0 as [x [P1 P2]]. apply elem_of_map_iff in P1 as [y [P1 P3]].
-    subst. rewrite Forall_forall in H. eapply H in P3 as P3'. destruct y.
-    apply elem_of_union in P2 as [H0 | H0]; apply P3' in H0 as H0'; destruct_or!; auto.
-    - left. simpl in *. apply elem_of_flat_union. exists (e, e0); split; auto.
-      set_solver.
-    - left. simpl in *. apply elem_of_flat_union. exists (e, e0); split; auto.
-      set_solver.
-  * apply elem_of_union in H2 as [|]. apply elem_of_union in H2 as [|].
-    1: { apply H in H2 as [|]; auto. left. set_solver. }
-    1: { apply H0 in H2 as [|]; auto. left. set_solver. }
-    apply elem_of_flat_union in H2 as [x [P1 P2]]. apply elem_of_map_iff in P1 as [y [P1 P3]].
-    subst. rewrite Forall_forall in H1. eapply H1 in P3 as P3'. 2: eassumption.
-    clear -P2 P3 P3'. destruct_or!; auto.
-    left. apply elem_of_union. right. apply elem_of_flat_union. exists y. auto.
-  * apply elem_of_flat_union in H0 as [x [P1 P2]]. apply elem_of_map_iff in P1 as [y [P1 P3]].
-    subst. rewrite Forall_forall in H. eapply H in P3 as P3'. 2: eassumption.
-    clear -P2 P3 P3'. destruct_or!; auto.
-    left. apply elem_of_flat_union. exists y. auto.
-  * apply elem_of_union in H1 as [|].
-    1: { apply H in H1 as [|]; auto. left. set_solver. }
-    apply elem_of_flat_union in H1 as [x [P1 P2]]. apply elem_of_map_iff in P1 as [y [P1 P3]].
-    subst. rewrite Forall_forall in H0. eapply H0 in P3 as P3'. 2: eassumption.
-    clear -P2 P3 P3'. destruct_or!; auto.
-    left. apply elem_of_union. right. apply elem_of_flat_union. exists y. auto.
-  * apply elem_of_union in H1 as [|].
-    1: { apply H in H1 as [|]; auto. left. set_solver. }
-    apply elem_of_flat_union in H1 as [x [P1 P2]]. apply elem_of_map_iff in P1 as [y [P1 P3]].
-    subst. destruct y, p. simpl in *.
-    rewrite Forall_forall in H0. eapply H0 in P3 as P3'.
-    apply elem_of_union in P2 as [P2|P2]; [apply elem_of_union in P2 as [P2|P2]|].
-    - apply (proj1 (P3' _ _)) in P2 as [P2|P2].
-      + left. apply elem_of_union. right. apply elem_of_flat_union.
-        exists (l0, e1, e0). split; [exact P3|]. simpl. set_solver.
-      + right. exact P2.
-    - apply (proj1 (proj2 (P3' _ _))) in P2 as [P2|P2].
-      + left. apply elem_of_union. right. apply elem_of_flat_union.
-        exists (l0, e1, e0). split; [exact P3|]. simpl. set_solver.
-      + right. destruct P2 as [n' [v' [H0_1 H0_2]]].
-        apply upn_inl_eq_1 in H0_1.
-        do 2 eexists; split; try eassumption.
-        by rewrite <- (proj1 (proj2 (proj2 rename_usedPIDs))).
-    - apply (proj2 (proj2 (P3' _ _))) in P2 as [P2|P2].
-      + left. apply elem_of_union. right. apply elem_of_flat_union.
-        exists (l0, e1, e0). split; [exact P3|]. simpl. set_solver.
-      + right. destruct P2 as [n' [v' [H0_1 H0_2]]].
-        apply upn_inl_eq_1 in H0_1.
-        do 2 eexists; split; try eassumption.
-        by rewrite <- (proj1 (proj2 (proj2 rename_usedPIDs))).
-  * apply elem_of_union in H1 as [|]; [apply H in H1 | apply H0 in H1].
-    - destruct_or!. left. set_solver. set_solver.
-    - destruct_or!. left. set_solver.
-      right. destruct H1 as [n' [v' [H0_1 H0_2]]].
-      apply upn_inl_eq_1 in H0_1.
-      do 2 eexists; split; try eassumption.
-      by rewrite <- (proj1 (proj2 (proj2 rename_usedPIDs))).
-  * apply elem_of_union in H1 as [|]; [apply H in H1 | apply H0 in H1].
-    - destruct_or!. left. set_solver. set_solver.
-    - destruct_or!. left. set_solver. set_solver.
-  * apply elem_of_union in H1 as [|].
-    - apply H in H1. destruct_or!.
-      left. set_solver.
-      right. destruct H1 as [n' [v' [H0_1 H0_2]]].
-      apply upn_inl_eq_1 in H0_1.
-      do 2 eexists; split; try eassumption.
-      by rewrite <- (proj1 (proj2 (proj2 rename_usedPIDs))).
-    - rewrite Forall_forall in H0. apply elem_of_flat_union in H1 as [x [P1 P2]].
-      apply elem_of_map_iff in P1 as [y [P1 P3]]. destruct y. subst.
-      apply H0 in P3 as P3'. apply P3' in P2. destruct_or!.
-      left. apply elem_of_union. right. apply elem_of_flat_union. exists (n, e0). split; assumption.
-      right.  destruct P2 as [n' [v' [H0_1 H0_2]]].
-      apply upn_inl_eq_1 in H0_1.
-      do 2 eexists; split; try eassumption.
-      by rewrite <- (proj1 (proj2 (proj2 rename_usedPIDs))).
-  * apply elem_of_union in H2 as [H2|H2]; [apply elem_of_union in H2 as [H2|H2]; [apply H in H2 | apply H0 in H2] | apply H1 in H2].
-    - destruct_or!. left. set_solver. set_solver.
-    - destruct_or!. set_solver.
-      right. destruct H2 as [n' [v' [H0_1 H0_2]]].
-      apply upn_inl_eq_1 in H0_1.
-      do 2 eexists; split; try eassumption.
-      by rewrite <- (proj1 (proj2 (proj2 rename_usedPIDs))).
-    - destruct_or!. set_solver.
-      right. destruct H2 as [n' [v' [H0_1 H0_2]]].
-      apply upn_inl_eq_1 in H0_1.
-      do 2 eexists; split; try eassumption.
-      by rewrite <- (proj1 (proj2 (proj2 rename_usedPIDs))).
+  all: intros; simpl in *; auto.
+  * (* VCons *)
+    apply elem_of_union in H1 as [Hι|Hι].
+    - apply H in Hι. set_solver.
+    - apply H0 in Hι. set_solver.
+  * (* VTuple *)
+    revert H0. apply (flat_union_map_or _ _ _ _ _ _ _ H).
+    intros x Hx. apply Hx.
+  * (* VMap *)
+    revert H0. apply (flat_union_map_or _ _ _ _ _ _ _ H).
+    intros [x y] [Hx Hy] Hιxy. cbn in *. apply elem_of_union in Hιxy as [Hι|Hι].
+    - apply Hx in Hι. set_solver.
+    - apply Hy in Hι. set_solver.
+  * (* VVar *)
+    right. case_match; [|set_solver]. do 2 eexists. split; eassumption.
+  * (* VFunId *)
+    destruct n. right. case_match; [|set_solver]. do 2 eexists. split; eassumption.
+  * (* VClos *)
+    apply elem_of_union in H1 as [Hι|Hι].
+    - apply H0 in Hι as [Hι|Hι]; [set_solver|]. right. by eapply usedInSubst_upn.
+    - apply (flat_union_map_or _ (fun x => usedPIDsExp x.2) _ _ (usedInSubst ι ξ) _ _ H) in Hι.
+      + set_solver.
+      + intros [[? ?] b] Hb Hιb. apply Hb in Hιb as [Hιb|Hιb]; [by left|].
+        right. by eapply usedInSubst_upn.
+  * (* EFun *)
+    apply H in H0 as [Hι|Hι]; [by left|]. right. by eapply usedInSubst_upn.
+  * (* EValues *)
+    revert H0. apply (flat_union_map_or _ _ _ _ _ _ _ H).
+    intros x Hx. apply Hx.
+  * (* ECons *)
+    apply elem_of_union in H1 as [Hι|Hι].
+    - apply H in Hι. set_solver.
+    - apply H0 in Hι. set_solver.
+  * (* ETuple *)
+    revert H0. apply (flat_union_map_or _ _ _ _ _ _ _ H).
+    intros x Hx. apply Hx.
+  * (* EMap *)
+    revert H0. apply (flat_union_map_or _ _ _ _ _ _ _ H).
+    intros [x y] [Hx Hy] Hιxy. cbn in *. apply elem_of_union in Hιxy as [Hι|Hι].
+    - apply Hx in Hι. set_solver.
+    - apply Hy in Hι. set_solver.
+  * (* ECall *)
+    apply elem_of_union in H2 as [Hι|Hι]; [apply elem_of_union in Hι as [Hι|Hι]|].
+    - apply H in Hι. set_solver.
+    - apply H0 in Hι. set_solver.
+    - apply (flat_union_map_or _ usedPIDsExp _ _ (usedInSubst ι ξ) _ _ H1) in Hι; [set_solver|auto].
+  * (* EPrimOp *)
+    revert H0. apply (flat_union_map_or _ _ _ _ _ _ _ H).
+    intros x Hx. apply Hx.
+  * (* EApp *)
+    apply elem_of_union in H1 as [Hι|Hι].
+    - apply H in Hι. set_solver.
+    - apply (flat_union_map_or _ usedPIDsExp _ _ (usedInSubst ι ξ) _ _ H0) in Hι; [set_solver|auto].
+  * (* ECase *)
+    apply elem_of_union in H1 as [Hι|Hι].
+    - apply H in Hι. set_solver.
+    - apply (flat_union_map_or _ (fun x =>
+        flat_union usedPIDsPat x.1.1 ∪ usedPIDsExp x.1.2 ∪ usedPIDsExp x.2) _ _ (usedInSubst ι ξ) _ _ H0) in Hι.
+      1: set_solver.
+      intros [[ps g] b] (Hps & Hg & Hb) Hιx. cbn in *.
+      apply elem_of_union in Hιx as [Hιx|Hιx]; [apply elem_of_union in Hιx as [Hιx|Hιx]|].
+      + apply (flat_union_map_or _ usedPIDsPat _ _ (usedInSubst ι ξ) _ _ Hps) in Hιx; [set_solver|auto].
+      + apply Hg in Hιx as [Hιx|Hιx]; [set_solver|]. right. by eapply usedInSubst_upn.
+      + apply Hb in Hιx as [Hιx|Hιx]; [set_solver|]. right. by eapply usedInSubst_upn.
+  * (* ELet *)
+    apply elem_of_union in H1 as [Hι|Hι].
+    - apply H in Hι. set_solver.
+    - apply H0 in Hι as [Hι|Hι]; [set_solver|]. right. by eapply usedInSubst_upn.
+  * (* ESeq *)
+    apply elem_of_union in H1 as [Hι|Hι].
+    - apply H in Hι. set_solver.
+    - apply H0 in Hι. set_solver.
+  * (* ELetRec *)
+    apply elem_of_union in H1 as [Hι|Hι].
+    - apply H in Hι as [Hι|Hι]; [set_solver|]. right. by eapply usedInSubst_upn.
+    - apply (flat_union_map_or _ (fun x => usedPIDsExp x.2) _ _ (usedInSubst ι ξ) _ _ H0) in Hι.
+      + set_solver.
+      + intros [? b] Hb Hιb. apply Hb in Hιb as [Hιb|Hιb]; [by left|].
+        right. by eapply usedInSubst_upn.
+  * (* ETry *)
+    apply elem_of_union in H2 as [Hι|Hι]; [apply elem_of_union in Hι as [Hι|Hι]|].
+    - apply H in Hι. set_solver.
+    - apply H0 in Hι as [Hι|Hι]; [set_solver|]. right. by eapply usedInSubst_upn.
+    - apply H1 in Hι as [Hι|Hι]; [set_solver|]. right. by eapply usedInSubst_upn.
   * (* EBin *)
-    apply elem_of_flat_union in H0 as [x [P1 P2]]. apply elem_of_map_iff in P1 as [y [P1 P3]].
-    subst. rewrite Forall_forall in H. eapply H in P3 as P3'. 2: eassumption.
-    clear -P2 P3 P3'. destruct_or!; auto.
-    left. apply elem_of_flat_union. exists y. auto.
+    revert H0. apply (flat_union_map_or _ _ _ _ _ _ _ H).
+    intros x Hx. apply Hx.
   * (* ESeg *)
-    destruct seg as [v s u t sg en]. simpl in *.
-    apply elem_of_union in H1 as [H1|H1]; [apply H in H1 | apply H0 in H1];
-      destruct_or!; auto; left; set_solver.
+    destruct seg as [v s u t sg en]. simpl in *. apply elem_of_union in H1 as [Hι|Hι].
+    - apply H in Hι. set_solver.
+    - apply H0 in Hι. set_solver.
   * (* PCons *)
-    apply elem_of_union in H1 as [|]; [apply H in H1 | apply H0 in H1].
-    - destruct_or!. left. set_solver. set_solver.
-    - destruct_or!. left. set_solver. set_solver.
+    apply elem_of_union in H1 as [Hι|Hι].
+    - apply H in Hι. set_solver.
+    - apply H0 in Hι. set_solver.
   * (* PTuple *)
-    apply elem_of_flat_union in H0 as [x [P1 P2]]. apply elem_of_map_iff in P1 as [y [P1 P3]].
-    subst. rewrite Forall_forall in H. eapply H in P3 as P3'. 2: eassumption.
-    clear -P2 P3 P3'. destruct_or!; auto.
-    left. apply elem_of_flat_union. exists y. auto.
+    revert H0. apply (flat_union_map_or _ _ _ _ _ _ _ H).
+    intros x Hx. apply Hx.
   * (* PMap *)
-    apply elem_of_flat_union in H0 as [x [P1 P2]].
-    apply elem_of_map_iff in P1 as [y [P1 P3]].
-    subst. rewrite Forall_forall in H. eapply H in P3 as P3'. destruct y.
-    apply elem_of_union in P2 as [H0 | H0]; apply P3' in H0 as H0'; destruct_or!; auto.
-    - left. simpl in *. apply elem_of_flat_union. exists (p, p0); split; auto.
-      set_solver.
-    - left. simpl in *. apply elem_of_flat_union. exists (p, p0); split; auto.
-      set_solver.
+    revert H0. apply (flat_union_map_or _ _ _ _ _ _ _ H).
+    intros [x y] [Hx Hy] Hιxy. cbn in *. apply elem_of_union in Hιxy as [Hι|Hι].
+    - apply Hx in Hι. set_solver.
+    - apply Hy in Hι. set_solver.
   * (* PBin *)
-    apply elem_of_flat_union in H0 as [x [P1 P2]].
-    apply elem_of_map_iff in P1 as [y [P1 P3]].
-    subst. rewrite Forall_forall in H. pose proof (H _ P3) as P3'.
-    destruct y as [v s u t sg en]. simpl in *.
-    apply elem_of_union in P2 as [H0 | H0]; [apply (proj1 (P3' _ _)) in H0 | apply (proj2 (P3' _ _)) in H0];
-      destruct_or!; auto; left; apply elem_of_flat_union;
-      exists {| seg_val := v; seg_size := s; seg_unit := u; seg_type := t; seg_sign := sg; seg_endian := en |}; split; auto; simpl; set_solver.
-  * (* clauses of ECase *)
-    constructor; [|assumption].
-    intros ι ξ. split; [|split]; [| apply H0 | apply H1].
-    intros Hι.
-    apply elem_of_flat_union in Hι as [x [P1 P2]]. apply elem_of_map_iff in P1 as [y [P1 P3]].
-    subst. rewrite Forall_forall in H. eapply H in P3 as P3'. 2: eassumption.
-    clear -P2 P3 P3'. destruct_or!; auto.
-    left. apply elem_of_flat_union. exists y. auto.
+    revert H0. apply (flat_union_map_or _ _ _ _ _ _ _ H).
+    intros [v s u t sg en] [Hv Hs] Hιx. cbn in *. apply elem_of_union in Hιx as [Hι|Hι].
+    - apply Hv in Hι. set_solver.
+    - apply Hs in Hι. set_solver.
 Qed.
 
 (** The values of `list_subst vs idsubst` are elements of `vs`. *)
@@ -4442,7 +3182,7 @@ Qed.
 
 (** The conversion BIFs of `eval_convert` (e.g., `list_to_atom`) do not
     introduce new PIDs. *)
-Lemma eval_list_atom_usedPIDs :
+Lemma eval_convert_usedPIDs :
   forall vl m f r eff,
     eval_convert m f vl = (r, eff) ->
     usedPIDsRed r ⊆ flat_union usedPIDsVal vl.
@@ -4831,7 +3571,7 @@ Proof.
   pose proof eval_equality_usedPIDs vl m f.
   pose proof eval_transform_list_usedPIDs vl m f.
   pose proof eval_list_tuple_usedPIDs vl m f.
-  pose proof eval_list_atom_usedPIDs vl m f.
+  pose proof eval_convert_usedPIDs vl m f.
   pose proof eval_cmp_usedPIDs vl m f.
   pose proof eval_length_usedPIDs vl.
   pose proof eval_tuple_size_usedPIDs vl.
@@ -4905,7 +3645,7 @@ Proof.
     destruct_hyps. apply list_subst_idsubst_inl in H.
     apply elem_of_app in H as [|].
     - apply elem_of_union_r, elem_of_union_r, elem_of_flat_union.
-      apply elem_of_map_iff in H. destruct_hyps. destruct x2, p.
+      apply list_elem_of_fmap in H. destruct_hyps. destruct x2, p.
       subst. simpl in *. apply elem_of_union in H0 as [|]; try set_solver.
       by apply elem_of_flat_union in H.
     - apply elem_of_union_l, elem_of_flat_union. eexists; by split.

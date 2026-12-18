@@ -78,7 +78,7 @@ Extract Inlined Constant Exp_eqb_strict => "(Prelude.==)".
 Extract Inlined Constant Signal_eqb_strict => "(Prelude.==)".
 
 (** NOTE: `Z.quot` and `Z.rem` are not exactly the same as their Haskell counterparts,
-          because in Haskell division by 0 gives an error, but in Coq
+          because in Haskell division by 0 gives an error, but in Rocq
           it gives a constant zero. There are already extraction patterns
           like these for Z.div and Z.modulo in ExtrHaskellZNum (imported by
           ExtrHaskellZInteger). *)

@@ -45,7 +45,6 @@ end.
 Fixpoint is_safe_simple (e : Exp) : bool :=
 match e with
 | VVal (VFunId _) => false
-| VVal (VVar _)   => true
 | VVal _          => true
 | EExp (ECons e1 e2) => is_safe_simple e1 && is_safe_simple e2
 | EExp (ETuple l) => forallb is_safe_simple l
@@ -58,9 +57,6 @@ match e with
 end.
 
 Fixpoint seq_elim (e : Exp) : Exp :=
-(*   match fuel with
-  | O => e  (* out of fuel: return original expression unchanged *)
-  | S => *)
     match e with
     | VVal v => VVal v
     | EExp nv =>
@@ -110,59 +106,32 @@ Fixpoint seq_elim (e : Exp) : Exp :=
         EExp (ESeg {| seg_val := seq_elim val; seg_size := seq_elim size;
                       seg_unit := u; seg_type := t; seg_sign := s; seg_endian := e |})
       end
-    end
-(*   end *).
+    end.
 
+(** The size of a list element is bounded by the summed size of the list. *)
+Local Lemma list_sum_map_in {A} (f : A -> nat) x l :
+  In x l -> f x <= list_sum (map f l).
+Proof.
+  intros Hin. apply in_split in Hin as (l1 & l2 & ->).
+  rewrite map_app, list_sum_app. simpl. lia.
+Qed.
 
-Fixpoint (* size_val (v : Val) : nat :=
-  1 (* match v with
-  | VNil => 1
-  | VLit _ => 1
-  | VPid _ => 1
-  | VCons hd tl => 1 + size_val hd + size_val tl
-  | VTuple l => 1 + list_sum (map size_val l)
-  | VMap pairs => 1 + list_sum (map (fun '(a, b) => size_val a + size_val b) pairs)
-  | VVar _ => 1
-  | VFunId _ => 1
-  | VClos ext _ _ e => 1 + fold_left (fun acc '(_,_,e0) => acc + size_exp e0) ext 0 + size_exp e
-  end *)
-with *) size_exp (e : Exp) : nat :=
-  match e with
-  | VVal v => 1
-  | EExp nv => 1 + size_nonval nv
-  end
-with size_nonval (nv : NonVal) : nat :=
-  match nv with
-    | EFun _ e => size_exp e
-    | EValues l => list_sum (map size_exp l)
-    | ECons hd tl => size_exp hd + size_exp tl
-    | ETuple l => list_sum (map size_exp l)
-    | EMap l => list_sum (map (fun '(a, b) => size_exp a + size_exp b) l)
-    | ECall m f l => size_exp m + size_exp f + list_sum (map size_exp l)
-    | EPrimOp _ l => list_sum (map size_exp l)
-    | EApp e l => size_exp e + list_sum (map size_exp l)
-    | ECase e branches => size_exp e + list_sum (map (
-         fun '(p, g, e) => size_exp g + size_exp e
-       ) branches)
-    | ELet _ e1 e2 => size_exp e1 + size_exp e2
-    | ESeq e1 e2 => size_exp e1 + size_exp e2
-    | ELetRec l e => list_sum (map (fun '(_, a) => size_exp a) l) + size_exp e
-    | ETry e1 _ e2 _ e3 => size_exp e1 + size_exp e2 + size_exp e3
-    | EBin l => list_sum (map size_exp l)
-    | ESeg seg => size_exp (seg_val seg) + size_exp (seg_size seg)
-  end.
-
-Ltac do_step := econstructor; [constructor;auto| simpl].
+(** Solves the size constraints of the induction hypotheses given by
+    `size_exp_ind`, possibly for an element of a nested list. *)
+Local Ltac solve_size :=
+  simpl in *;
+  repeat match goal with
+  | [H : In ?x ?l |- context [list_sum (map ?f ?l)]] =>
+    apply (list_sum_map_in f) in H; simpl in H
+  end; lia.
 
 Lemma will_fail_subst:
   forall e ξ,
     will_fail e = true ->
     will_fail e.[ξ] = true.
 Proof.
-  intro. remember (size_exp e) as n.
-  assert (size_exp e <= n) by lia. clear Heqn.
-  revert e H.
-  induction n using lt_wf_ind. destruct e; simpl; intros.
+  induction e as [e IH] using size_exp_ind.
+  destruct e; simpl; intros ξ Hfail.
   assumption.
   destruct e; simpl in *; try assumption.
   {
@@ -175,10 +144,9 @@ Proof.
     by rewrite length_map.
   }
   {
-    apply orb_true_iff in H1 as [H1 | H1]; eapply H in H1; try rewrite H1.
-    all: auto.
-    1,3: lia.
-    by rewrite orb_comm.
+    apply orb_true_iff in Hfail as [Hfail | Hfail]; apply orb_true_iff.
+    * left. apply IH; [solve_size | assumption].
+    * right. apply IH; [solve_size | assumption].
   }
   {
     destruct seg; simpl in *.
@@ -193,33 +161,24 @@ Lemma is_safe_simple_subst:
     is_safe_simple e = true ->
     is_safe_simple e.[ξ] = true.
 Proof.
-  intro. remember (size_exp e) as n.
-  assert (size_exp e <= n) by lia. clear Heqn.
-  revert e H.
-  induction n using lt_wf_ind. destruct e; simpl; intros.
+  induction e as [e IH] using size_exp_ind.
+  destruct e; simpl; intros Γ ξ Hξ He Hsafe.
   * destruct e; simpl in *; try assumption.
-    - inv H2. inv H6. specialize (H1 n0 ltac:(lia)).
+    - inv He. inv H1. specialize (Hξ n ltac:(lia)).
       destruct ξ.
-      + destruct v; try reflexivity. inv H1. lia.
+      + destruct v; try reflexivity. inv Hξ. lia.
       + reflexivity.
-    - inv H3.
+    - inv Hsafe.
   * destruct e; simpl in *; try assumption.
-    - apply andb_true_iff in H3 as [H3_1 H3_2].
-      destruct_scopes.
-      eapply H in H3_1. eapply H in H3_2. by rewrite H3_1, H3_2.
-      all: try eassumption.
-      all: lia.
-    - apply forallb_forall. intros.
-      apply in_map_iff in H4 as [newx [Heq H4]]. subst.
-      eapply forallb_forall in H3. 2: exact H4.
-      eapply H; try eassumption.
-      + pose proof list_elem_of_split l newx.
-        apply list_elem_of_In in H4.
-        apply H5 in H4 as [? [? H4]]. subst l.
-        rewrite map_app, list_sum_app. slia.
-      + apply list_elem_of_In in H4.
-        inv H2. inv H7. apply indexed_to_forall in H6.
-        eapply list.Forall_forall in H6; eassumption.
+    - apply andb_true_iff in Hsafe as [Hsafe1 Hsafe2].
+      destruct_scopes. apply andb_true_iff. split.
+      + eapply IH; [solve_size | eassumption..].
+      + eapply IH; [solve_size | eassumption..].
+    - inv He. inv H1. apply indexed_to_forall in H2 as Hl.
+      apply forallb_forall. intros x Hx.
+      apply in_map_iff in Hx as [newx [<- Hx]].
+      rewrite forallb_forall in Hsafe. rewrite List.Forall_forall in Hl.
+      eapply IH; [solve_size | eassumption | by apply Hl | by apply Hsafe].
     - destruct m; simpl in *; try congruence.
       destruct e; simpl in *; try congruence.
       destruct l0; simpl in *; try congruence.
@@ -227,241 +186,147 @@ Proof.
       destruct e; simpl in *; try congruence.
       destruct l0; simpl in *; try congruence.
       rewrite length_map.
-      apply andb_true_iff in H3 as [].
-      apply andb_true_iff. split. by idtac.
-      apply forallb_forall. intros.
-      apply in_map_iff in H5 as [? [? ?]]. subst.
-      apply forallb_forall with (x := x0) in H4; try assumption.
-      eapply H. 5: exact H4. 2: reflexivity. 2: eassumption.
-      + apply in_split in H6 as [? [? ?]]. subst l.
-        rewrite map_app, list_sum_app in H0. simpl in H0. lia.
-      + destruct_scopes. apply indexed_to_forall in H10.
-        by apply Forall_forall with (x := x0) in H10.
-   - destruct seg; simpl in *. assumption.
+      apply andb_true_iff in Hsafe as [Hsafe Hsafel].
+      apply andb_true_iff. split. assumption.
+      inv He. inv H1. apply indexed_to_forall in H4 as Hl.
+      apply forallb_forall. intros x Hx.
+      apply in_map_iff in Hx as [newx [<- Hx]].
+      rewrite forallb_forall in Hsafel. rewrite List.Forall_forall in Hl.
+      eapply IH; [solve_size | eassumption | by apply Hl | by apply Hsafel].
+    - destruct seg; simpl in *. assumption.
+Qed.
+
+(** The opposite directions of `scoped_case_Forall`, `scoped_letrec_Forall`
+    and `scoped_map_Forall`: `Forall`-style scoping premises for the nested
+    lists. *)
+Local Lemma scoped_case_inv Γ e l :
+  EXP Γ ⊢ ° ECase e l ->
+  EXP Γ ⊢ e /\
+  Forall (fun '(p, g, b) =>
+    Forall (PatScoped Γ) p /\ EXP PatListVars p + Γ ⊢ g /\ EXP PatListVars p + Γ ⊢ b) l.
+Proof.
+  intros Hcase. inversion Hcase as [|? ? Hcase']; subst.
+  inversion Hcase' as [| | | | | | | |? ? ? He Hg Hb Hp| | | | | |]; subst.
+  split; [assumption|].
+  apply indexed_to_forall with (def := ([], ˝VNil, ˝VNil)). intros i Hi.
+  specialize (Hg i Hi). specialize (Hb i Hi). specialize (Hp i Hi).
+  setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in Hg.
+  setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in Hb.
+  setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in Hp.
+  destruct (nth i l _) as [[p g] b]; simpl in *.
+  split; [|by split].
+  by apply indexed_to_forall with (def := PNil).
+Qed.
+
+Local Lemma scoped_letrec_inv Γ l e :
+  EXP Γ ⊢ ° ELetRec l e ->
+  Forall (fun '(vl, b) => EXP length l + vl + Γ ⊢ b) l /\ EXP length l + Γ ⊢ e.
+Proof.
+  intros Hrec. destruct_scopes. split; [|assumption].
+  apply indexed_to_forall with (def := (0, ˝VNil)). intros i Hi.
+  apply H3 in Hi.
+  setoid_rewrite map_nth with (d := (0, ˝VNil)) in Hi.
+  by destruct nth.
+Qed.
+
+Local Lemma scoped_map_inv Γ l :
+  EXP Γ ⊢ ° EMap l ->
+  Forall (PBoth (fun e => EXP Γ ⊢ e)) l.
+Proof.
+  intros Hmap. destruct_scopes.
+  eapply Forall_impl; [|exact (Forall_pair _ _ _ _ _ H0 H3)].
+  by intros [k v].
+Qed.
+
+(** `seq_elim` preserves the scopes of expression lists, if it preserves the
+    scopes of their elements. *)
+Local Lemma seq_elim_nth_scope Γ l :
+  (forall e, In e l -> EXP Γ ⊢ e -> EXP Γ ⊢ seq_elim e) ->
+  (forall i, i < length l -> EXP Γ ⊢ nth i l (˝VNil)) ->
+  forall i, i < length (map seq_elim l) -> EXP Γ ⊢ nth i (map seq_elim l) (˝VNil).
+Proof.
+  intros Helim Hl. apply indexed_to_forall in Hl. apply indexed_to_forall.
+  rewrite List.Forall_map. rewrite List.Forall_forall in *. auto.
 Qed.
 
 Lemma closed_seq_elim Γ e :
   EXP Γ ⊢ e -> EXP Γ ⊢ (seq_elim e).
 Proof.
-  intro. remember (size_exp e) as n.
-  assert (size_exp e <= n) by lia. clear Heqn.
-  revert Γ e H0 H.
-  induction n using lt_wf_ind. rename H into IH. intros.
-  destruct e; simpl; try congruence.
-  destruct e; simpl; try congruence.
-  all: destruct_scopes; simpl in H0.
-  * do 2 constructor. eapply IH. 2: reflexivity. 2: assumption. lia.
-  * (* same for tuples, primops, similar to maps, case, app *)
-    do 2 constructor. intros.
-    rewrite length_map in H. apply H2 in H as H'.
-    rewrite map_nth with (d := seq_elim (˝VNil)). simpl.
-    eapply IH. 3: exact H'.
-    2: reflexivity.
-    apply nth_In with (d := ˝VNil) in H.
-    apply In_split in H as [? [? H]]. rewrite H in H0.
-    rewrite map_app, list_sum_app in H0. simpl in H0. lia.
-  * do 2 constructor; eapply IH; try eassumption.
-    all: lia.
-  * do 2 constructor. intros.
-    rewrite length_map in H. apply H2 in H as H'.
-    rewrite map_nth with (d := seq_elim (˝VNil)). simpl.
-    eapply IH. 3: exact H'.
-    2: reflexivity.
-    apply nth_In with (d := ˝VNil) in H.
-    apply In_split in H as [? [? H]]. rewrite H in H0.
-    rewrite map_app, list_sum_app in H0. simpl in H0. lia.
-  * do 2 constructor; intros;
-    rewrite length_map in H; apply H1 in H as H'1; apply H4 in H as H'2.
-    all: rewrite map_map.
-    (* only H'1 and H'2 are different in the following 2 subgoals *)
-    - rewrite map_nth with (d := prod_map seq_elim seq_elim (˝VNil,˝VNil)). cbn.
-      rewrite map_nth with (d := (˝VNil,˝VNil)) in H'1.
-      apply nth_In with (d := (˝VNil, ˝VNil)) in H.
-      apply In_split in H as [? [? H]]. rewrite H in H0.
-      rewrite map_app, list_sum_app in H0. simpl in H0.
-      destruct (nth i l); simpl in *.
-      eapply IH. 3: exact H'1.
-      2: reflexivity. lia.
-    - rewrite map_nth with (d := prod_map seq_elim seq_elim (˝VNil,˝VNil)). cbn.
-      rewrite map_nth with (d := (˝VNil,˝VNil)) in H'2.
-      apply nth_In with (d := (˝VNil, ˝VNil)) in H.
-      apply In_split in H as [? [? H]]. rewrite H in H0.
-      rewrite map_app, list_sum_app in H0. simpl in H0.
-      destruct (nth i l); simpl in *.
-      eapply IH. 3: exact H'2.
-      2: reflexivity. lia.
-  * do 2 constructor.
-    2-3: eapply IH; try eassumption; lia.
-    intros.
-    rewrite length_map in H. apply H5 in H as H'.
-    rewrite map_nth with (d := seq_elim (˝VNil)). simpl.
-    eapply IH. 3: exact H'.
-    2: reflexivity.
-    apply nth_In with (d := ˝VNil) in H.
-    apply In_split in H as [? [? H]]. rewrite H in H0.
-    rewrite map_app, list_sum_app in H0. simpl in H0. lia.
-  * do 2 constructor. intros.
-    rewrite length_map in H. apply H2 in H as H'.
-    rewrite map_nth with (d := seq_elim (˝VNil)). simpl.
-    eapply IH. 3: exact H'.
-    2: reflexivity.
-    apply nth_In with (d := ˝VNil) in H.
-    apply In_split in H as [? [? H]]. rewrite H in H0.
-    rewrite map_app, list_sum_app in H0. simpl in H0. lia.
-  * do 2 constructor.
-    1: eapply IH; try eassumption; lia.
-    intros.
-    rewrite length_map in H. apply H5 in H as H'.
-    rewrite map_nth with (d := seq_elim (˝VNil)). simpl.
-    eapply IH. 3: exact H'.
-    2: reflexivity.
-    apply nth_In with (d := ˝VNil) in H.
-    apply In_split in H as [? [? H]]. rewrite H in H0.
-    rewrite map_app, list_sum_app in H0. simpl in H0. lia.
-  * do 2 constructor; intros.
-    1: eapply IH; try eassumption; lia.
-    all: rewrite length_map in H; apply H4 in H as H'1; apply H6 in H as H'2.
-    all: repeat rewrite map_map.
-    (* only H'1 and H'2 are different in the following 2 subgoals *)
-    - rewrite map_nth with (d := prod_map (prod_map id seq_elim) seq_elim ([],˝VNil,˝VNil)).
-      setoid_rewrite map_nth with (d := prod_map (prod_map id seq_elim) seq_elim ([],˝VNil,˝VNil)).
-      setoid_rewrite map_nth with (d := prod_map (prod_map id seq_elim) seq_elim ([],˝VNil,˝VNil)) in H'1. cbn.
-      apply nth_In with (d := ([],˝VNil, ˝VNil)) in H.
-      apply In_split in H as [? [? H]]. rewrite H in H0.
-      rewrite map_app, list_sum_app in H0. simpl in H0.
-      destruct (nth i l), p; simpl in *.
-      eapply IH. 3: exact H'1.
-      2: reflexivity. lia.
-    - rewrite map_nth with (d := prod_map (prod_map id seq_elim) seq_elim ([],˝VNil,˝VNil)).
-      setoid_rewrite map_nth with (d := prod_map (prod_map id seq_elim) seq_elim ([],˝VNil,˝VNil)).
-      setoid_rewrite map_nth with (d := prod_map (prod_map id seq_elim) seq_elim ([],˝VNil,˝VNil)) in H'2. cbn.
-      apply nth_In with (d := ([],˝VNil, ˝VNil)) in H.
-      apply In_split in H as [? [? H]]. rewrite H in H0.
-      rewrite map_app, list_sum_app in H0. simpl in H0.
-      destruct (nth i l), p; simpl in *.
-      eapply IH. 3: exact H'2.
-      2: reflexivity. lia.
-    - setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H7.
-      setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H1.
-      setoid_rewrite map_nth with (d := prod_map (prod_map id seq_elim) seq_elim ([],˝VNil,˝VNil)) in H1.
-      setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
-      cbn in *.
-      specialize (H7 i H j).
-      destruct (nth i l _) as [[pats guard] exp]; cbn in *.
-      by apply H7.
-  * do 2 constructor; eapply IH; try eassumption.
-    all: lia.
+  revert Γ. induction e as [e IH] using size_exp_ind. intros Γ He.
+  destruct e as [v | e]; [assumption|].
+  destruct e; simpl.
+  * destruct_scopes. do 2 constructor. apply IH; [solve_size | assumption].
+  * destruct_scopes. do 2 constructor. apply seq_elim_nth_scope; [|assumption].
+    intros e He. apply IH. solve_size.
+  * destruct_scopes. do 2 constructor; apply IH; solve [solve_size | assumption].
+  * destruct_scopes. do 2 constructor. apply seq_elim_nth_scope; [|assumption].
+    intros e He. apply IH. solve_size.
+  * apply scoped_map_inv in He as Hl. rewrite List.Forall_forall in Hl.
+    apply scoped_map_Forall, List.Forall_map, List.Forall_forall.
+    intros [k v] Hin. destruct (Hl _ Hin) as [Hk Hv].
+    split; apply IH; solve [solve_size | assumption].
+  * destruct_scopes. do 2 constructor.
+    2-3: apply IH; solve [solve_size | assumption].
+    apply seq_elim_nth_scope; [|assumption].
+    intros e He. apply IH. solve_size.
+  * destruct_scopes. do 2 constructor. apply seq_elim_nth_scope; [|assumption].
+    intros e He. apply IH. solve_size.
+  * destruct_scopes. do 2 constructor.
+    1: apply IH; solve [solve_size | assumption].
+    apply seq_elim_nth_scope; [|assumption].
+    intros e' He'. apply IH. solve_size.
+  * apply scoped_case_inv in He as [He Hl]. rewrite List.Forall_forall in Hl.
+    apply scoped_case_Forall. apply IH; [solve_size | assumption].
+    apply List.Forall_map, List.Forall_forall.
+    intros [[p g] b] Hin. destruct (Hl _ Hin) as (Hp & Hg & Hb).
+    split_and!; [assumption | apply IH; solve [solve_size | assumption]..].
+  * destruct_scopes. do 2 constructor; apply IH; solve [solve_size | assumption].
   * (* Sequences: the only tricky case *)
-    case_match.
-    - eapply IH; try eassumption; lia.
-    - case_match.
-      + eapply IH; try eassumption; lia.
-      + do 2 constructor.
-        all: eapply IH; try eassumption; lia.
-  * do 2 constructor.
-    2: rewrite length_map; eapply IH; try eassumption; lia.
-    intros.
-    repeat rewrite map_map.
-    rewrite length_map in H. apply H4 in H as H'.
-    setoid_rewrite map_nth with (d := prod_map id seq_elim (0,˝VNil)). simpl.
-    setoid_rewrite map_nth with (d := prod_map id seq_elim (0,˝VNil)) in H'. simpl in H'.
-    apply nth_In with (d := (0, ˝VNil)) in H.
-    apply In_split in H as [? [? H]]. rewrite H in H0.
-    rewrite map_app, list_sum_app in H0. simpl in H0.
-    destruct (nth i l).
-    rewrite length_map.
-    eapply IH. 3: exact H'.
-    2: reflexivity.
-    lia.
-  * do 2 constructor; eapply IH; try eassumption.
-    all: lia.
-  * do 2 constructor. intros.
-    rewrite length_map in H. apply H2 in H as H'.
-    rewrite map_nth with (d := seq_elim (˝VNil)). simpl.
-    eapply IH. 3: exact H'.
-    2: reflexivity.
-    apply nth_In with (d := ˝VNil) in H.
-    apply In_split in H as [? [? H]]. rewrite H in H0.
-    rewrite map_app, list_sum_app in H0. simpl in H0. lia.
-  * destruct seg. do 2 constructor; simpl in *; eapply IH; try eassumption.
-    all: lia.
+    destruct_scopes.
+    case_match; [|case_match].
+    3: do 2 constructor.
+    all: apply IH; solve [solve_size | assumption].
+  * apply scoped_letrec_inv in He as [Hl He]. rewrite List.Forall_forall in Hl.
+    apply scoped_letrec_Forall; rewrite length_map.
+    2: apply IH; [solve_size | assumption].
+    apply List.Forall_map, List.Forall_forall.
+    intros [vl b] Hin. apply IH; [solve_size | exact (Hl _ Hin)].
+  * destruct_scopes. do 2 constructor; apply IH; solve [solve_size | assumption].
+  * destruct_scopes. do 2 constructor. apply seq_elim_nth_scope; [|assumption].
+    intros e He. apply IH. solve_size.
+  * destruct seg. destruct_scopes. simpl in *.
+    do 2 constructor; simpl; apply IH; solve [solve_size | assumption].
 Qed.
 
 Lemma subst_preserves_size :
   forall e ξ,
     size_exp (e.[ξ]) = size_exp e.
 Proof.
-  intro. remember (size_exp e) as n. rewrite Heqn.
-  assert (size_exp e <= n) by lia. clear Heqn.
-  revert e H.
-  induction n using lt_wf_ind. rename H into IH. intros.
+  induction e as [e IH] using size_exp_ind. intros ξ.
+  assert (forall l, (forall x, In x l -> size_exp x < size_exp e) ->
+    list_sum (map size_exp (map (subst ξ) l)) = list_sum (map size_exp l)) as Hlist. {
+    intros l Hl. rewrite map_map. f_equal. apply map_ext_in. auto.
+  }
   destruct e; simpl in *; try congruence;
   destruct e; simpl in *; try congruence.
-  * erewrite IH; try reflexivity. lia.
-  * rewrite map_map.
-    f_equal. f_equal.
-    apply map_ext_in. intros.
-    eapply IH; try reflexivity.
-    apply in_split in H0 as [? [? ?]]. subst.
-    rewrite map_app, list_sum_app in H. simpl in H. lia.
-  * erewrite IH, IH; try reflexivity; lia.
-  * rewrite map_map.
-    f_equal. f_equal.
-    apply map_ext_in. intros.
-    eapply IH; try reflexivity.
-    apply in_split in H0 as [? [? ?]]. subst.
-    rewrite map_app, list_sum_app in H. simpl in H. lia.
-  * rewrite map_map.
-    f_equal. f_equal.
-    apply map_ext_in. intros. destruct a as [e1 e2]. simpl in *.
-    erewrite IH, IH; try reflexivity.
-    all: apply in_split in H0 as [? [? ?]]; subst;
-    rewrite map_app, list_sum_app in H; simpl in H; lia.
-  * erewrite IH; try reflexivity. 2: lia.
-    erewrite IH; try reflexivity. 2: lia.
-    rewrite map_map.
-    f_equal. f_equal. f_equal.
-    apply map_ext_in. intros.
-    eapply IH; try reflexivity.
-    apply in_split in H0 as [? [? ?]]. subst.
-    rewrite map_app, list_sum_app in H. simpl in H. lia.
-  * rewrite map_map.
-    f_equal. f_equal.
-    apply map_ext_in. intros.
-    eapply IH; try reflexivity.
-    apply in_split in H0 as [? [? ?]]. subst.
-    rewrite map_app, list_sum_app in H. simpl in H. lia.
-  * erewrite IH; try reflexivity. 2: lia.
-    rewrite map_map.
-    f_equal. f_equal. f_equal.
-    apply map_ext_in. intros.
-    eapply IH; try reflexivity.
-    apply in_split in H0 as [? [? ?]]. subst.
-    rewrite map_app, list_sum_app in H. simpl in H. lia.
-  * erewrite IH; try reflexivity. 2: lia.
-    rewrite map_map.
-    f_equal. f_equal. f_equal.
-    apply map_ext_in. intros. destruct a, p.
-    erewrite IH, IH; try reflexivity.
-    all: apply in_split in H0 as [? [? ?]]; subst;
-    rewrite map_app, list_sum_app in H; simpl in H; lia.
-  * erewrite IH, IH; try reflexivity; lia.
-  * erewrite IH, IH; try reflexivity; lia.
-  * erewrite IH; try reflexivity. 2: lia.
-    rewrite map_map.
-    f_equal. f_equal. f_equal.
-    apply map_ext_in. intros. destruct a.
-    erewrite IH; try reflexivity.
-    all: apply in_split in H0 as [? [? ?]]; subst;
-    rewrite map_app, list_sum_app in H; simpl in H; lia.
-  * erewrite IH, IH, IH; try reflexivity; lia.
-  * rewrite map_map.
-    f_equal. f_equal.
-    apply map_ext_in. intros.
-    eapply IH; try reflexivity.
-    apply in_split in H0 as [? [? ?]]. subst.
-    rewrite map_app, list_sum_app in H. simpl in H. lia.
-  * destruct seg. simpl in *. erewrite IH, IH; try reflexivity; lia.
+  * rewrite IH; lia.
+  * rewrite Hlist; [lia|]. intros x Hin. solve_size.
+  * rewrite !IH; lia.
+  * rewrite Hlist; [lia|]. intros x Hin. solve_size.
+  * rewrite map_map. do 2 f_equal.
+    apply map_ext_in. intros [e1 e2] Hin. simpl. rewrite !IH; solve_size.
+  * rewrite !IH, Hlist; try lia. intros x Hin. solve_size.
+  * rewrite Hlist; [lia|]. intros x Hin. solve_size.
+  * rewrite IH, Hlist; try lia. intros x Hin. solve_size.
+  * rewrite IH, map_map by lia. do 3 f_equal.
+    apply map_ext_in. intros [[p g] b] Hin. simpl. rewrite !IH; solve_size.
+  * rewrite !IH; lia.
+  * rewrite !IH; lia.
+  * rewrite IH, map_map by lia. do 3 f_equal.
+    apply map_ext_in. intros [vl b] Hin. simpl. rewrite IH; solve_size.
+  * rewrite !IH; lia.
+  * rewrite Hlist; [lia|]. intros x Hin. solve_size.
+  * destruct seg. simpl in *. rewrite !IH; lia.
 Qed.
 
 Lemma will_fail_exception :
@@ -469,10 +334,7 @@ Lemma will_fail_exception :
     ⟨[], e⟩ -->* res ->
     exists exc, res = RExc exc.
 Proof.
-  intro. remember (size_exp e) as n.
-  assert (size_exp e <= n) by lia. clear Heqn.
-  revert e H.
-  induction n using lt_wf_ind. rename H into IH.
+  induction e as [e IH] using size_exp_ind. intros res.
   destruct e; simpl; try congruence.
   destruct e; simpl; try congruence.
   * destruct m; simpl; try congruence.
@@ -481,152 +343,98 @@ Proof.
     destruct f; simpl; try congruence.
     destruct e; simpl; try congruence.
     destruct l0; simpl; try congruence.
-    intros Hsize ???.
-    destruct H0 as [k [Hres D]].
+    intros Hexit [k [Hres D]].
     inv D. inv_result.
-    inv H0. inv H1.
-    inv H0. inv H2.
-    inv H0. inv H1.
-    inv H0. inv H2.
-    inv H0. inv H1.
-    unfold is_exit_bif in H. case_match; try congruence.
-    - destruct l; simpl in H; try congruence.
-      destruct l; simpl in H; try congruence.
-      2: destruct l; simpl in H; try congruence.
-      (* single param exception *)
-      + inv H0.
-        pose proof (proj1 (semantic_iff_termination k _ _)
-           (ex_intro _ res (conj Hres H2))) as TERM.
-        apply term_eval_empty in TERM as [rese [ke [Hrese [D Hlt]]]].
-        eapply frame_indep_core in D.
-        pose proof (transitive_eval_rev_lt H2 Hlt D). simpl in H, D.
-        destruct rese; try by inv_result.
-        ** inv H. inv H3.
-           simpl in H11. unfold eval in H11. rewrite H1 in H11.
-           case_match; try congruence.
-           inv H11. inv H6. by eexists. inv H3.
-        ** inv H. inv H3. inv H6. by eexists. inv H.
-      (* two param exception *)
-      + inv H0.
-        pose proof (proj1 (semantic_iff_termination k _ _)
-           (ex_intro _ res (conj Hres H2))) as TERM.
-        apply term_eval_empty in TERM as [rese [ke [Hrese [D Hlt]]]].
-        eapply frame_indep_core in D.
-        pose proof (transitive_eval_rev_lt H2 Hlt D). simpl in H, D.
-        destruct rese; try by inv_result.
-        ** inv H. inv H3.
-           pose proof (proj1 (semantic_iff_termination k0 _ _)
-             (ex_intro _ res (conj Hres H6))) as TERM.
-           apply term_eval_empty in TERM as [rese2 [ke2 [Hrese2 [D2 Hlt2]]]].
-           eapply frame_indep_core in D2.
-           pose proof (transitive_eval_rev_lt H6 Hlt2 D2).
-           simpl in H, D2.
-           destruct rese2; try by inv_result.
-           -- inv H. inv H4.
-              simpl in H13. unfold eval in H13. rewrite H1 in H13.
-              case_match; try congruence.
-              inv H13. inv H8. by eexists. inv H4.
-           -- inv H. inv H4. inv H8. by eexists. inv H.
-        ** inv H. inv H3. inv H6. by eexists. inv H.
-    - destruct l; simpl in H; try congruence.
-      destruct l; simpl in H; try congruence.
-      (* single param exception - as above *)
-      inv H0.
-      pose proof (proj1 (semantic_iff_termination k _ _)
-         (ex_intro _ res (conj Hres H2))) as TERM.
-      apply term_eval_empty in TERM as [rese [ke [Hrese [D Hlt]]]].
-      eapply frame_indep_core in D.
-      pose proof (transitive_eval_rev_lt H2 Hlt D). simpl in H, D.
-      destruct rese; try by inv_result.
-      + inv H. inv H3.
-        simpl in H11. unfold eval in H11. rewrite H1 in H11.
-        case_match; try congruence.
-        inv H11. inv H6. by eexists. inv H3.
-      + inv H. inv H3. inv H6. by eexists. inv H.
-    - destruct l; simpl in H; try congruence.
-      destruct l; simpl in H; try congruence.
-      (* single param exception - as above *)
-      inv H0.
-      pose proof (proj1 (semantic_iff_termination k _ _)
-         (ex_intro _ res (conj Hres H2))) as TERM.
-      apply term_eval_empty in TERM as [rese [ke [Hrese [D Hlt]]]].
-      eapply frame_indep_core in D.
-      pose proof (transitive_eval_rev_lt H2 Hlt D). simpl in H, D.
-      destruct rese; try by inv_result.
-      + inv H. inv H3.
-        simpl in H11. unfold eval in H11. rewrite H1 in H11.
-        case_match; try congruence.
-        inv H11. inv H6. by eexists. inv H3.
-      + inv H. inv H3. inv H6. by eexists. inv H.
-  * intros Hsize ???. case_match; try congruence.
-    destruct H0 as [k [Hres D]].
+    inv H. inv H0.
+    inv H. inv H1.
+    inv H. inv H0.
+    inv H. inv H1.
+    inv H. inv H0.
+    unfold is_exit_bif in Hexit.
+    destruct l as [|e1 [|e2 [|e3 l]]].
+    - (* no parameters: not an exit BIF *)
+      case_match; simpl in Hexit; congruence.
+    - (* one parameter *)
+      assert (forall v, exists exc, eval s s0 [v] = Some (RExc exc, None)) as Hexc. {
+        intros v. unfold eval, eval_error.
+        destruct (convert_string_to_code (s, s0)); simpl in Hexit; try congruence.
+        all: by eexists.
+      }
+      inv H.
+      apply step_rt_split in H1 as (r & k' & Hr & _ & _ & D); [|assumption].
+      inv Hr; inv D; inv H0.
+      + inv H3. by eexists. inv H0.
+      + destruct (Hexc v) as [exc Heq]. simpl in H9. rewrite Heq in H9. inv H9.
+        inv H3. by eexists. inv H0.
+    - (* two parameters *)
+      assert (forall v1 v2, exists exc, eval s s0 [v1; v2] = Some (RExc exc, None)) as Hexc. {
+        intros v1 v2. unfold eval, eval_error.
+        destruct (convert_string_to_code (s, s0)); simpl in Hexit; try congruence.
+        by eexists.
+      }
+      inv H.
+      apply step_rt_split in H1 as (r & k' & Hr & _ & _ & D); [|assumption].
+      inv Hr; inv D; inv H0.
+      + inv H3. by eexists. inv H0.
+      + apply step_rt_split in H3 as (r & k'' & Hr & _ & _ & D); [|assumption].
+        inv Hr; inv D; inv H1.
+        ** inv H4. by eexists. inv H1.
+        ** destruct (Hexc v v0) as [exc Heq]. simpl in H10. rewrite Heq in H10. inv H10.
+           inv H4. by eexists. inv H1.
+    - (* too many parameters: not an exit BIF *)
+      case_match; simpl in Hexit; congruence.
+  * intros Hexit [k [Hres D]]. case_match; try congruence.
     inv D. inv_result.
-    inv H0. clear IH Hsize n.
-    revert k0 res Hres H2.
+    inv H0. clear IH.
+    revert k0 res Hres H1.
     remember [] as vals. clear Heqvals. revert vals.
     (* induction - TODO separate it *)
     induction l; intros.
     { (* empty par list remainder *)
-      inv H2. inv H.
+      inv H1. inv H0.
       cbn in H8. unfold primop_eval in H8.
       unfold eval_primop_error in H8.
-      rewrite H1 in H8.
+      rewrite H in H8.
       destruct vals; try congruence.
       destruct vals; try congruence.
       (* match_fail with one argument: an exception, also for function_clause *)
-      1: repeat case_match; inv H8; inv H0; first [by eexists | inv H].
+      1: repeat case_match; inv H8; inv H2; first [by eexists | inv H0].
       (* more arguments: not reducible *)
       1: repeat case_match; congruence.
     }
-    inv H2. inv H.
-    pose proof (proj1 (semantic_iff_termination k _ _)
-         (ex_intro _ res (conj Hres H0))) as TERM.
-    apply term_eval_empty in TERM as [resa [ka [Hresa [D Hlt]]]].
-    eapply frame_indep_core in D as D'.
-    pose proof (transitive_eval_rev_lt H0 Hlt D'). simpl in H, D'.
-    inv Hresa. 1: { inv H. inv H3. inv H6. by eexists. inv H. }
-    clear D'. inv H. inv H3.
+    inv H1. inv H0.
+    apply step_rt_split in H2 as (resa & ka & Hresa & _ & _ & D); [|assumption].
+    inv Hresa; inv D; inv H1.
+    { inv H4. by eexists. inv H1. }
     - (* more than 1 param in the remainder *)
       ospecialize* (IHl _ _ _ Hres).
       { econstructor. constructor. congruence. eassumption. }
       assumption.
     - (* only 1 param in the remainder - same as in empty list *)
-      cbn in H12. unfold primop_eval in H12.
-      unfold eval_primop_error in H12.
-      rewrite H1 in H12.
+      cbn in H11. unfold primop_eval in H11.
+      unfold eval_primop_error in H11.
+      rewrite H in H11.
       destruct vals; simpl in *; try congruence.
-      + repeat case_match; inv H12; inv H6; first [by eexists | inv H].
+      + repeat case_match; inv H11; inv H4; first [by eexists | inv H1].
       + destruct (vals ++ [v]) eqn:ERROR.
         1: apply app_eq_nil in ERROR as [_ ERROR]; congruence.
         1: repeat case_match; congruence.
-  * intros. destruct H1 as [k [Hres D]].
+  * intros Hfail [k [Hres D]].
     inv D. inv_result.
-    inv H1.
-    pose proof (proj1 (semantic_iff_termination k0 _ _)
-         (ex_intro _ res (conj Hres H2))) as TERM.
-    apply term_eval_empty in TERM as [rese [ke [Hrese [D Hlt]]]].
-    eapply frame_indep_core in D as D'.
-    pose proof (transitive_eval_rev_lt H2 Hlt D'). simpl in H, D'.
-    apply orb_true_iff in H0 as [|].
-    - simpl in *.
-      specialize (IH (size_exp e1) ltac:(lia) e1 ltac:(lia)
-                     rese H0 (ex_intro _ ke (conj Hrese D))) as [exc Hexc].
-      subst. inv H1. inv H4. inv H7.
-      by eexists.
-      inv H1.
-    - simpl in *. inv Hrese.
-      + inv H1. inv H4.
-        inv H7. by eexists. inv H1.
-      + inv H1. inv H4.
-        ospecialize* (IH (size_exp e2) ltac:(lia) e2.[list_subst vs idsubst] _
-                     res _ (ex_intro _ k (conj Hres H7))).
-        ** rewrite subst_preserves_size. lia.
-        ** by rewrite will_fail_subst.
-        ** assumption.
+    inv H.
+    apply step_rt_split in H0 as (rese & ke & Hrese & Heval & _ & D); [|assumption].
+    apply orb_true_iff in Hfail as [Hfail | Hfail].
+    - pose proof (IH e1 ltac:(solve_size) rese Hfail (ex_intro _ ke (conj Hrese Heval))) as [exc ->].
+      inv D. inv H0. inv H3. by eexists. inv H0.
+    - inv Hrese; inv D; inv H0.
+      + inv H3. by eexists. inv H0.
+      + refine (IH e2.[list_subst vs idsubst] _ res _ (ex_intro _ _ (conj Hres H3))).
+        ** rewrite subst_preserves_size. solve_size.
+        ** by apply will_fail_subst.
 Qed.
 
 Lemma is_safe_eval :
-  forall m f n, is_safe m f n = true -> forall vals, length vals = n -> 
+  forall m f n, is_safe m f n = true -> forall vals, length vals = n ->
     exists v eff, eval m f vals = Some (RValSeq [v], eff).
 Proof.
   intros. unfold is_safe in H. case_match; try congruence.
@@ -642,32 +450,28 @@ Proof.
 Qed.
 
 (* TODO: refactor *)
-Lemma is_safe_simple_no_effects_core: 
+Lemma is_safe_simple_no_effects_core:
   forall e, is_safe_simple e = true ->
-    (* is_result res -> *)
     exists v, ⟨[], e⟩  -->* RValSeq [v]. (* TODO: no side effects - labeled termination needed *)
 Proof.
-  intro. remember (size_exp e) as n.
-  assert (size_exp e <= n) by lia. clear Heqn.
-  revert e H.
-  induction n using lt_wf_ind. rename H into IH.
+  induction e as [e IH] using size_exp_ind.
   destruct e; simpl; try congruence.
   * intros. destruct e; try congruence; eexists; econstructor; split.
     all: try do_step; try constructor.
   * destruct e; simpl; try congruence.
-    - intros Hlt Hsafe.
+    - intros Hsafe.
       apply andb_true_iff in Hsafe as [Hsafe1 Hsafe2].
-      eapply IH in Hsafe1 as [? [? [? ?]]]. 3: reflexivity. 2: lia.
-      eapply IH in Hsafe2 as [? [? [? ?]]]. 3: reflexivity. 2: lia.
+      apply IH in Hsafe1 as [v1 [k1 [_ Heval1]]]; [|solve_size].
+      apply IH in Hsafe2 as [v2 [k2 [_ Heval2]]]; [|solve_size].
       do 2 eexists. split.
       2: {
-        do_step. eapply transitive_eval. eapply frame_indep_nil in H2. exact H2.
-        do_step. eapply transitive_eval. eapply frame_indep_nil in H0. exact H0.
+        do_step. eapply transitive_eval. eapply frame_indep_nil in Heval2. exact Heval2.
+        do_step. eapply transitive_eval. eapply frame_indep_nil in Heval1. exact Heval1.
         do_step.
         constructor.
       }
       constructor.
-    - intros.
+    - intros Hsafe.
       assert (X : forall vals,
         exists v, ⟨[FParams ITuple vals l], RBox⟩ -->* RValSeq [v]). {
         induction l; intros.
@@ -678,24 +482,22 @@ Proof.
         {  (* inductive case *)
           destruct l.
           (* singleton l *)
-          * simpl in H0. rewrite andb_true_r in H0.
-            ospecialize* (IH). 3: exact H0. 2: reflexivity. simpl in H; lia.
-            destruct IH as [? [? [? ?]]].
+          * simpl in Hsafe. rewrite andb_true_r in Hsafe.
+            apply IH in Hsafe as [v [k [_ Heval]]]; [|solve_size].
             do 2 eexists. split. constructor.
             econstructor. econstructor. congruence.
-            eapply frame_indep_nil in H2. eapply transitive_eval. exact H2.
+            eapply frame_indep_nil in Heval. eapply transitive_eval. exact Heval.
             econstructor. econstructor. reflexivity. constructor.
           * (* non-singleton l *)
-            simpl in H0. apply andb_true_iff in H0 as [].
-            ospecialize* (IH). 3: exact H0. 2: reflexivity. simpl in H; lia.
-            destruct IH as [? [? [? ?]]].
-            ospecialize* IHl. 1: { simpl. simpl in H. lia. }
+            simpl in Hsafe. apply andb_true_iff in Hsafe as [Hsafe Hsafel].
+            apply IH in Hsafe as [v [k [_ Heval]]]; [|solve_size].
+            ospecialize* IHl. 1: { intros e' He'. apply IH. solve_size. }
             1: by simpl.
             {
-              destruct IHl as [? [? [? ?]]]. inv H5. inv H6.
+              destruct IHl as [v' [k' [Hv' D]]]. inv D. inv H.
               do 2 eexists. split. constructor.
-              do_step. eapply transitive_eval. eapply frame_indep_nil in H3. exact H3.
-              do_step. exact H7.
+              do_step. eapply transitive_eval. eapply frame_indep_nil in Heval. exact Heval.
+              do_step. exact H0.
             }
         }
       }
@@ -705,58 +507,56 @@ Proof.
         do_step.
         exact X.
       }
-    - intros.
+    - intros Hsafe.
       destruct m; simpl; try congruence.
       destruct e; simpl; try congruence.
       destruct l0; simpl; try congruence.
       destruct f; simpl; try congruence.
       destruct e; simpl; try congruence.
       destruct l0; simpl; try congruence.
-      apply andb_true_iff in H0 as [].
+      apply andb_true_iff in Hsafe as [Hsafe Hsafel].
       assert (X : forall vals, is_safe s s0 (length l + length vals) = true ->
         exists v, ⟨[FParams (ICall (VLit s) (VLit s0)) vals l], RBox⟩ -->* RValSeq [v]). {
 
         assert (forall vals s s0, is_safe s s0 (length vals) = true -> exists a b, Some (RValSeq [a], b) = create_result (ICall (VLit s) (VLit s0)) vals) as IS. {
             intros.
-            unfold is_safe in H2. unfold create_result, eval.
+            unfold is_safe in H. unfold create_result, eval.
             case_match; try congruence.
-            all: unfold eval_equality, eval_cmp, eval_check; rewrite H3.
-            all: destruct vals; simpl in H0; try congruence.
-            all: try destruct vals; simpl in H0; try congruence.
-            all: try destruct vals; simpl in H0; try congruence.
+            all: unfold eval_equality, eval_cmp, eval_check; rewrite H0.
+            all: destruct vals; simpl in H; try congruence.
+            all: try destruct vals; simpl in H; try congruence.
+            all: try destruct vals; simpl in H; try congruence.
             all: repeat case_match.
             all: by do 2 eexists.
           }
 
-        clear H0. induction l; intros.
+        clear Hsafe. induction l; intros vals Hsafe.
         { (* final step *)
-          specialize (IS vals s s0 H0) as [? [? ?]].
+          specialize (IS vals s s0 Hsafe) as [? [? ?]].
           do 2 eexists. split. constructor.
           econstructor. econstructor. congruence. eassumption. constructor.
         }
         {  (* inductive case *)
           destruct l.
           (* singleton l *)
-          * simpl in H1. rewrite andb_true_r in H1.
-            ospecialize* (IH). 3: exact H1. 2: reflexivity. simpl in H; lia.
-            destruct IH as [? [? [? ?]]].
-            specialize (IS (vals ++ [x]) s s0) as [? [? ?]].
-            { rewrite length_app; simpl in H0. simpl. by rewrite Nat.add_comm. }
+          * simpl in Hsafel. rewrite andb_true_r in Hsafel.
+            apply IH in Hsafel as [v [k [_ Heval]]]; [|solve_size].
+            specialize (IS (vals ++ [v]) s s0) as [? [? ?]].
+            { rewrite length_app; simpl in Hsafe. simpl. by rewrite Nat.add_comm. }
             do 2 eexists. split. constructor.
             econstructor. econstructor. congruence.
-            eapply frame_indep_nil in H3. eapply transitive_eval. exact H3.
-            econstructor. econstructor. exact H4. constructor.
+            eapply frame_indep_nil in Heval. eapply transitive_eval. exact Heval.
+            econstructor. econstructor. eassumption. constructor.
           * (* non-singleton l *)
-            simpl in H1. apply andb_true_iff in H1 as [].
-            ospecialize* (IH). 3: exact H1. 2: reflexivity. simpl in H; lia.
-            destruct IH as [? [? [? ?]]].
-            ospecialize* IHl. 1: { simpl. simpl in H. lia. }
+            simpl in Hsafel. apply andb_true_iff in Hsafel as [Hsafea Hsafel].
+            apply IH in Hsafea as [v [k [_ Heval]]]; [|solve_size].
+            ospecialize* IHl. 1: { intros e' He'. apply IH. solve_size. }
             1: by simpl.
             2: {
-              destruct IHl as [? [? [? ?]]]. inv H6. inv H7.
+              destruct IHl as [v' [k' [Hv' D]]]. inv D. inv H.
               do 2 eexists. split. constructor.
-              do_step. eapply transitive_eval. eapply frame_indep_nil in H4. exact H4.
-              do_step. exact H8.
+              do_step. eapply transitive_eval. eapply frame_indep_nil in Heval. exact Heval.
+              do_step. exact H0.
             }
             simpl in *. rewrite length_app. simpl.
             by replace (S (length l + (length vals + 1))) with
@@ -774,136 +574,103 @@ Unshelve.
   all: try apply None.
 Qed.
 
-Require Import SubstSemanticsLabeled.
-Lemma is_safe_simple_no_effects: 
+Lemma is_safe_simple_no_effects:
   forall e res, is_safe_simple e = true ->
-    (* is_result res -> *)
     ⟨[], e⟩  -->* res -> (* TODO: no side effects - labeled termination needed *)
     exists v, res = RValSeq [v].
 Proof.
-  intro. remember (size_exp e) as n.
-  assert (size_exp e <= n) by lia. clear Heqn.
-  revert e H.
-  induction n using lt_wf_ind. rename H into IH.
+  induction e as [e IH] using size_exp_ind.
   destruct e; simpl; try congruence.
-  * intros. destruct H1 as [? [? ?]]. destruct e; try congruence.
-    all: inv H2; (try by inv_result);
-      inv H3; inv H4.
+  * intros. destruct H0 as [? [? ?]]. destruct e; try congruence.
+    all: inv H1; (try by inv_result);
+      inv H2; inv H3.
     all: try by eexists.
-    all: inv H0.
+    all: inv H.
   * destruct e; simpl; try congruence.
-    - intros Hlt res Hsafe D.
+    - intros res Hsafe [k [Hres D]].
       apply andb_true_iff in Hsafe as [Hsafe1 Hsafe2].
-      destruct D as [k [Hres D]].
       inv D. inv_result.
       inv H.
-      pose proof (proj1 (semantic_iff_termination k0 _ _)
-         (ex_intro _ res (conj Hres H0))) as TERM.
-      apply term_eval_empty in TERM as [restl [ktl [Hrestl [D Hlt2]]]].
-      eapply frame_indep_core in D as D'.
-      pose proof (transitive_eval_rev_lt H0 Hlt2 D'). simpl in H, D'.
-      eapply conj, ex_intro with (x := ktl), IH in D; try eassumption.
-      2: lia.
-      destruct D as [vtl ?]. subst. clear D'.
-      inv H. inv H2.
-      pose proof (proj1 (semantic_iff_termination k _ _)
-         (ex_intro _ res (conj Hres H5))) as TERM.
-      apply term_eval_empty in TERM as [reshd [khd [Hreshd [D Hlt3]]]].
-      eapply frame_indep_core in D as D'.
-      pose proof (transitive_eval_rev_lt H5 Hlt3 D'). simpl in H, D'.
-      eapply conj, ex_intro with (x := khd), IH in D; try eassumption.
-      2: lia.
-      destruct D as [vhd ?]. subst. clear D'.
-      inv H. inv H3. inv H7. 2: { inv H. } by eexists.
-    - intros. destruct H1 as [k [Hres D]].
-      inv D. inv_result. inv H1.
+      apply step_rt_split in H0 as (restl & ktl & Hrestl & Htl & _ & D); [|assumption].
+      pose proof (IH tl ltac:(solve_size) _ Hsafe2 (ex_intro _ ktl (conj Hrestl Htl))) as [vtl ->].
+      inv D. inv H0.
+      apply step_rt_split in H3 as (reshd & khd & Hreshd & Hhd & _ & D); [|assumption].
+      pose proof (IH hd ltac:(solve_size) _ Hsafe1 (ex_intro _ khd (conj Hreshd Hhd))) as [vhd ->].
+      inv D. inv H1. inv H4. 2: { inv H1. } by eexists.
+    - intros res Hsafe [k [Hres D]].
+      inv D. inv_result. inv H.
       (* induction - TODO separate it *)
-      remember [] as vals in H2. clear Heqvals.
-      revert k0 vals res H2 Hres.
+      remember [] as vals in H0. clear Heqvals.
+      revert k0 vals res H0 Hres.
       induction l; intros.
       { (* final step *)
-        inv H2. inv H1. cbn in H9. inv H9.
-        inv H3. 2: { inv H1. } by eexists.
+        inv H0. inv H. cbn in H7. inv H7.
+        inv H1. 2: { inv H. } by eexists.
       }
-      inv H2. inv H1.
-      pose proof (proj1 (semantic_iff_termination _ _ _)
-         (ex_intro _ res (conj Hres H3))) as TERM.
-      apply term_eval_empty in TERM as [resa [ka [Hresa [D Hlt3]]]].
-      eapply frame_indep_core in D as D'.
-      pose proof (transitive_eval_rev_lt H3 Hlt3 D'). simpl in H1, D'.
-      clear D'.
-      eapply conj, ex_intro with (x := ka), IH in D as [va EQ].
-      5: assumption.
-      3: reflexivity.
-      2: { simpl in H. lia. }
-      2: { simpl in H0. by apply andb_true_iff in H0 as []. }
-      subst. inv H1. inv H4.
+      inv H0. inv H.
+      simpl in Hsafe. apply andb_true_iff in Hsafe as [Hsafea Hsafe].
+      apply step_rt_split in H1 as (resa & ka & Hresa & Ha & _ & D); [|assumption].
+      pose proof (IH a ltac:(solve_size) _ Hsafea (ex_intro _ ka (conj Hresa Ha))) as [va ->].
+      inv D. inv H0.
       + (* params remain *)
         eapply IHl.
-        { simpl in *. lia. }
-        { simpl in *. by apply andb_true_iff in H0 as []. }
-        { econstructor. constructor. congruence. exact H7. }
+        { intros e' He'. apply IH. solve_size. }
+        { assumption. }
+        { econstructor. constructor. congruence. eassumption. }
         { assumption. }
       + (* final step *)
-        cbn in H13. inv H13.
-        inv H7. 2: { inv H1. } by eexists.
-    - intros.
+        cbn in H10. inv H10.
+        inv H3. 2: { inv H0. } by eexists.
+    - intros res Hsafe Heval.
       destruct m; simpl; try congruence.
       destruct e; simpl; try congruence.
       destruct l0; simpl; try congruence.
       destruct f; simpl; try congruence.
       destruct e; simpl; try congruence.
       destruct l0; simpl; try congruence.
-      apply andb_true_iff in H0 as [].
-      destruct H1 as [k [Hres D]].
+      apply andb_true_iff in Hsafe as [Hsafe Hsafel].
+      destruct Heval as [k [Hres D]].
       (* decompose evaluation *)
-      inv D. inv_result. inv H1.
-      inv H3. inv H1.
-      inv H4. inv H1.
-      inv H3. inv H1.
-      inv H4. inv H1.
+      inv D. inv_result. inv H.
+      inv H0. inv H.
+      inv H1. inv H.
+      inv H0. inv H.
+      inv H1. inv H.
       (* induction - TODO separate it *)
-      remember [] as vals in H3.
-      assert (length l = length l + length vals) by (subst vals; slia).
-      clear Heqvals. rewrite H1 in H0. clear H1.
-      revert k0 vals res H3 Hres H0.
+      remember [] as vals in H0.
+      assert (length l = length l + length vals) as Hlen by (subst vals; slia).
+      clear Heqvals. rewrite Hlen in Hsafe. clear Hlen.
+      revert k0 vals res H0 Hres Hsafe.
       induction l; intros.
       { (* final step *)
-        inv H3. inv H1. cbn in H10.
-        pose proof is_safe_eval _ _ _ H0 vals eq_refl as [v [eff ?]].
-        rewrite H1 in H10. inv H10.
-        inv H4. by eexists. inv H3.
+        inv H0. inv H. cbn in H7.
+        pose proof is_safe_eval _ _ _ Hsafe vals eq_refl as [v [eff Heq]].
+        rewrite Heq in H7. inv H7.
+        inv H1. by eexists. inv H.
       }
-      inv H3. inv H1.
-      pose proof (proj1 (semantic_iff_termination _ _ _)
-         (ex_intro _ res (conj Hres H4))) as TERM.
-      apply term_eval_empty in TERM as [resa [ka [Hresa [D Hlt3]]]].
-      eapply frame_indep_core in D as D'.
-      pose proof (transitive_eval_rev_lt H4 Hlt3 D'). simpl in H1, D'.
-      clear D'.
-      eapply conj, ex_intro with (x := ka), IH in D as [va EQ].
-      5: assumption.
-      3: reflexivity.
-      2: { simpl in H. lia. }
-      2: { simpl in H2. by apply andb_true_iff in H2 as []. }
-      subst. inv H1. inv H5.
+      inv H0. inv H.
+      simpl in Hsafel. apply andb_true_iff in Hsafel as [Hsafea Hsafel].
+      apply step_rt_split in H1 as (resa & ka & Hresa & Ha & _ & D); [|assumption].
+      pose proof (IH a ltac:(solve_size) _ Hsafea (ex_intro _ ka (conj Hresa Ha))) as [va ->].
+      inv D. inv H0.
       + (* params remain *)
         eapply IHl.
-        { simpl in *. lia. }
-        { simpl in *. by apply andb_true_iff in H2 as []. }
-        { econstructor. constructor. congruence. exact H8. }
+        { intros x Hx. apply IH. solve_size. }
         { assumption. }
-        { clear-H0. simpl in *. rewrite length_app. simpl.
+        { econstructor. constructor. congruence. eassumption. }
+        { assumption. }
+        { clear -Hsafe. simpl in *. rewrite length_app. simpl.
           by replace (S (length el + (length vals + 1))) with
             (S (S (length el + length vals))) by lia. }
       + (* final step *)
-        cbn in H14.
-        pose proof is_safe_eval _ _ _ H0 (vals ++ [va]) ltac:(rewrite length_app; slia) as [v [eff ?]].
-        rewrite H1 in H14. inv H14.
-        inv H8. by eexists. inv H5.
+        cbn in H10.
+        pose proof is_safe_eval _ _ _ Hsafe (vals ++ [va]) ltac:(rewrite length_app; slia) as [v [eff Heq]].
+        rewrite Heq in H10. inv H10.
+        inv H3. by eexists. inv H0.
 Qed.
 
-Lemma CIU_irrefl :
+(** An exception is never CIU-below a value sequence. *)
+Lemma CIU_exc_not_valseq :
   forall (e : Exception) (vs : ValSeq),
     CIU e vs -> False.
 Proof.
@@ -919,644 +686,223 @@ Proof.
     by apply inf_diverges in H10.
 Qed.
 
+(** If every element of a list is related to its transformed counterpart in
+    both directions, then so are the original and the transformed lists. *)
+Local Lemma biforall_map_both {A} (P : A -> A -> Prop) (f : A -> A) l :
+  (forall x, In x l -> P x (f x) /\ P (f x) x) ->
+  list_biforall P l (map f l) /\ list_biforall P (map f l) l.
+Proof.
+  induction l as [|x l IHl]; simpl; intros Hl; [by split|].
+  destruct (Hl x) as [Hx1 Hx2]; [by left|].
+  destruct IHl as [Hl1 Hl2]; [by auto|].
+  split; by constructor.
+Qed.
+
+(** The premises of the congruence rules about expression lists hold for `l`
+    and `map seq_elim l`, if the elements of `l` satisfy the optimisation's
+    correctness theorem (`seq_optim`). *)
+Local Lemma seq_optim_list Γ l :
+  (forall e, In e l -> EXP Γ ⊢ e ->
+    CIU_open Γ e (seq_elim e) /\ CIU_open Γ (seq_elim e) e) ->
+  Forall (fun e => EXP Γ ⊢ e) l ->
+  Forall (fun e => EXP Γ ⊢ e) (map seq_elim l) /\
+  list_biforall (fun e1 e2 : Exp => CIU_open Γ e1 e2) l (map seq_elim l) /\
+  list_biforall (fun e1 e2 : Exp => CIU_open Γ e1 e2) (map seq_elim l) l.
+Proof.
+  intros HCIU Hl. split.
+  * apply List.Forall_map. eapply Forall_impl; [|exact Hl].
+    intros e. apply closed_seq_elim.
+  * apply biforall_map_both. rewrite List.Forall_forall in Hl. auto.
+Qed.
+
 Theorem seq_optim Γ (e : Exp) :
   EXP Γ ⊢ e ->
   CIU_open Γ e (seq_elim e) /\
   CIU_open Γ (seq_elim e) e. (* both are needed in the ind hyps. *)
 Proof.
-  remember (size_exp e) as n.
-  assert (size_exp e <= n) by lia. clear Heqn.
-  revert e H Γ.
-  induction n using lt_wf_ind. destruct e; simpl; intros.
+  revert Γ. induction e as [e IH] using size_exp_ind. intros Γ He.
+  destruct e as [v | e].
   { split. all: apply CIU_iff_Rrel; auto. }
   pose proof CIU_IsPreCtxRel as CONG.
   destruct e; simpl.
-  * split.
-    { (* The bracketed subgoals in the following proofs are completely symmetric
-         They are proved almost always the same way, with the same script. *)
-      apply CONG; auto.
-      - by destruct_scopes.
-      - apply closed_seq_elim. by destruct_scopes.
-      - eapply H. 2: reflexivity. 2: by destruct_scopes.
-        simpl in H0. lia.
-    }
+  (* Except for sequences, both directions are proved by congruence. *)
+  * (* EFun *)
+    destruct_scopes.
+    split; apply CONG; auto using closed_seq_elim; apply IH; solve [solve_size | assumption].
+  * (* EValues *)
+    destruct_scopes. apply indexed_to_forall in H2 as Hl.
+    opose proof* (seq_optim_list Γ el) as (Hl' & Hto & Hfrom); [|exact Hl|].
+    { intros e He. apply IH. solve_size. }
+    split; by apply CONG.
+  * (* ECons *)
+    destruct_scopes.
+    split; apply CONG; auto using closed_seq_elim; apply IH; solve [solve_size | assumption].
+  * (* ETuple *)
+    destruct_scopes. apply indexed_to_forall in H2 as Hl.
+    opose proof* (seq_optim_list Γ l) as (Hl' & Hto & Hfrom); [|exact Hl|].
+    { intros e He. apply IH. solve_size. }
+    split; by apply CONG.
+  * (* EMap *)
+    apply closed_seq_elim in He as Hl'. simpl in Hl'.
+    apply scoped_map_inv in Hl'. apply scoped_map_inv in He as Hl.
+    rewrite List.Forall_forall in Hl.
+    opose proof* (biforall_map_both
+      (fun '(k, v) '(k', v') => CIU_open Γ (RExp k) (RExp k') /\ CIU_open Γ (RExp v) (RExp v'))
+      (fun '(a, b) => (seq_elim a, seq_elim b)) l) as [Hto Hfrom].
     {
-      apply CONG; auto.
-      - apply closed_seq_elim. by destruct_scopes.
-      - by destruct_scopes.
-      - eapply H. 2: reflexivity. 2: by destruct_scopes.
-        simpl in H0. lia.
+      intros [k v] Hin. destruct (Hl _ Hin) as [Hk Hv].
+      split; split; apply IH; solve [solve_size | assumption].
     }
-  * destruct_scopes. simpl in H0. split.
+    rewrite <- List.Forall_forall in Hl.
+    split; by apply CONG.
+  * (* ECall *)
+    destruct_scopes. apply indexed_to_forall in H4 as Hl.
+    opose proof* (seq_optim_list Γ l) as (Hl' & Hto & Hfrom); [|exact Hl|].
+    { intros e He. apply IH. solve_size. }
+    split; apply CONG; auto using closed_seq_elim; apply IH; solve [solve_size | assumption].
+  * (* EPrimOp *)
+    destruct_scopes. apply indexed_to_forall in H2 as Hl.
+    opose proof* (seq_optim_list Γ l) as (Hl' & Hto & Hfrom); [|exact Hl|].
+    { intros e He. apply IH. solve_size. }
+    split; by apply CONG.
+  * (* EApp *)
+    destruct_scopes. apply indexed_to_forall in H4 as Hl.
+    opose proof* (seq_optim_list Γ l) as (Hl' & Hto & Hfrom); [|exact Hl|].
+    { intros e' He'. apply IH. solve_size. }
+    split; apply CONG; auto using closed_seq_elim; apply IH; solve [solve_size | assumption].
+  * (* ECase *)
+    apply closed_seq_elim in He as Hcl. simpl in Hcl.
+    apply scoped_case_inv in Hcl as [He' Hl'].
+    apply scoped_case_inv in He as [He Hl].
+    rewrite List.Forall_forall in Hl.
+    opose proof* (biforall_map_both
+      (fun '(p, g, b) '(p', g', b') =>
+        Forall (PatScoped Γ) p /\ p = p' /\
+        CIU_open (PatListVars p + Γ) (RExp g) (RExp g') /\
+        CIU_open (PatListVars p + Γ) (RExp b) (RExp b'))
+      (fun '(p, g, b) => (p, seq_elim g, seq_elim b)) l) as [Hto Hfrom].
     {
-      apply CONG; auto.
-      - by apply indexed_to_forall in H3.
-      - apply indexed_to_forall in H3.
-        induction H3; constructor.
-        2: apply IHForall. 2: by simpl in H0; lia.
-        by apply closed_seq_elim.
-      - clear - H0 H H3. induction el; constructor.
-        2: apply IHel. 2: by simpl in H0; lia.
-        2: intros; apply (H3 (S i)); slia.
-        eapply H. 2: reflexivity. 1: { simpl in H0. lia. }
-        apply (H3 0). slia.
+      intros [[p g] b] Hin. destruct (Hl _ Hin) as (Hp & Hg & Hb).
+      split; split_and!; try assumption; try reflexivity.
+      all: apply IH; solve [solve_size | assumption].
     }
-    {
-      apply CONG; auto.
-      - apply indexed_to_forall in H3.
-        induction H3; constructor.
-        2: apply IHForall. 2: by simpl in H0; lia.
-        by apply closed_seq_elim.
-      - by apply indexed_to_forall in H3.
-      - clear - H0 H H3. induction el; constructor.
-        2: apply IHel. 2: by simpl in H0; lia.
-        2: intros; apply (H3 (S i)); slia.
-        eapply H. 2: reflexivity. 1: { simpl in H0. lia. }
-        apply (H3 0). slia.
+    rewrite <- List.Forall_forall in Hl.
+    split; apply CONG; try assumption; apply IH; solve [solve_size | assumption].
+  * (* ELet *)
+    destruct_scopes.
+    split; apply CONG; auto using closed_seq_elim; apply IH; solve [solve_size | assumption].
+  * (* ESeq *)
+    pose proof (closed_seq_elim _ _ He) as He'. simpl in He'.
+    assert (EXP Γ ⊢ e1 /\ EXP Γ ⊢ e2) as [He1 He2] by (by destruct_scopes).
+    pose proof (IH e1 ltac:(solve_size) Γ He1) as [CIUe1_to CIUe1_from].
+    pose proof (IH e2 ltac:(solve_size) Γ He2) as [CIUe2_to CIUe2_from].
+    (* the frame stack, in which `e1` is evaluated *)
+    assert (forall ξ F, SUBSCOPE Γ ⊢ ξ ∷ 0 -> FSCLOSED F /\ Forall FrameWf F ->
+      FSCLOSED (FSeq e2.[ξ] :: F) /\ Forall FrameWf (FSeq e2.[ξ] :: F)) as HFSeq. {
+      intros ξ F Hξ [HF HFwf]. split; constructor; try assumption; constructor.
+      by apply -> subst_preserves_scope_exp.
     }
-  * destruct_scopes. simpl in H0. split.
-    {
-      apply CONG; auto.
-      1-2: by apply closed_seq_elim.
-      1-2: eapply H; try reflexivity; try lia; assumption.
-    }
-    {
-      apply CONG; auto.
-      1-2: by apply closed_seq_elim.
-      1-2: eapply H; try reflexivity; try lia; assumption.
-    }
-  * destruct_scopes. simpl in H0. split.
-    {
-      apply CONG; auto.
-      - by apply indexed_to_forall in H3.
-      - apply indexed_to_forall in H3.
-        induction H3; constructor.
-        2: apply IHForall. 2: by simpl in H0; lia.
-        by apply closed_seq_elim.
-      - clear - H0 H H3. induction l; constructor.
-        2: apply IHl. 2: by simpl in H0; lia.
-        2: intros; apply (H3 (S i)); slia.
-        eapply H. 2: reflexivity. 1: { simpl in H0. lia. }
-        apply (H3 0). slia.
-    }
-    {
-      apply CONG; auto.
-      - apply indexed_to_forall in H3.
-        induction H3; constructor.
-        2: apply IHForall. 2: by simpl in H0; lia.
-        by apply closed_seq_elim.
-      - by apply indexed_to_forall in H3.
-      - clear - H0 H H3. induction l; constructor.
-        2: apply IHl. 2: by simpl in H0; lia.
-        2: intros; apply (H3 (S i)); slia.
-        eapply H. 2: reflexivity. 1: { simpl in H0. lia. }
-        apply (H3 0). slia.
-    }
-  * destruct_scopes. simpl in H0. split.
-    {
-      pose proof (Forall_pair _ _ _ _ _ H2 H5). clear H2 H5.
-      apply CONG; auto.
-      - eapply Forall_impl. 2: exact H1. intros. by destruct a.
-      - induction H1; constructor. 2: apply IHForall. 2: by simpl in H0; lia.
-        destruct x; unfold PBoth; destruct_and?; split; by apply closed_seq_elim.
-      - clear - H1 H H0. induction H1; constructor.
-        2: apply IHForall. 2: by simpl in H0; lia.
-        destruct x. split;
-        eapply H; try reflexivity; try (simpl in H0; lia).
-        all: apply H1.
-    }
-    {
-      pose proof (Forall_pair _ _ _ _ _ H2 H5). clear H2 H5.
-      apply CONG; auto.
-      - induction H1; constructor. 2: apply IHForall. 2: by simpl in H0; lia.
-        destruct x; unfold PBoth; destruct_and?; split; by apply closed_seq_elim.
-      - eapply Forall_impl. 2: exact H1. intros. by destruct a.
-      - clear - H1 H H0. induction H1; constructor.
-        2: apply IHForall. 2: by simpl in H0; lia.
-        destruct x. split;
-        eapply H; try reflexivity; try (simpl in H0; lia).
-        all: apply H1.
-    }
-  * destruct_scopes. simpl in H0. split.
-    {
-      apply CONG; auto.
-      1-2: by apply closed_seq_elim.
-      1-2: eapply H; try reflexivity; try assumption; lia.
-      - by apply indexed_to_forall in H6.
-      - apply indexed_to_forall in H6.
-        induction H6; constructor.
-        2: apply IHForall. 2: by simpl in H0; lia.
-        by apply closed_seq_elim.
-      - clear - H0 H H6. induction l; constructor.
-        2: apply IHl. 2: by simpl in H0; lia.
-        2: intros; apply (H6 (S i)); slia.
-        eapply H. 2: reflexivity. 1: { simpl in H0. lia. }
-        apply (H6 0). slia.
-    }
-    {
-      apply CONG; auto.
-      1-2: by apply closed_seq_elim.
-      1-2: eapply H; try reflexivity; try assumption; lia.
-      - apply indexed_to_forall in H6.
-        induction H6; constructor.
-        2: apply IHForall. 2: by simpl in H0; lia.
-        by apply closed_seq_elim.
-      - by apply indexed_to_forall in H6.
-      - clear - H0 H H6. induction l; constructor.
-        2: apply IHl. 2: by simpl in H0; lia.
-        2: intros; apply (H6 (S i)); slia.
-        eapply H. 2: reflexivity. 1: { simpl in H0. lia. }
-        apply (H6 0). slia.
-    }
-  * destruct_scopes. simpl in H0. split.
-    {
-      apply CONG; auto.
-      - by apply indexed_to_forall in H3.
-      - apply indexed_to_forall in H3.
-        induction H3; constructor.
-        2: apply IHForall. 2: by simpl in H0; lia.
-        by apply closed_seq_elim.
-      - clear - H0 H H3. induction l; constructor.
-        2: apply IHl. 2: by simpl in H0; lia.
-        2: intros; apply (H3 (S i)); slia.
-        eapply H. 2: reflexivity. 1: { simpl in H0. lia. }
-        apply (H3 0). slia.
-    }
-    {
-      apply CONG; auto.
-      - apply indexed_to_forall in H3.
-        induction H3; constructor.
-        2: apply IHForall. 2: by simpl in H0; lia.
-        by apply closed_seq_elim.
-      - by apply indexed_to_forall in H3.
-      - clear - H0 H H3. induction l; constructor.
-        2: apply IHl. 2: by simpl in H0; lia.
-        2: intros; apply (H3 (S i)); slia.
-        eapply H. 2: reflexivity. 1: { simpl in H0. lia. }
-        apply (H3 0). slia.
-    }
-  * destruct_scopes. simpl in H0. split.
-    {
-      apply CONG; auto.
-      1: by apply closed_seq_elim.
-      3: eapply H; try reflexivity; try assumption; lia.
-      - by apply indexed_to_forall in H6.
-      - apply indexed_to_forall in H6.
-        induction H6; constructor.
-        2: apply IHForall. 2: by simpl in H0; lia.
-        by apply closed_seq_elim.
-      - clear - H0 H H6. induction l; constructor.
-        2: apply IHl. 2: by simpl in H0; lia.
-        2: intros; apply (H6 (S i)); slia.
-        eapply H. 2: reflexivity. 1: { simpl in H0. lia. }
-        apply (H6 0). slia.
-    }
-    {
-      apply CONG; auto.
-      1: by apply closed_seq_elim.
-      3: eapply H; try reflexivity; try assumption; lia.
-      - apply indexed_to_forall in H6.
-        induction H6; constructor.
-        2: apply IHForall. 2: by simpl in H0; lia.
-        by apply closed_seq_elim.
-      - by apply indexed_to_forall in H6.
-      - clear - H0 H H6. induction l; constructor.
-        2: apply IHl. 2: by simpl in H0; lia.
-        2: intros; apply (H6 (S i)); slia.
-        eapply H. 2: reflexivity. 1: { simpl in H0. lia. }
-        apply (H6 0). slia.
-    }
-  * destruct_scopes. simpl in H0. split.
-    {
-      apply CONG; auto.
-      1: by apply closed_seq_elim.
-      3: eapply H; try reflexivity; try assumption; lia.
-      - eapply indexed_to_forall with (def := ([], ˝VNil, ˝VNil)). intros. 
-        apply H5 in H1 as H'1.
-        apply H7 in H1 as H'2.
-        setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H'1.
-        setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H'2.
-        specialize (H8 _ H1).
-        setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H8.
-        destruct (nth i l _), p; simpl in *.
-        split; [|by auto].
-        by rewrite indexed_to_forall.
-      - induction l; constructor. 2: apply IHl. 2: by simpl in H0; lia.
-        2: intros; apply (H5 (S i)); slia.
-        2: intros; apply (H7 (S i)); slia.
-        clear IHl.
-        destruct a, p; simpl in *.
-        split; [ | split; apply closed_seq_elim ].
-        {
-          specialize (H8 0 ltac:(lia)).
-          rewrite indexed_to_forall. apply H8.
-        }
-        { apply (H5 0); slia. }
-        { apply (H7 0); slia. }
-        {
-          intros. apply (H8 (S i) ltac:(slia)). by simpl.
-        }
-      - clear - H5 H7 H8 H H0. induction l; constructor.
-        2: apply IHl. 2: by simpl in H0; lia.
-        2: intros; apply (H5 (S i)); slia.
-        2: intros; apply (H7 (S i)); slia.
-        clear IHl.
-        destruct a, p. split.
-        {
-          specialize (H8 0 ltac:(slia)).
-          rewrite indexed_to_forall. apply H8.
-        }
-        split. reflexivity.
-        split; eapply H; try reflexivity; try (simpl in H0; lia).
-        1: apply (H5 0); slia.
-        1: apply (H7 0); slia.
-        intros. apply (H8 (S i) ltac:(slia)). by simpl.
-    }
-    {
-      apply CONG; auto.
-      1: by apply closed_seq_elim.
-      3: eapply H; try reflexivity; try assumption; lia.
-      - induction l; constructor. 2: apply IHl. 2: by simpl in H0; lia.
-        2: intros; apply (H5 (S i)); slia.
-        2: intros; apply (H7 (S i)); slia.
-        clear IHl.
-        destruct a, p; simpl in *.
-        split; [ | split; apply closed_seq_elim ].
-        {
-          specialize (H8 0 ltac:(lia)).
-          rewrite indexed_to_forall. apply H8.
-        }
-        { apply (H5 0); slia. }
-        { apply (H7 0); slia. }
-        {
-          intros. apply (H8 (S i) ltac:(slia)). by simpl.
-        }
-      - eapply indexed_to_forall with (def := ([], ˝VNil, ˝VNil)). intros. 
-        apply H5 in H1 as H'1.
-        apply H7 in H1 as H'2.
-        setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H'1.
-        setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H'2.
-        specialize (H8 i H1).
-        setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)) in H8.
-        destruct nth, p.
-        split; [|by auto].
-        by rewrite indexed_to_forall.
-      - clear - H5 H7 H8 H H0. induction l; constructor.
-        2: apply IHl. 2: by simpl in H0; lia.
-        2: intros; apply (H5 (S i)); slia.
-        2: intros; apply (H7 (S i)); slia.
-        clear IHl.
-        destruct a, p. split; auto.
-        {
-          specialize (H8 0 ltac:(slia)).
-          rewrite indexed_to_forall. apply H8.
-        }
-        split. reflexivity.
-        split; eapply H; try reflexivity; try (simpl in H0; lia).
-        1: apply (H5 0); slia.
-        1: apply (H7 0); slia.
-        intros. apply (H8 (S i) ltac:(slia)). by simpl.
-    }
-  * destruct_scopes. simpl in H0. split.
-    {
-      apply CONG; auto.
-      1-2: by apply closed_seq_elim.
-      1-2: eapply H; try reflexivity; try lia; assumption.
-    }
-    {
-      apply CONG; auto.
-      1-2: by apply closed_seq_elim.
-      1-2: eapply H; try reflexivity; try lia; assumption.
-    }
-  * split.
-    {
-      split. 2: split.
-      - apply -> subst_preserves_scope_red. 2: exact H2. scope_solver.
-      - apply -> subst_preserves_scope_red. 2: exact H2.
-        repeat case_match.
-        1-2: constructor; apply closed_seq_elim; by destruct_scopes.
-        do 3 constructor;
-        destruct_scopes;
-        by apply closed_seq_elim.
-      - intros. destruct H4.
-        simpl in *.
-        inv H4. 2: inv_result.
-        case_match.
-        2: case_match.
-        {
-          eapply will_fail_subst in H4 as H4'.
-          pose proof (H (size_exp e1) ltac:(lia) e1 ltac:(lia) Γ
-            ltac:(by destruct_scopes)) as [CIUe1_1 CIUe1_2].
-          specialize (CIUe1_1 _ H2) as [_ [_ D3]].
-          simpl in D3. destruct H3.
-          ospecialize *(D3 (FSeq e2.[ξ]::F)).
-          { split. constructor. 2: assumption.
-            * constructor.
-              clear -H1 H2.
-              destruct_scopes.
-              apply -> subst_preserves_scope_exp; eassumption.
-            * constructor. constructor. assumption. }
-          { eexists. exact H9. }
-          destruct D3.
-          
-          apply term_eval_empty in H3 as HELPER.
-          destruct HELPER as [? [x0 [Helpres [HELPER _]]]].
-          pose proof HELPER as EVAL.
-          apply (conj Helpres), ex_intro with (x := x0) in HELPER.
-          epose proof will_fail_exception (seq_elim e1).[ξ] _ H4' HELPER as [exc EQ].
-          subst. clear HELPER. (* now we can use EVAL for showing the exception *)
-          
-          eapply frame_indep_nil in EVAL as D1'.
-          eapply term_step_term in H3. 2: exact D1'.
-          inv H3.
-          eexists.
-          eapply step_term_term_plus.
-          eapply frame_indep_nil in EVAL. exact EVAL.
-          exact H11.
-        }
-        {
-          eapply is_safe_simple_subst with (ξ := ξ) in H5. 2: eassumption.
-          2: apply closed_seq_elim; by destruct_scopes.
-          pose proof (H (size_exp e1) ltac:(lia) e1 ltac:(lia) Γ
-            ltac:(by destruct_scopes)) as [CIUe1_1 CIUe1_2].
-          eapply term_eval_empty in H9 as D'.
-          destruct D' as [res [k1' [Hres [D' Hlt]]]].
-          pose proof (CIUe1_1 _ H2).
-          pose proof (CIUe1_2 _ H2).
-          
-          (* modifications to use is_safe_simple_no_effects *)
-          pose proof (ex_intro _ k H9) as HELPER.
-          unshelve (epose proof (proj2 (proj2 H6) _ _ HELPER) as [? HELPER2]).
-          { split.
-            * econstructor. 2: apply H3.
-              constructor. apply -> subst_preserves_scope_exp.
-              destruct_scopes. eassumption. assumption.
-            * constructor; try apply H3. by simpl.
-          }
-          apply term_eval_empty in HELPER2 as [? [x1 [Helpres [HELPER2 _]]]].
-          pose proof HELPER2 as D.
-          apply (conj Helpres), ex_intro with (x := x1) in HELPER2.
-          eapply is_safe_simple_no_effects in HELPER2 as [v EQ].
-          subst. clear HELPER.
-          (***)
-          
-          assert (CIU res (RValSeq [v]) /\ CIU (RValSeq [v]) res). {
-            clear -D D' H6 H7 H1 H2.
-            apply CIU_eval_base in D' as [].
-            2: { destruct_scopes. constructor.
-                 apply -> subst_preserves_scope_exp; eassumption.
-            }
-            apply CIU_eval_base in D as [].
-            2: { destruct_scopes. constructor.
-                 apply -> subst_preserves_scope_exp; try eassumption.
-                 by apply closed_seq_elim.
-            }
-            split.
-            * pose proof (CIU_transitive_closed _ _ _ H0 H6).
-              pose proof (CIU_transitive_closed _ _ _ H5 H3).
-              assumption.
-            * pose proof (CIU_transitive_closed _ _ _ H7 H).
-              pose proof (CIU_transitive_closed _ _ _ H4 H5).
-              assumption.
-          }
-          eapply frame_indep_core in D'.
-          epose proof term_step_term _ _ _ _ H9 _ _ D'.
-          2: eassumption.
-          simpl in *.
-          destruct res; try by inv_result.
-          2: {
-            destruct H8 as [C1 C2].
-            clear -C1. exfalso.
-            by apply CIU_irrefl in C1.
-          }
-          inv H10.
-          apply ex_intro with (x := k0) in H12.
-          pose proof (H (size_exp e2) ltac:(lia) e2 ltac:(lia) Γ
-            ltac:(by destruct_scopes)) as [CIUe2_1 CIUe2_2].
-          eapply CIUe2_1; eassumption.
-        }
-        {
-          (* Here, we use congruence - reshape the goal for it *)
-          enough (CIU_open Γ (° ESeq e1 e2) (° ESeq (seq_elim e1) (seq_elim e2))).
-          apply H6; try eassumption.
-          eexists. simpl. econstructor. eassumption.
-          apply CONG. 1-4: try apply closed_seq_elim; by destruct_scopes.
-          all: eapply H; [ | reflexivity | by destruct_scopes]; simpl in H0; lia.
-        }
+    split; intros ξ Hξ; (split; [|split]).
+    1-2, 4-5: apply -> subst_preserves_scope_red; [|exact Hξ]; by constructor.
+    all: intros F HF [k Hterm]; simpl in *.
+    all: specialize (HFSeq ξ F Hξ HF).
+    all: destruct (CIUe1_to ξ Hξ) as [Hcl1 [Hcl1' Hto]], (CIUe1_from ξ Hξ) as [_ [_ Hfrom]].
+    all: destruct (will_fail (seq_elim e1)) eqn:Hfail;
+         [|destruct (is_safe_simple (seq_elim e1)) eqn:Hsafe].
+    - (* to, the first expression fails *)
+      inv Hterm. 2: inv_result.
+      apply ex_intro in H3. apply Hto in H3 as [k1 Hterm]; [|assumption].
+      apply term_eval_empty in Hterm as Heval.
+      destruct Heval as (res & k2 & Hres & Heval & _).
+      pose proof (will_fail_exception _ res (will_fail_subst _ ξ Hfail)
+        (ex_intro _ k2 (conj Hres Heval))) as [exc ->].
+      eapply term_step_term in Hterm; [|exact (frame_indep_nil _ _ _ _ Heval _)].
+      inv Hterm. eexists.
+      eapply step_term_term_plus; [exact (frame_indep_nil _ _ _ _ Heval _)|eassumption].
+    - (* to, the first expression is safe *)
+      inv Hterm. 2: inv_result.
+      apply term_eval_empty in H3 as Heval.
+      destruct Heval as (res & k1 & Hres & Heval & _).
+      assert (exists v, ⟨[], (seq_elim e1).[ξ]⟩ -->* RValSeq [v]) as [v Hv]. {
+        apply ex_intro, Hto in H3 as [k2 Hterm']; [|assumption].
+        apply term_eval_empty in Hterm' as (res' & k3 & Hres' & Heval' & _).
+        apply is_safe_simple_subst with (Γ := Γ) (ξ := ξ) in Hsafe;
+          [|assumption|by apply closed_seq_elim].
+        pose proof (is_safe_simple_no_effects _ res' Hsafe
+          (ex_intro _ k3 (conj Hres' Heval'))) as [v ->].
+        by exists v, k3.
       }
-      { (* reverse direction *)
-        split. 2: split.
-      - apply -> subst_preserves_scope_red. 2: exact H2.
-        repeat case_match.
-        1-2: constructor; apply closed_seq_elim; by destruct_scopes.
-        do 3 constructor;
-        destruct_scopes;
-        by apply closed_seq_elim.
-      - apply -> subst_preserves_scope_red. 2: exact H2. scope_solver.
-      - intros. destruct H4.
-        simpl in *.
-        case_match.
-        2: case_match.
-        {
-          eapply will_fail_subst in H5 as H4'.
-          pose proof (H (size_exp e1) ltac:(lia) e1 ltac:(lia) Γ
-            ltac:(by destruct_scopes)) as [CIUe1_1 CIUe1_2].
-          pose proof (CIUe1_2 _ H2) as [_ [_ D3]]. (* The other way around *)
-          
-          
-          pose proof H4 as EE1.
-          apply term_eval_empty in H4 as [res [k0 [Hres [EE2 Hlt]]]].
-          apply (conj Hres), ex_intro with (x := k0) in EE2.
-          epose proof will_fail_exception (seq_elim e1).[ξ] _ H4' EE2 as [exc ?].
-          subst.
-          
-          pose proof EE1 as EE1SAVE.
-          simpl in D3. apply ex_intro with (x := x) in EE1.
-          apply D3 in EE1. 2: { assumption. }
-          destruct EE1 as [k EE1].
-          apply term_eval_empty in EE1 as [res2 [k1 [Hres2 [EE1 Hlt2]]]].
-          unshelve (epose proof (CIU_eval_base _ _ _ _ EE1) as [CIU1 CIU2]).
-          { constructor. apply -> subst_preserves_scope_exp. by destruct_scopes.
-            assumption. }
-          unshelve (epose proof (CIU_eval _ _ _ EE2) as [CIU3 CIU4]).
-          { constructor. apply -> subst_preserves_scope_exp.
-            apply closed_seq_elim. by destruct_scopes. assumption. }
-          specialize (CIUe1_2 ξ H2).
-          pose proof (CIU_transitive_closed _ _ _ CIUe1_2 CIU1) as CIU5.
-          pose proof (CIU_transitive_closed _ _ _ CIU4 CIU5).
-          
-          destruct EE2 as [? [? EE2]].
-          eapply term_step_term in EE1SAVE. 2: { eapply frame_indep_nil in EE2. exact EE2. }
-          inv Hres2. (* ensure res2 being an exception *)
-          2: {
-            exfalso. destruct H4 as [? [? H4]].
-            ospecialize* (H4 [FTry (length vs) (°inf) 3 (˝VNil)]).
-            split; constructor; simpl; try by constructor.
-            1: { constructor. constructor. apply inf_scope. scope_solver. }
-            {
-              eexists. destruct exc as [[? ?] ?]. constructor. do 2 constructor.
-              constructor.
-            }
-            inv H4. inv H9.
-            rewrite closed_ignores_sub in H17. 2: constructor; apply inf_scope.
-            by apply inf_diverges in H17.
-          }
-
-          apply ex_intro with (x := x - x0) in EE1SAVE. eapply H4 in EE1SAVE as [? EE1SAVE].
-          2: assumption.
-          eexists.
-          econstructor.
-          eapply step_term_term_plus. eapply frame_indep_nil in EE1. exact EE1.
-          constructor. reflexivity. eassumption.
-        }
-        {
-          eapply is_safe_simple_subst with (ξ := ξ) in H6. 2: eassumption.
-          2: apply closed_seq_elim; by destruct_scopes.
-          
-          pose proof (H (size_exp e1) ltac:(lia) e1 ltac:(lia) Γ
-            ltac:(by destruct_scopes)) as [CIUe1_1 CIUe1_2].
-          pose proof (CIUe1_1 _ H2).
-          pose proof (CIUe1_2 _ H2).
-          pose proof is_safe_simple_no_effects_core _ H6 as [? [? [? ?]]].
-          pose proof H10 as EVAL1.
-          apply CIU_eval_base in H10 as [CIU1 CIU2].
-          2: { constructor. apply -> subst_preserves_scope_exp. apply closed_seq_elim.
-               by destruct_scopes. assumption. }
-          pose proof (CIU_transitive_closed _ _ _ CIU2 H8) as CIUFINAL.
-          assert (⟨ FSeq e2.[ξ] :: F, (seq_elim e1).[ξ] ⟩ ↓ ). {
-            apply ex_intro with (x := x) in H4.
-            pose proof (H (size_exp e2) ltac:(lia) e2 ltac:(lia) Γ
-              ltac:(by destruct_scopes)) as [CIUe2_1 CIUe2_2].
-            pose proof (CIUe2_1 _ H2).
-            pose proof (CIUe2_2 _ H2).
-            eapply H11 in H4 as [? H4]. 2: assumption.
-            eexists.
-            eapply step_term_term_plus. eapply frame_indep_nil in EVAL1. exact EVAL1.
-            constructor. exact H4.
-          }
-          apply CIU1 in H10. 2: { split; constructor; try by constructor; simpl.
-            2-3: apply H3.
-            constructor. apply -> subst_preserves_scope_exp. by destruct_scopes.
-            assumption. }
-          apply CIUFINAL in H10 as [? ?]. 2: { split; constructor; try by constructor; simpl.
-            2-3: apply H3.
-            constructor. apply -> subst_preserves_scope_exp. by destruct_scopes.
-            assumption.
-          }
-          eexists. constructor. exact H10.
-        }
-        {
-          (* Here, we use congruence - reshape the goal for it *)
-          enough (CIU_open Γ (° ESeq (seq_elim e1) (seq_elim e2)) (° ESeq e1 e2)).
-          apply H7; try eassumption. by eexists.
-          apply CONG. 1-4: try apply closed_seq_elim; by destruct_scopes.
-          all: eapply H; [ | reflexivity | by destruct_scopes]; simpl in H0; lia.
-        }
+      assert (CIU res (RValSeq [v])) as HCIU. {
+        eapply CIU_transitive_closed; [exact (proj2 (CIU_eval_base _ _ _ Hcl1 Heval))|].
+        eapply CIU_transitive_closed; [exact (CIUe1_to ξ Hξ)|].
+        exact (proj1 (CIU_eval _ _ Hcl1' Hv)).
       }
-  * destruct_scopes. simpl in H0. split.
+      eapply term_step_term in H3; [|exact (frame_indep_nil _ _ _ _ Heval _)].
+      inv Hres. 1: by apply CIU_exc_not_valseq in HCIU.
+      inv H3. apply (CIUe2_to ξ Hξ); [assumption|]. by eexists.
+    - (* to, congruence *)
+      assert (CIU_open Γ (° ESeq e1 e2) (° ESeq (seq_elim e1) (seq_elim e2))) as HCIU
+        by (apply CONG; auto using closed_seq_elim).
+      apply (HCIU ξ Hξ); [assumption|]. by eexists.
+    - (* from, the first expression fails *)
+      apply term_eval_empty in Hterm as Heval.
+      destruct Heval as (res & k1 & Hres & Heval & _).
+      pose proof (will_fail_exception _ res (will_fail_subst _ ξ Hfail)
+        (ex_intro _ k1 (conj Hres Heval))) as [exc ->].
+      apply ex_intro, Hfrom in Hterm as [k2 Hterm]; [|assumption].
+      apply term_eval_empty in Hterm as Heval2.
+      destruct Heval2 as (res2 & k3 & Hres2 & Heval2 & _).
+      assert (CIU (RExc exc) res2) as HCIU. {
+        eapply CIU_transitive_closed; [exact (proj2 (CIU_eval_base _ _ _ Hcl1' Heval))|].
+        eapply CIU_transitive_closed; [exact (CIUe1_from ξ Hξ)|].
+        exact (proj1 (CIU_eval_base _ _ _ Hcl1 Heval2)).
+      }
+      eapply term_step_term in Hterm; [|exact (frame_indep_nil _ _ _ _ Heval2 _)].
+      inv Hres2. 2: by apply CIU_exc_not_valseq in HCIU.
+      eexists. constructor.
+      eapply step_term_term_plus; [exact (frame_indep_nil _ _ _ _ Heval2 _)|].
+      constructor; [reflexivity|eassumption].
+    - (* from, the first expression is safe *)
+      apply ex_intro in Hterm. apply (CIUe2_from ξ Hξ) in Hterm as [k2 Hterm]; [|assumption].
+      apply is_safe_simple_subst with (Γ := Γ) (ξ := ξ) in Hsafe;
+        [|assumption|by apply closed_seq_elim].
+      apply is_safe_simple_no_effects_core in Hsafe as [v [k3 [_ Heval]]].
+      assert (⟨ FSeq e2.[ξ] :: F, (seq_elim e1).[ξ] ⟩ ↓) as Hterm'. {
+        eexists. eapply step_term_term_plus; [exact (frame_indep_nil _ _ _ _ Heval _)|].
+        constructor. eassumption.
+      }
+      apply Hfrom in Hterm' as [k4 Hterm']; [|assumption].
+      eexists. constructor. eassumption.
+    - (* from, congruence *)
+      assert (CIU_open Γ (° ESeq (seq_elim e1) (seq_elim e2)) (° ESeq e1 e2)) as HCIU
+        by (apply CONG; auto using closed_seq_elim).
+      apply (HCIU ξ Hξ); [assumption|]. by eexists.
+  * (* ELetRec *)
+    apply closed_seq_elim in He as Hcl. simpl in Hcl.
+    apply scoped_letrec_inv in Hcl as [Hl' He'].
+    apply scoped_letrec_inv in He as [Hl He].
+    rewrite List.Forall_forall in Hl.
+    opose proof* (biforall_map_both
+      (fun '(vl, b) '(vl', b') =>
+        vl = vl' /\ CIU_open (length l + vl + Γ) (RExp b) (RExp b'))
+      (fun '(n, e0) => (n, seq_elim e0)) l) as [Hto Hfrom].
     {
-      apply CONG; auto.
-      1: rewrite length_map; by apply closed_seq_elim.
-      4: eapply H; try reflexivity; try assumption; lia.
-      - eapply indexed_to_forall with (def := (0, ˝VNil)). intros.
-        apply H5 in H1 as H'1.
-        setoid_rewrite map_nth with (d := (0, ˝VNil)) in H'1.
-        destruct nth. by auto.
-      - eapply indexed_to_forall with (def := (0, ˝VNil)). intros.
-        rewrite length_map in H1. rewrite length_map. apply H5 in H1.
-        rewrite map_nth with (d := (0, ˝VNil)).
-        setoid_rewrite map_nth with (d := (0, ˝VNil)) in H1.
-        destruct nth.
-        by apply closed_seq_elim.
-      - clear - H5 H H0.
-        eapply indexed_to_biforall with (d1 := (0, ˝VNil)) (d2 := (0, ˝VNil)).
-        intros. rewrite length_map. split. 2: reflexivity.
-        intros. apply H5 in H1 as H5'.
-        rewrite map_nth with (d := (0, ˝VNil)).
-        setoid_rewrite map_nth with (d := (0, ˝VNil)) in H5'.
-        apply nth_In with (d := (0, ˝VNil)) in H1.
-        destruct nth. split. reflexivity.
-        eapply H; try reflexivity. 2: assumption.
-        apply in_split in H1 as [? [? ?]]. subst.
-        rewrite map_app, list_sum_app in H0. simpl in H0. lia.
+      intros [vl b] Hin. apply (Hl _) in Hin as Hb.
+      split; (split; [reflexivity|]); apply IH; solve [solve_size | assumption].
     }
-    {
-      apply CONG; auto.
-      1: rewrite length_map; by apply closed_seq_elim.
-      4: rewrite length_map; eapply H; try reflexivity; try assumption; lia.
-      - eapply indexed_to_forall with (def := (0, ˝VNil)). intros.
-        rewrite length_map in H1. rewrite length_map. apply H5 in H1.
-        rewrite map_nth with (d := (0, ˝VNil)).
-        setoid_rewrite map_nth with (d := (0, ˝VNil)) in H1.
-        destruct nth.
-        by apply closed_seq_elim.
-      - eapply indexed_to_forall with (def := (0, ˝VNil)). intros.
-        apply H5 in H1 as H'1.
-        setoid_rewrite map_nth with (d := (0, ˝VNil)) in H'1.
-        destruct nth. by auto.
-      - clear - H5 H H0.
-        eapply indexed_to_biforall with (d1 := (0, ˝VNil)) (d2 := (0, ˝VNil)).
-        intros. rewrite length_map. split. 2: reflexivity.
-        intros. apply H5 in H1 as H5'.
-        rewrite map_nth with (d := (0, ˝VNil)).
-        setoid_rewrite map_nth with (d := (0, ˝VNil)) in H5'.
-        apply nth_In with (d := (0, ˝VNil)) in H1.
-        destruct nth. split. reflexivity.
-        eapply H; try reflexivity. 2: assumption.
-        apply in_split in H1 as [? [? ?]]. subst.
-        rewrite map_app, list_sum_app in H0. simpl in H0. lia.
-    }
-  * destruct_scopes. simpl in H0. split.
-    {
-      apply CONG; auto.
-      1-3: by apply closed_seq_elim.
-      1-3: eapply H; try reflexivity; try lia; assumption.
-    }
-    {
-      apply CONG; auto.
-      1-3: by apply closed_seq_elim.
-      1-3: eapply H; try reflexivity; try lia; assumption.
-    }
+    rewrite <- List.Forall_forall in Hl.
+    split; apply CONG; rewrite ?length_map in *; try assumption.
+    all: apply IH; solve [solve_size | assumption].
+  * (* ETry *)
+    destruct_scopes.
+    split; apply CONG; auto using closed_seq_elim; apply IH; solve [solve_size | assumption].
   * (* EBin *)
-    destruct_scopes. simpl in H0. split.
-    {
-      apply CONG; auto.
-      - by apply indexed_to_forall in H3.
-      - apply indexed_to_forall in H3.
-        induction H3; constructor.
-        2: apply IHForall. 2: by simpl in H0; lia.
-        by apply closed_seq_elim.
-      - clear - H0 H H3. induction l; constructor.
-        2: apply IHl. 2: by simpl in H0; lia.
-        2: intros; apply (H3 (S i)); slia.
-        eapply H. 2: reflexivity. 1: { simpl in H0. lia. }
-        apply (H3 0). slia.
-    }
-    {
-      apply CONG; auto.
-      - apply indexed_to_forall in H3.
-        induction H3; constructor.
-        2: apply IHForall. 2: by simpl in H0; lia.
-        by apply closed_seq_elim.
-      - by apply indexed_to_forall in H3.
-      - clear - H0 H H3. induction l; constructor.
-        2: apply IHl. 2: by simpl in H0; lia.
-        2: intros; apply (H3 (S i)); slia.
-        eapply H. 2: reflexivity. 1: { simpl in H0. lia. }
-        apply (H3 0). slia.
-    }
+    destruct_scopes. apply indexed_to_forall in H2 as Hl.
+    opose proof* (seq_optim_list Γ l) as (Hl' & Hto & Hfrom); [|exact Hl|].
+    { intros e He. apply IH. solve_size. }
+    split; by apply CONG.
   * (* ESeg *)
-    destruct seg as [v s u t sg en]. destruct_scopes. simpl in *. split.
-    {
-      apply CONG; auto.
-      1-2: by apply closed_seq_elim.
-      1-2: cbn; eapply H; try reflexivity; try lia; assumption.
-    }
-    {
-      apply CONG; auto.
-      1-2: by apply closed_seq_elim.
-      1-2: cbn; eapply H; try reflexivity; try lia; assumption.
-    }
+    destruct seg as [v s u t sg en]. destruct_scopes. simpl in *.
+    split; apply CONG; simpl; auto using closed_seq_elim.
+    all: apply IH; solve [solve_size | assumption].
 Qed.
-
-

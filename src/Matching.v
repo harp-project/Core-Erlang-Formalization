@@ -240,7 +240,7 @@ Goal
                    | r => r
                    end.
 Proof.
-  induction pl; destruct vl; simpl; try reflexivity.
+  induction pl as [|p pl IHpl]; destruct vl as [|v vl]; simpl; try reflexivity.
   rewrite IHpl.
   simpl. unfold match_and. simpl.
   repeat case_match; simpl; try reflexivity; try congruence.
@@ -271,7 +271,7 @@ Goal forall pl vl,
                               end
                           end) pl vl.
 Proof.
-  induction pl; destruct vl; try destruct a, p; simpl; try reflexivity.
+  induction pl as [|[p1 p2] pl IHpl]; destruct vl as [|[v1 v2] vl]; simpl; try reflexivity.
   rewrite <- IHpl.
   simpl. unfold match_and. simpl.
   repeat case_match; simpl; try reflexivity; try congruence.
@@ -288,6 +288,15 @@ match pl,vl with
   | [], [] => Matches []
   | _, _ => NotMatches
 end.
+
+(** Decoded bits (literals or bitstrings) are scoped in any context. *)
+Local Lemma decode_bits_scope :
+  forall bits ty u sg endi v Γ,
+    decode_bits bits ty u sg endi = Matches v -> VAL Γ ⊢ v.
+Proof.
+  intros bits ty u sg endi v Γ Hdec. unfold decode_bits in Hdec.
+  repeat case_match; invMatch; constructor.
+Qed.
 
 (** The scope of pattern matching *)
 Theorem match_pattern_scope : forall p v l Γ,
@@ -311,61 +320,46 @@ Proof.
   * destruct v; try congruence.
     destruct Lit_beq in Hmatch; inversion Hmatch. auto.
   * inversion Hmatch. now constructor.
-  * destruct v; try congruence.
-    break_match_hyp; try congruence. break_match_hyp; try congruence. inversion Hmatch. inversion HΓ. subst. apply Forall_app. split.
-    - eapply IHp1. exact H3. auto.
-    - eapply IHp2. exact H4. auto.
-    - case_match; try congruence.
-  * destruct v; try congruence. inversion HΓ; subst. clear HΓ.
-    apply indexed_to_forall in H1.
-    generalize dependent l'; generalize dependent l; induction l0;
-    intros l H l' Hmatch.
-    - destruct l. 2: congruence. now inversion Hmatch.
-    - inversion H1; subst; clear H1.
-      destruct l. congruence.
-      do 2 (break_match_hyp; try congruence).
-      inversion H; subst; clear H.
-      specialize (IHl0 H4 l H5 _ Heqm0). inversion Hmatch; subst. clear Hmatch.
-      apply Forall_app; split; auto.
-      clear IHl0 Heqm0. eapply H2 in Heqm; eauto.
-  * destruct v; try congruence. inversion HΓ; subst. clear HΓ.
-    generalize dependent l'; generalize dependent l.
-    induction l0; intros l H l' Hmatch.
-    - destruct l. 2: { destruct p; congruence. } now inversion Hmatch.
-    - destruct l. congruence.
-      do 6 (break_match_hyp; try congruence).
-      inv H. destruct H4.
-      apply Forall_app; split;[apply Forall_app; split|].
-      3: {
-        eapply IHl0.
-        - intros. apply (H0 (S i)). simpl. lia.
-        - intros. apply (H2 (S i)). simpl. lia.
-        - apply H5.
-        - assumption.
-      }
-      + eapply H. 2: eassumption. apply (H0 0). simpl. lia.
-      + eapply H1. 2: eassumption. apply (H2 0). simpl. lia.
-  * destruct v; try congruence. inversion HΓ; subst. clear HΓ.
-    generalize dependent l'.
-    generalize dependent bits.
-    generalize dependent l.
-    induction l; intros H bits l' Hmatch.
-    - case_match; try congruence. by inv H0.
-    - destruct a. inv H. specialize (IHl H3). clear H3.
-      repeat (case_match; subst; try congruence).
-      + apply andb_true_iff in H as [X1 X2].
-        destruct l; inv X1.
-        unfold decode_bits in H0.
-        case_match; try congruence; inv H0; cbn in *; eapply H2 in Hmatch;
-          try eassumption; try by constructor.
-        case_match; try congruence. inv H3. by constructor.
-      + specialize (IHl _ _ H3). clear H3 H H0.
-        inv Hmatch.
-        apply Forall_app; split. 2: assumption.
-        eapply H2 in H1; try eassumption.
-        unfold decode_bits in H4.
-        case_match; try congruence; inv H4; cbn in *; try by constructor.
-        case_match; try congruence. inv H3. by constructor.
+  * destruct v as [| | | v1 v2 | | | | | |]; try congruence.
+    destruct (match_pattern p1 v1) as [l1| |] eqn:Hp1, (match_pattern p2 v2) as [l2| |] eqn:Hp2;
+      try congruence.
+    inv Hmatch. inv HΓ. apply Forall_app. split.
+    - now apply (IHp1 v1).
+    - now apply (IHp2 v2).
+  * destruct v as [| | | | vl | | | | |]; try congruence. inv HΓ.
+    rename select (forall i, _ -> VAL _ ⊢ _) into Hvl. apply indexed_to_forall in Hvl.
+    revert vl Hvl l' Hmatch.
+    induction IHp as [|p pl Hp HF IH]; intros [|v vl] Hvl l' Hmatch; try congruence.
+    - inv Hmatch. constructor.
+    - apply Forall_cons_iff in Hvl as [Hv Hvl].
+      do 2 (break_match_hyp; try congruence). inv Hmatch.
+      apply Forall_app; split.
+      + now apply (Hp v).
+      + eapply IH; eassumption.
+  * destruct v as [| | | | | vl | | | |]; try congruence. inv HΓ.
+    rename select (forall i, _ -> VAL _ ⊢ nth i (map fst _) _) into Hfst.
+    rename select (forall i, _ -> VAL _ ⊢ nth i (map snd _) _) into Hsnd.
+    revert vl Hfst Hsnd l' Hmatch.
+    induction IHp as [|[p1 p2] pl [Hp1 Hp2] HF IH];
+      intros [|[v1 v2] vl] Hfst Hsnd l' Hmatch; try congruence.
+    - inv Hmatch. constructor.
+    - repeat (break_match_hyp; try congruence). inv Hmatch.
+      apply Forall_app; split; [apply Forall_app; split|].
+      + apply (Hp1 v1); [apply (Hfst 0); slia | assumption].
+      + apply (Hp2 v2); [apply (Hsnd 0); slia | assumption].
+      + eapply IH.
+        ** intros i Hi. apply (Hfst (S i)). slia.
+        ** intros i Hi. apply (Hsnd (S i)). slia.
+        ** eassumption.
+  * destruct v as [| | | | | | | | | bits]; try congruence. clear HΓ.
+    revert bits l' Hmatch.
+    induction IHp as [|[pv sz u ty sg endi] segs Hseg HF IH]; intros bits l' Hmatch.
+    - case_match; invMatch. constructor.
+    - simpl in Hseg. repeat (case_match; subst; try congruence).
+      + eapply Hseg; [eapply decode_bits_scope; eassumption | eassumption].
+      + inv Hmatch. apply Forall_app; split.
+        ** eapply Hseg; [eapply decode_bits_scope; eassumption | eassumption].
+        ** eapply IH; eassumption.
 Qed.
 
 (** The scope of pattern list matching: the bindings are scoped in the same
@@ -375,8 +369,9 @@ Lemma match_pattern_list_scope Γ vs :
     Forall (fun v => VAL Γ ⊢ v) vs ->
     Forall (fun v => VAL Γ ⊢ v) vs'.
 Proof.
-  induction vs; destruct lp; intros vs' H Hall; simpl in H; try invMatch; auto.
-  unfold match_and in H. repeat break_match_hyp; invMatch.
+  induction vs as [|v vs IHvs]; destruct lp as [|p lp]; intros vs' Hmatch Hall; simpl in Hmatch;
+    try invMatch; auto.
+  unfold match_and in Hmatch. repeat break_match_hyp; invMatch.
   inversion Hall; subst.
   apply Forall_app; split.
   - eapply match_pattern_scope; eassumption.
@@ -406,50 +401,34 @@ Proof.
     (forall v l, match_pattern p2 v = Matches l ->
     PatVars p2 = length l)))
     (T := Forall (fun seg => forall v l, match_pattern (seg_val seg) v = Matches l ->
-    PatVars (seg_val seg) = length l)); simpl; intros.
-  * destruct v; now inv H.
-  * destruct v; inv H. break_match_hyp; now inv H1.
-  * now inv H.
-  * unfold match_and in H; destruct_all_hyps. inv H. rewrite length_app.
-    apply IHp1 in Heqm; apply IHp2 in Heqm0; lia.
-  * destruct_all_hyps. generalize dependent l0. revert l1.
-    induction l; intros.
-    - destruct_all_hyps. now inv H.
-    - unfold match_and in *. destruct_all_hyps. inv H. inv IHp.
-      rewrite length_app.
-      apply IHl in Heqm0; auto. cbn. erewrite Heqm0, H1.
-      reflexivity. eassumption.
-  * destruct_all_hyps. generalize dependent l0. revert l1.
-    induction l; intros.
-    - destruct_all_hyps. now inv H.
-    - unfold match_and in *. destruct_all_hyps. inv H. inv IHp. do 2 rewrite length_app.
-      destruct H1. specialize (IHl H2 _ _ Heqm0). clear H2 Heqm0. simpl.
-      erewrite IHl, H, H0. 2-3: eassumption. reflexivity.
-  * destruct_all_hyps. generalize dependent l0. revert bits.
-    induction IHp; intros.
-    - destruct_all_hyps. now inv H.
-    - unfold match_and in *. destruct_all_hyps.
-      + apply andb_true_iff in Heqb as [X1 X2].
-        destruct l; inv X1.
-        unfold decode_bits in H0.
-        case_match; try congruence; inv H0; cbn in *.
-        eapply H in H3; try eassumption; lia.
-        case_match; try congruence. eapply H in H3; try eassumption; lia. by cbn in H3.
-        eapply H in H3; try eassumption; lia.
-      + specialize (IHIHp _ _ Heqm0). clear Heqm0. inv H0. simpl in *.
-        rewrite IHIHp. rewrite length_app. f_equal.
-        unfold decode_bits in Heqm.
-        case_match; try congruence; inv Heqm; cbn in *.
-        eapply H in H2; by eassumption.
-        case_match; try congruence. eapply H in H2; by eassumption.
-        by cbn in H2.
-        eapply H in H2; by eassumption.
-  * by constructor.
-  * by constructor.
-  * by constructor.
-  * by constructor.
-  * by constructor.
-  * by constructor.
+    PatVars (seg_val seg) = length l)); simpl; auto; try intros v l' Hmatch;
+    unfold match_and, bind_match in *.
+  * destruct v; now inv Hmatch.
+  * destruct v; try congruence. destruct Lit_beq; now inv Hmatch.
+  * now inv Hmatch.
+  * destruct v as [| | | v1 v2 | | | | | |]; try congruence.
+    destruct (match_pattern p1 v1) as [l1| |] eqn:Hp1, (match_pattern p2 v2) as [l2| |] eqn:Hp2;
+      try congruence.
+    inv Hmatch. rewrite length_app.
+    apply IHp1 in Hp1. apply IHp2 in Hp2. lia.
+  * destruct v as [| | | | vl | | | | |]; try congruence. revert vl l' Hmatch.
+    induction IHp as [|p pl Hp HF IH]; intros [|v vl] l' Hmatch; try congruence.
+    - now inv Hmatch.
+    - do 2 (break_match_hyp; try congruence). inv Hmatch.
+      rewrite length_app. cbn. erewrite Hp, IH by eassumption. reflexivity.
+  * destruct v as [| | | | | vl | | | |]; try congruence. revert vl l' Hmatch.
+    induction IHp as [|[p1 p2] pl [Hp1 Hp2] HF IH];
+      intros [|[v1 v2] vl] l' Hmatch; try congruence.
+    - now inv Hmatch.
+    - repeat (break_match_hyp; try congruence). inv Hmatch.
+      rewrite !length_app. cbn. erewrite Hp1, Hp2, IH by eassumption. lia.
+  * destruct v as [| | | | | | | | | bits]; try congruence. revert bits l' Hmatch.
+    induction IHp as [|[pv sz u ty sg endi] segs Hseg HF IH]; intros bits l' Hmatch.
+    - case_match; invMatch. reflexivity.
+    - simpl in Hseg. repeat (case_match; subst; try congruence).
+      + rename select (null _ && _ = true) into Hall. apply andb_true_iff in Hall as [Hnull _].
+        destruct segs; [|discriminate]. cbn. erewrite Hseg by eassumption. lia.
+      + inv Hmatch. rewrite length_app. cbn. erewrite Hseg, IH by eassumption. reflexivity.
 Qed.
 
 (** The number of bindings of pattern list matching is the number of
@@ -458,9 +437,10 @@ Lemma match_pattern_list_length vs :
   forall lp vs', match_pattern_list lp vs = Matches vs' ->
     PatListVars lp = length vs'.
 Proof.
-  induction vs; destruct lp; intros vs' H; simpl in H; try invMatch; auto.
-  unfold match_and in H.
-  destruct (match_pattern p a) eqn:Hp, (match_pattern_list lp vs) eqn:Hl; invMatch.
+  induction vs as [|v vs IHvs]; destruct lp as [|p lp]; intros vs' Hmatch; simpl in Hmatch;
+    try invMatch; auto.
+  unfold match_and in Hmatch.
+  destruct (match_pattern p v) eqn:Hp, (match_pattern_list lp vs) eqn:Hl; invMatch.
   cbn. rewrite length_app.
   apply IHvs in Hl. rewrite <- Hl.
   erewrite match_pattern_length; [reflexivity | eassumption].
@@ -470,7 +450,7 @@ Qed.
 Lemma match_pattern_list_vars :
   forall l, match_pattern_list (repeat PVar (length l)) l = Matches l.
 Proof.
-  induction l; simpl; auto.
+  induction l as [|v l IHl]; simpl; auto.
   rewrite IHl. reflexivity.
 Qed.
 
@@ -486,8 +466,8 @@ Qed.
 Lemma match_pattern_list_tuple_vars :
   forall l, match_pattern_list [PTuple (repeat PVar (length l))] [VTuple l] = Matches l.
 Proof.
-  intros. rewrite match_pattern_list_single.
-  induction l; simpl; auto.
+  intros l. rewrite match_pattern_list_single.
+  induction l as [|v l IHl]; simpl; auto.
   simpl in IHl. rewrite IHl. reflexivity.
 Qed.
 
@@ -495,9 +475,7 @@ Qed.
 Corollary match_pattern_list_tuple_vars_map :
   forall l (f : Val -> Val), match_pattern_list [PTuple (repeat PVar (length l))] [VTuple (map f l)] = Matches (map f l).
 Proof.
-  intros.
-  pose proof (match_pattern_list_tuple_vars (map f l)). rewrite length_map in H.
-  assumption.
+  intros l f. rewrite <- (length_map f l). apply match_pattern_list_tuple_vars.
 Qed.
 
 (** The previous property expressed slightly strengthened. *)
@@ -505,10 +483,11 @@ Lemma match_pattern_list_tuple_vars_length :
   forall m l0 vs, match_pattern_list [PTuple (repeat PVar m)] [VTuple l0] = Matches vs ->
   m = length l0 /\ vs = l0.
 Proof.
-  intros m l0 vs H. rewrite match_pattern_list_single in H.
-  revert l0 vs H. induction m; destruct l0; intros; simpl in *; try (invMatch; auto; fail).
-  unfold match_and in H. break_match_hyp; invMatch.
-  edestruct IHm as [? ?]; [eassumption |].
+  intros m l0 vs Hmatch. rewrite match_pattern_list_single in Hmatch.
+  revert l0 vs Hmatch. induction m as [|m IHm]; destruct l0 as [|v l0]; intros vs Hmatch;
+    simpl in *; try (invMatch; auto; fail).
+  unfold match_and in Hmatch. break_match_hyp; invMatch.
+  edestruct IHm as [Hlen Hvs]; [eassumption |].
   subst. auto.
 Qed.
 
@@ -517,10 +496,11 @@ Lemma match_pattern_list_map_vars_length :
   forall m l0 vs, match_pattern_list [PMap (repeat (PVar, PVar) m)] [VMap l0] = Matches vs ->
   m = length l0 /\ vs = flatten_list l0.
 Proof.
-  intros m l0 vs H. rewrite match_pattern_list_single in H.
-  revert l0 vs H. induction m; destruct l0; intros; simpl in *; try (invMatch; auto; fail).
-  destruct p. unfold match_and in H. break_match_hyp; invMatch.
-  edestruct IHm as [? ?]; [eassumption |].
+  intros m l0 vs Hmatch. rewrite match_pattern_list_single in Hmatch.
+  revert l0 vs Hmatch. induction m as [|m IHm]; destruct l0 as [|[k v] l0]; intros vs Hmatch;
+    simpl in *; try (invMatch; auto; fail).
+  unfold match_and in Hmatch. break_match_hyp; invMatch.
+  edestruct IHm as [Hlen Hvs]; [eassumption |].
   subst. auto.
 Qed.
 
@@ -529,8 +509,8 @@ Qed.
 Lemma match_pattern_list_map_vars :
   forall l, match_pattern_list [PMap (repeat (PVar , PVar) (length l))] [VMap l] = Matches (flatten_list l).
 Proof.
-  intros. rewrite match_pattern_list_single.
-  induction l; simpl; auto. destruct a.
+  intros l. rewrite match_pattern_list_single.
+  induction l as [|[k v] l IHl]; simpl; auto.
   simpl in IHl. rewrite IHl. reflexivity.
 Qed.
 
@@ -538,17 +518,13 @@ Qed.
 Corollary match_pattern_list_map_vars_map :
   forall l (f : Val*Val -> Val*Val), match_pattern_list [PMap (repeat (PVar , PVar) (length l))] [VMap (map f l)] = Matches (flatten_list (map f l)).
 Proof.
-  intros.
-  pose proof (match_pattern_list_map_vars (map f l)). rewrite length_map in H.
-  assumption.
+  intros l f. rewrite <- (length_map f l). apply match_pattern_list_map_vars.
 Qed.
 
 Corollary match_pattern_list_map_vars_prod_map :
   forall l (f : Val -> Val), match_pattern_list [PMap (repeat (PVar , PVar) (length l))] [VMap (map (prod_map f f) l)] = Matches (flatten_list (map (prod_map f f) l)).
 Proof.
-  intros.
-  pose proof (match_pattern_list_map_vars (map (prod_map f f) l)). rewrite length_map in H.
-  assumption.
+  intros l f. apply match_pattern_list_map_vars_map.
 Qed.
 
 (** Mapping both components of a pair with a pattern-matching lambda is

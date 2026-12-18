@@ -2,7 +2,7 @@
   This file contains the inductive definition for (frame stack) termination of Core
   Erlang expressions, with side-effect traces. It is equivalent to the
   termination expressed with the semantics in `SubstSemanticsLabeled.v` (see
-  `semantic_iff_termination` in `SubstSemanticsLabeledLemmas.v`). Its rules
+  `semantic_iff_termination_labeled` in `SubstSemanticsLabeledLemmas.v`). Its rules
   have the same names and order as the rules of the unlabeled termination
   relation (`Termination.v`).
 *)
@@ -315,12 +315,11 @@ Tactic Notation "change" "labeled" "clock" "to" constr(num) :=
 Theorem inf_diverges :
   forall n Fs l, ~⟨Fs, inf⟩ l – n↓.
 Proof.
-  intros. intro. induction n using Wf_nat.lt_wf_ind.
-  inv H. 2: inv H1.
-  * simpl in *. inv H7. inv H5. 2: { inv H. } inv H2. inv H6.
-    cbn in H4. inv H4.
-    unfold inf in H0. specialize (H0 (1 + k) ltac:(lia)).
-    apply H0. econstructor. reflexivity. cbn. assumption.
+  intros n Fs l Hterm. induction n as [n IH] using Wf_nat.lt_wf_ind.
+  deriv_labeled. simpl in *. deriv_labeled. do 3 deriv_labeled.
+  rename select (Some _ = create_result _ _) into Hres. cbn in Hres. inv Hres.
+  unfold inf in IH. apply (IH (1 + k) ltac:(lia)).
+  econstructor. reflexivity. cbn. assumption.
 Qed.
 
 

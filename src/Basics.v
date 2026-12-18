@@ -60,12 +60,8 @@ end.
 Proposition modulo_2_plus_2 n :
   n mod 2 = S (S n) mod 2.
 Proof.
-  assert (S (S n) = n + 2). { lia. }
-  rewrite H in *.
-  epose (Nat.Div0.add_mod_idemp_r n 2 2).
-  rewrite <- e. rewrite Nat.Div0.mod_same. rewrite Nat.add_0_r. auto.
-  Unshelve.
-  all: lia.
+  replace (S (S n)) with (n + 1 * 2) by lia.
+  now rewrite Nat.Div0.mod_add.
 Qed.
 
 Section lists.
@@ -86,15 +82,10 @@ Section lists.
   <->
     (forall i, i < Datatypes.length l -> P (nth i l def)).
   Proof.
-    induction l; split; intros.
-    * inversion H0.
-    * constructor.
-    * inversion H. subst. destruct i.
-      - simpl. auto.
-      - simpl. apply IHl. exact H4. simpl in H0. lia.
-    * constructor.
-      - apply (H 0). simpl. lia.
-      - eapply IHl. intros. apply (H (S i)). simpl. lia.
+    intros P def. rewrite Forall_forall. split.
+    * intros HP i Hi. apply HP, nth_In, Hi.
+    * intros HP x Hx. apply In_nth with (d := def) in Hx as [i [Hi <-]].
+      now apply HP.
   Qed.
 
   (**
@@ -102,9 +93,9 @@ Section lists.
   *)
   Lemma element_exist : forall n (l : list T), S n = Datatypes.length l -> exists e l', l = e::l'.
   Proof.
-    intros. destruct l.
-    * inversion H.
-    * apply ex_intro with t. apply ex_intro with l. reflexivity.
+    intros n l Hlen. destruct l as [|e l'].
+    * discriminate.
+    * now exists e, l'.
   Qed.
 
   (**
@@ -185,9 +176,8 @@ Section lists.
   ->
     Forall P l -> Forall P (map f l).
   Proof.
-    induction l; intros; constructor;
-    inversion H0; subst. auto.
-    apply IHl; auto.
+    intros P f Hf Hl. rewrite Forall_map.
+    exact (Forall_impl _ Hf Hl).
   Qed.
 
   (**
@@ -198,9 +188,8 @@ Section lists.
   ->
     Forall P (map f l) -> Forall P l.
   Proof.
-    induction l; intros; constructor;
-    inversion H0; subst. auto.
-    eapply IHl; eauto.
+    intros P f Hf Hl. rewrite Forall_map in Hl.
+    exact (Forall_impl _ Hf Hl).
   Qed.
 
   (**
@@ -270,17 +259,16 @@ Section lists.
     forall (l : list T) x1 x2, ~In x1 l -> ~In x2 l -> x1 <> x2 ->
     forall l1 l2 l3, l ++ [x1; x2] <> l1 ++ x2::l2 ++ x1 :: l3.
   Proof.
-    induction l; simpl app; intros; intro.
-    * destruct l1; simpl.
-      - inversion H2. congruence.
-      - inversion H2; subst. destruct l1; inversion H5.
-        + destruct l2; inversion H4.
-        + destruct l1; inversion H6.
-    * destruct l1; simpl app in *.
-      - inversion H2; subst; clear H2. apply H0. constructor. auto.
-      - inversion H2. apply IHl in H5; auto.
-        intro. apply H. now constructor 2.
-        intro. apply H0. now constructor 2.
+    induction l; simpl app; intros x1 x2 Hx1 Hx2 Hneq l1 l2 l3 Heq.
+    * destruct l1 as [|y [|z l1]]; simpl in Heq; inversion Heq; subst.
+      - congruence.
+      - destruct l2; discriminate.
+      - destruct l1; discriminate.
+    * destruct l1; simpl app in *; inversion Heq; subst.
+      - apply Hx2. now left.
+      - eapply IHl; eauto.
+        + intro Hin. apply Hx1. now right.
+        + intro Hin. apply Hx2. now right.
   Qed.
 
   (** Membership in option lists *)
@@ -363,26 +351,6 @@ Section list_biforall.
   | None, None => True
   | _, _ => False
   end.
-
-  (**
-    Alternative definition of pairwise relation with indexing.
-  *)
-  Theorem indexed_to_biforall : forall (P : T -> U -> Prop) (l1 : list T) (l2 : list U) (d1 : T) (d2 : U),
-     list_biforall P l1 l2 <-> (forall i, i < length l1 -> P (nth i l1 d1) (nth i l2 d2)) /\ length l1 = length l2.
-  Proof.
-    split; intros.
-    * induction H.
-      - split; intros; auto. inversion H.
-      - destruct IHlist_biforall. split. 2: simpl; lia. destruct i; intros.
-        + exact H.
-        + apply H1. simpl in H3. lia.
-    * destruct H. revert H0 H. generalize dependent l2. generalize dependent d1.
-      generalize dependent d2. induction l1; intros.
-      - simpl in H0. apply eq_sym, length_zero_iff_nil in H0. subst. constructor.
-      - simpl in H0. eapply element_exist in H0 as G. destruct G, H1. subst. inversion H0.
-        constructor. apply (H 0); simpl; lia. eapply IHl1; auto. intros. apply (H (S i)).
-        simpl. lia.
-  Qed.
 
   (**
     If two lists pairwise satisfy a predicate, they have equal length.
@@ -486,6 +454,19 @@ Section list_biforall.
       - apply IHl1. lia. intros. apply (H0 (S i)). simpl. lia.
   Qed.
 
+  (**
+    Alternative definition of pairwise relation with indexing.
+  *)
+  Theorem indexed_to_biforall : forall (P : T -> U -> Prop) (l1 : list T) (l2 : list U) (d1 : T) (d2 : U),
+     list_biforall P l1 l2 <-> (forall i, i < length l1 -> P (nth i l1 d1) (nth i l2 d2)) /\ length l1 = length l2.
+  Proof.
+    split.
+    * intros Hall. split.
+      - now apply biforall_forall.
+      - now apply biforall_length in Hall.
+    * intros [Hnth Hlen]. now apply forall_biforall with (d1 := d1) (d2 := d2).
+  Qed.
+
 End list_biforall.
 
 #[global]
@@ -576,6 +557,18 @@ Proof.
 Qed.
 
 (**
+  The symmetry expressed for option lists.
+ *)
+Corollary option_biforall_sym :
+  forall {T1} l l' (P : T1 -> T1 -> Prop),
+    (forall x y, P x y -> P y x) ->
+    option_list_biforall P l l' -> option_list_biforall P l' l.
+Proof.
+  intros * HP H. destruct l, l'; simpl in *; try tauto.
+  induction H; constructor; auto.
+Qed.
+
+(**
   A general observation about swapping the order of `fold_left` and `map`. For this
   we need a homomorphism.
 *)
@@ -599,11 +592,13 @@ Lemma Forall_pair {A B} (P1 : A -> Prop) (P2 : B -> Prop) l : forall d1 d2,
     i < Datatypes.length l -> P2 (nth i (map snd l) d2)) ->
   Forall (fun '(x, y) => P1 x /\ P2 y) l.
 Proof.
-  induction l; intros; constructor.
-  * destruct a. split. apply (H 0). simpl. lia. apply (H0 0). simpl. lia.
-  * eapply IHl; intros.
-    apply (H (S i)). simpl. lia.
-    apply (H0 (S i)). simpl. lia.
+  induction l as [|[x y] l]; intros d1 d2 H1 H2; constructor.
+  * split.
+    - apply (H1 0). simpl. lia.
+    - apply (H2 0). simpl. lia.
+  * apply (IHl d1 d2); intros i Hi.
+    - apply (H1 (S i)). simpl. lia.
+    - apply (H2 (S i)). simpl. lia.
 Qed.
 
 (**
@@ -615,16 +610,10 @@ Lemma mapeq_if_ntheq :
   forall i, i < length l -> nth i (map f l) d = nth i (map g l) d.
 Proof.
   split.
-  * intros. f_equal. assumption.
-  * intros. induction l.
-    - simpl. reflexivity.
-    - simpl. f_equal.
-      + specialize (H 0). simpl in H.
-        specialize (H (Nat.lt_0_succ (Datatypes.length l))). assumption.
-      + apply IHl. intros. specialize (H (S i)).
-        remember (nth (S i) (map f (a :: l)) d = nth (S i) (map g (a :: l)) d)
-        as F.
-        simpl in H. specialize (H ltac:(lia)). subst. auto.
+  * intros Heq i _. now rewrite Heq.
+  * intros Hnth. apply nth_ext with (d := d) (d' := d).
+    - now rewrite !length_map.
+    - rewrite length_map. exact Hnth.
 Qed.
 
 (** The following two tactics deconstruct `Forall` hypotheses *)

@@ -63,7 +63,9 @@ Because `Exp`/`Val`/`NonVal`/`Pat` are mutually recursive and parametric over ne
 usable induction hypothesis for elements buried inside those lists). `src/Induction.v` hand-derives the
 real combined scheme (`Exp_ind` from `Exp_ind2`/`NVal_ind2`/`Val_ind2`/`Pat_ind2`, plus a
 `Pat`-only `Pat_ind_weakened` for proofs that don't need to touch `Exp` at all, e.g. `PatVars`
-invariance lemmas). Most other files layer their *own* combined scheme on top of their own inductive
+invariance lemmas, and `size_exp_ind`, an induction on `size_exp`, for when the induction hypothesis is
+needed for something that is not a direct subexpression, e.g. a subexpression after a substitution).
+Most other files layer their *own* combined scheme on top of their own inductive
 relation the same way — e.g. `src/Scoping.v`'s `scoped_ind` is `Combined Scheme ... from
 ExpScoped_ind2, ValScoped_ind2, NonValScoped_ind2, PatScoped_ind2`.
 

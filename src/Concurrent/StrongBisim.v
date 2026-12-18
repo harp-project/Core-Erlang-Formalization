@@ -57,7 +57,7 @@ Theorem equality_is_strong_bisim :
 Proof.
   cofix IH. intros. constructor.
   * intros. exists A'. split. assumption. apply IH.
-  * intros. apply option_biforall_refl. intros. apply Signal_eq_refl.
+  * intros. apply Signal_list_eq_refl.
   * intros. exists B'. split. assumption. apply IH.
 Qed.
 

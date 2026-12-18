@@ -7,7 +7,7 @@
 %% can be evaluated without going through Rocq:
 %%   - list elements are separated by "," instead of ";"
 %%   - strings do not have the "%string" suffix
-%%   - the clauses of a case are ((patterns, guard), body), since a Coq triple
+%%   - the clauses of a case are ((patterns, guard), body), since a Rocq triple
 %%     (a, b, c) is the nested pair ((a, b), c)
 %%   - the NonVal -> Exp coercion needs to be explicit (EExp)
 

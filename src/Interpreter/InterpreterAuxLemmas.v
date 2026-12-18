@@ -14,39 +14,32 @@ From CoreErlang.Interpreter Require Export InterpreterAux.
 Lemma eval_logical_equiv: forall (mname fname : string) (params : list Val),
   eval_logical mname fname params = eval_logical_Interp mname fname params.
 Proof.
-  intros. unfold eval_logical_Interp.
-  unfold eval_logical.
-  destruct (convert_string_to_code (mname, fname)) eqn:Hcstc; try reflexivity.
-  all: try destruct params; try reflexivity; try destruct params; try reflexivity; try destruct params; 
-       try reflexivity; repeat setoid_rewrite Val_eqb_strict_lit_eqb; reflexivity.
+  intros mname fname params. unfold eval_logical, eval_logical_Interp.
+  case_match; try done.
+  all: destruct params as [|a [|b [|]]]; try done; by rewrite !Val_eqb_strict_lit_eqb.
 Qed.
 
 (** `eval_check_Interp` is equal to `eval_check`. *)
 Lemma eval_check_equiv: forall (mname fname : string) (params : list Val),
   eval_check mname fname params = eval_check_Interp mname fname params.
 Proof.
-  intros. unfold eval_check_Interp.
-  unfold eval_check.
-  destruct (convert_string_to_code (mname, fname)) eqn:Hcstc; try reflexivity.
-  destruct params; try reflexivity; destruct params; try reflexivity;
-  repeat setoid_rewrite Val_eqb_strict_lit_eqb; reflexivity.
+  intros mname fname params. unfold eval_check, eval_check_Interp.
+  case_match; try done. destruct params as [|a [|]]; try done. by rewrite !Val_eqb_strict_lit_eqb.
 Qed.
 
 (** `eval_funinfo_Interp` is equal to `eval_funinfo`. *)
 Lemma eval_funinfo_equiv: forall (params : list Val),
   eval_funinfo params = eval_funinfo_Interp params.
 Proof.
-  intros. unfold eval_funinfo_Interp.
-  destruct params; try reflexivity.
-  destruct v; try destruct params; try destruct params; try reflexivity.
-  setoid_rewrite Val_eqb_strict_lit_eqb. reflexivity.
+  intros params. unfold eval_funinfo, eval_funinfo_Interp.
+  destruct params as [|[] [|v [|]]]; try done. by rewrite Val_eqb_strict_lit_eqb.
 Qed.
 
 (** `eval_Interp` is equal to `eval`. *)
 Lemma eval_equiv: forall (mname : string) (fname : string) (params : list Val),
   eval mname fname params = eval_Interp mname fname params.
 Proof.
-  intros. unfold eval_Interp.
+  intros mname fname params. unfold eval_Interp.
   rewrite <- eval_logical_equiv.
   rewrite <- eval_funinfo_equiv.
   rewrite <- eval_check_equiv.
@@ -57,10 +50,11 @@ Qed.
 Lemma create_result_equiv: forall (ident : FrameIdent) (vl : list Val),
   create_result ident vl = create_result_Interp ident vl.
 Proof.
-  intros. unfold create_result_Interp.
-  destruct ident; try reflexivity.
-  destruct m; try reflexivity. destruct l; try reflexivity. destruct f; try reflexivity.
-  destruct l; try reflexivity. rewrite <- eval_equiv. reflexivity.
+  intros ident vl. unfold create_result_Interp.
+  destruct ident as [| | | |m f| |]; try done.
+  destruct m as [|[module|]| | | | | | | |]; try done.
+  destruct f as [|[func|]| | | | | | | |]; try done.
+  by rewrite <- eval_equiv.
 Qed.
 
 (** * Used PIDs *)
@@ -70,8 +64,8 @@ Qed.
 Lemma flat_union_Interp_equiv {A} (f g : A -> gset PID) (l : list A) :
   Forall (fun x => f x = g x) l -> flat_union f l = flat_union_Interp g l.
 Proof.
-  induction 1; simpl; [reflexivity|].
-  unfold pids_union. by rewrite H, IHForall.
+  induction 1 as [|x l Hx _ IH]; simpl; [reflexivity|].
+  unfold pids_union. by rewrite Hx, IH.
 Qed.
 
 (** The `_Interp` variants of `usedPIDsExp`, `usedPIDsNVal`, `usedPIDsVal` and
@@ -135,7 +129,7 @@ Qed.
 (** `usedPIDsRed_Interp` is equal to `usedPIDsRed`. *)
 Lemma usedPIDsRed_equiv : forall (r : Redex), usedPIDsRed r = usedPIDsRed_Interp r.
 Proof.
-  intros. destruct r; simpl.
+  intros r. destruct r; simpl.
   * apply usedPIDsExp_equiv.
   * apply flat_union_Interp_equiv, Forall_true, usedPIDsVal_equiv.
   * unfold pids_union. by rewrite !usedPIDsVal_equiv.
@@ -146,7 +140,7 @@ Qed.
 Lemma usedPIDsFrameId_equiv : forall (i : FrameIdent),
   usedPIDsFrameId i = usedPIDsFrameId_Interp i.
 Proof.
-  intros. destruct i; simpl; try reflexivity.
+  intros i. destruct i; simpl; try reflexivity.
   * unfold pids_union. by rewrite !usedPIDsVal_equiv.
   * apply usedPIDsVal_equiv.
 Qed.
@@ -156,7 +150,7 @@ Qed.
 Lemma usedPIDsPats_equiv : forall (l : list Pat),
   flat_union usedPIDsPat l = flat_union_Interp usedPIDsPat_Interp l.
 Proof.
-  intros. apply flat_union_Interp_equiv, Forall_true, usedPIDsPat_equiv.
+  intros l. apply flat_union_Interp_equiv, Forall_true, usedPIDsPat_equiv.
 Qed.
 
 (** The PIDs of a clause of a case expression (or frame) are computed the
@@ -167,13 +161,13 @@ Lemma usedPIDsClause_equiv : forall (x : list Pat * Exp * Exp),
                          (usedPIDsExp_Interp x.1.2))
              (usedPIDsExp_Interp x.2).
 Proof.
-  intros. unfold pids_union. by rewrite usedPIDsPats_equiv, !usedPIDsExp_equiv.
+  intros x. unfold pids_union. by rewrite usedPIDsPats_equiv, !usedPIDsExp_equiv.
 Qed.
 
 (** `usedPIDsFrame_Interp` is equal to `usedPIDsFrame`. *)
 Lemma usedPIDsFrame_equiv : forall (f : Frame), usedPIDsFrame f = usedPIDsFrame_Interp f.
 Proof.
-  intros. destruct f; simpl; unfold pids_union.
+  intros f. destruct f; simpl; unfold pids_union.
   * apply usedPIDsExp_equiv.
   * apply usedPIDsVal_equiv.
   * rewrite usedPIDsFrameId_equiv,
@@ -204,40 +198,33 @@ Qed.
 (** `usedPIDsStack_Interp` is equal to `usedPIDsStack`. *)
 Lemma usedPIDsStack_equiv : forall (fs : FrameStack), usedPIDsStack fs = usedPIDsStack_Interp fs.
 Proof.
-  intros. apply flat_union_Interp_equiv, Forall_true, usedPIDsFrame_equiv.
+  intros fs. apply flat_union_Interp_equiv, Forall_true, usedPIDsFrame_equiv.
 Qed.
 
 (** `usedPIDsProc_Interp` is equal to `usedPIDsProc`. *)
 Lemma usedPIDsProc_equiv : forall (p : Process), usedPIDsProc p = usedPIDsProc_Interp p.
 Proof.
-  intros. destruct p; simpl.
-  * destruct l as [[[[fs r] [mb1 mb2]] links] flag]. simpl. unfold pids_union.
+  intros p. destruct p as [[[[[fs r] [mb1 mb2]] links] flag]|links]; simpl.
+  * unfold pids_union.
     rewrite usedPIDsStack_equiv, usedPIDsRed_equiv,
       !(flat_union_Interp_equiv _ usedPIDsVal_Interp).
     1: set_solver.
     all: apply Forall_true, usedPIDsVal_equiv.
-  * unfold pids_map_set_union, pids_insert. f_equal.
-    induction d using map_first_key_ind.
-    + unfold map_to_set. setoid_rewrite map_to_list_empty. simpl. reflexivity.
-    + unfold map_to_set.
-      assert ((map_to_list (<[i:=x]> m) = ((i, x) ::map_to_list m))).
-      { apply map_to_list_insert_first_key; assumption. }
-      setoid_rewrite H1. clear H1. simpl. f_equal.
-      - rewrite usedPIDsVal_equiv. f_equal. set_solver.
-      - exact IHd.
+  * unfold pids_map_set_union, pids_insert, map_to_set. do 2 f_equal.
+    apply list_fmap_ext. intros _ [k v] _. simpl. rewrite usedPIDsVal_equiv. set_solver.
 Qed.
 
 (** `allPIDsPool_Interp` is equal to `allPIDsPool`. *)
 Lemma allPIDsPool_equiv: forall (p : ProcessPool), allPIDsPool p = allPIDsPool_Interp p.
 Proof.
-  intros. apply flat_union_Interp_equiv, Forall_true. intros [ι proc].
+  intros Π. apply flat_union_Interp_equiv, Forall_true. intros [ι proc].
   unfold pids_insert. rewrite usedPIDsProc_equiv. set_solver.
 Qed.
 
 (** `usedPIDsSignal_Interp` is equal to `usedPIDsSignal`. *)
 Lemma usedPIDsSignal_equiv: forall (s : Signal), usedPIDsSignal s = usedPIDsSignal_Interp s.
 Proof.
-  intros.
+  intros s.
   destruct s; auto; simpl.
   all: apply usedPIDsVal_equiv.
 Qed.
@@ -245,7 +232,7 @@ Qed.
 (** `allPIDsEther_Interp` is equal to `allPIDsEther`. *)
 Lemma allPIDsEther_equiv : forall (eth : Ether), allPIDsEther eth = allPIDsEther_Interp eth.
 Proof.
-  intros. apply flat_union_Interp_equiv, Forall_true. intros [[ιs ιd] sigs].
+  intros eth. apply flat_union_Interp_equiv, Forall_true. intros [[ιs ιd] sigs].
   unfold pids_union, pids_insert, pids_singleton.
   rewrite (flat_union_Interp_equiv _ usedPIDsSignal_Interp).
   1: set_solver.
@@ -255,7 +242,7 @@ Qed.
 (** `usedInPool_Interp` is equal to `usedInPool`. *)
 Lemma usedInPool_equiv: forall (pid : PID) (p : ProcessPool), usedInPool pid p = usedInPool_Interp pid p.
 Proof.
-  intros. unfold usedInPool, usedInPool_Interp, pids_member.
+  intros pid p. unfold usedInPool, usedInPool_Interp, pids_member.
   rewrite allPIDsPool_equiv.
   destruct (gset_elem_of_dec _ _); reflexivity.
 Qed.
@@ -263,7 +250,7 @@ Qed.
 (** `usedInEther_Interp` is equal to `usedInEther`. *)
 Lemma usedInEther_equiv: forall (pid : PID) (eth : Ether), usedInEther pid eth = usedInEther_Interp pid eth.
 Proof.
-  intros. unfold usedInEther, usedInEther_Interp, pids_member.
+  intros pid eth. unfold usedInEther, usedInEther_Interp, pids_member.
   rewrite allPIDsEther_equiv.
   destruct (gset_elem_of_dec _ _); reflexivity.
 Qed.

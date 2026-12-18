@@ -34,7 +34,7 @@ Fixpoint sequentialStepK (fs : FrameStack) (r : Redex) (k : nat) : option (Frame
     end
   end.
 
-(** A configuration is potentially recursive, if the top frame is a function
+(** A configuration is potentially recursive if the top frame is a function
     application with a non-empty closure, and no more parameters need to be
     evaluated. *)
 Definition canRec (fs : FrameStack) (r : Redex) : bool :=
@@ -50,7 +50,7 @@ Definition canRec (fs : FrameStack) (r : Redex) : bool :=
 
 (** In the semantics, `eval_cool_params` and `eval_cool_params_0` are
     responsible for the final step of function evaluation. For symbolic
-    execution, it is better to split `eval_cool_params` in two steps, so the
+    execution, it is better to split `eval_cool_params` into two steps, so the
     redex becomes an `RBox`, and we only need to care about the frame stack. *)
 Definition lastParamRBox (fs : FrameStack) (r : Redex) : (FrameStack * Redex) :=
   match fs, r with

@@ -104,7 +104,7 @@ Inductive BIFCode :=
 
 (** STRING MATCH SWAPPED DEFINITIONS FOR RESULT CONSTRUCTION
 
-    Default extracting of pattern matches on strings from Coq
+    Default extracting of pattern matches on strings from Rocq
     to Haskell is a bit strange. Strings get matched on every character
     and characters get matched on every bit. This results in functions
     with pattern matches hundreds of layers deep, and many thousands
@@ -1247,7 +1247,7 @@ Lemma segment_to_bitstring_final v vsize unit type endian (r : Redex):
   segment_to_bitstring v vsize unit type endian = Some r ->
   (exists exc : Exception, r = exc) \/ (exists vs : bvn, r = RValSeq [VBitstring vs]).
 Proof.
-  intros. unfold segment_to_bitstring in H; repeat case_match; invSome.
+  intros Hseg. unfold segment_to_bitstring in Hseg; repeat case_match; invSome.
   all: try by left; eexists.
   all: try by right; eexists.
 Qed.
@@ -1257,8 +1257,8 @@ Corollary segment_to_bitstring_is_result v vsize unit type endian (r : Redex):
   segment_to_bitstring v vsize unit type endian = Some r ->
   is_result r.
 Proof.
-  intros. apply segment_to_bitstring_final in H.
-  destruct H as [[exc H]|[vs H]]; subst; try constructor.
+  intros Hseg. apply segment_to_bitstring_final in Hseg.
+  destruct Hseg as [[exc ->]|[vs ->]]; try constructor.
   by destruct exc as [[? ?] ?].
 Qed.
 
@@ -1267,7 +1267,7 @@ Theorem eval_append_correct :
   forall l l',
     eval_append (meta_to_cons l) (meta_to_cons l') = RValSeq [meta_to_cons (l ++ l')].
 Proof.
-  induction l; simpl; intros.
+  induction l as [|v l IHl]; simpl; intros l'.
   * reflexivity.
   * now rewrite IHl.
 Qed.
@@ -1275,20 +1275,19 @@ Qed.
 (** `meta_to_cons` and `mk_list` are the inverse of each other *)
 Lemma meta_to_cons_mk_list : forall l, mk_list (meta_to_cons l) = Some l.
 Proof.
-  induction l.
-  now simpl.
-  simpl. now rewrite IHl.
+  induction l as [|v l IHl].
+  * now simpl.
+  * simpl. now rewrite IHl.
 Qed.
 
 (** If `mk_list` succeeds, `meta_to_cons` gives back the original list. *)
 Lemma mk_list_meta_to_cons : forall l l', mk_list l = Some l' ->
   meta_to_cons l' = l.
 Proof.
-  induction l; intros; inv H.
-  * now simpl.
-  * break_match_hyp. 2: congruence.
-    inv H1. simpl. f_equal.
-    now apply IHl2.
+  induction l as [| | | hd IHhd tl IHtl | | | | | |]; intros l' Hl; simpl in Hl; try congruence.
+  * now inv Hl.
+  * destruct (mk_list tl) as [items|] eqn:Htl; inv Hl. simpl. f_equal.
+    now apply IHtl.
 Qed.
 
 (** The correctness of list splitting (`lists:split`): splitting a proper
@@ -1300,19 +1299,21 @@ Lemma eval_split_correct :
   eval_split (VLit (Z.of_nat idx)) l = RValSeq [VTuple [meta_to_cons (take idx l'); meta_to_cons (drop idx l')]].
 Proof.
   intros l l' idx Hl Hidx. simpl.
-  destruct l; try (simpl in Hl; congruence).
+  destruct l as [| | | hd tl | | | | | |]; try (simpl in Hl; congruence).
   1: { simpl in Hl. inv Hl. simpl in Hidx. lia. }
-  remember (VCons l1 l2) as l eqn:Heql.
-  case_match.
-  * apply Z.ltb_lt in H. lia.
+  remember (VCons hd tl) as l eqn:Heql.
+  destruct (Z.of_nat idx <? 0)%Z eqn:Hneg.
+  * apply Z.ltb_lt in Hneg. lia.
   * rewrite Nat2Z.id.
-    clear H Heql l1 l2. revert l l' Hidx Hl. induction idx; intros.
+    clear Hneg Heql hd tl. revert l l' Hidx Hl.
+    induction idx as [|idx IHidx]; intros l l' Hidx Hl.
     - simpl. rewrite drop_0. by erewrite mk_list_meta_to_cons.
-    - simpl. destruct l; inv Hl. simpl in Hidx. lia.
-      case_match. 2: congruence. inv H0. simpl in Hidx.
-      specialize (IHidx l2 l ltac:(lia) H). case_match. 2: congruence.
-      destruct p. simpl.
-      by inv IHidx.
+    - simpl. destruct l as [| | | hd tl | | | | | |]; simpl in Hl; try congruence.
+      + inv Hl. simpl in Hidx. lia.
+      + destruct (mk_list tl) as [items|] eqn:Htl; inv Hl. simpl in Hidx.
+        specialize (IHidx tl items ltac:(lia) Htl).
+        destruct (split_cons idx tl) as [[pre post]|]. 2: congruence.
+        simpl. by inv IHidx.
 Qed.
 
 (** Scope of transforming a Core Erlang list to a Rocq list *)
@@ -1321,12 +1322,11 @@ Lemma mk_list_closed :
     VAL Γ ⊢ l ->
     mk_list l = Some l' -> Forall (ValScoped Γ) l'.
 Proof.
-  induction l; intros; inv H0. now constructor.
-  break_match_hyp; try congruence.
-  inv H2. constructor. now inv H.
-  apply IHl2.
-  now inv H.
-  reflexivity.
+  induction l as [| | | hd IHhd tl IHtl | | | | | |]; intros l' Γ Hscope Hl; simpl in Hl;
+    try congruence.
+  * inv Hl. now constructor.
+  * destruct (mk_list tl) as [items|] eqn:Htl; inv Hl. inv Hscope.
+    constructor; auto.
 Qed.
 
 (** Scope of transforming a Rocq list into a Core Erlang list *)
@@ -1335,7 +1335,7 @@ Lemma meta_to_cons_closed :
     Forall (ValScoped Γ) l ->
     VAL Γ ⊢ meta_to_cons l.
 Proof.
-  induction l; intros; inv H; simpl; constructor.
+  induction l as [|v l IHl]; intros Γ Hl; inv Hl; simpl; constructor.
   assumption.
   now apply IHl.
 Qed.
@@ -1346,7 +1346,7 @@ Lemma subtract_elem_closed Γ:
   forall v1 v2, VAL Γ ⊢ v1 -> VAL Γ ⊢ v2 ->
   VAL Γ ⊢ (subtract_elem v1 v2).
 Proof.
-  induction v1; intros; cbn; try constructor.
+  induction v1; intros v2 Hv1 Hv2; cbn; try constructor.
   repeat break_match_goal; destruct_redex_scopes; auto.
 Qed.
 
@@ -1355,8 +1355,9 @@ Lemma eval_subtract_nil :
   forall v, is_shallow_proper_list v = true ->
     eval_subtract VNil v = RValSeq [VNil].
 Proof.
-  induction v; intros Hprop; inv Hprop; auto.
-  simpl. rewrite H0. auto.
+  induction v as [| | | hd IHhd tl IHtl | | | | | |]; intros Hprop; simpl in Hprop;
+    try congruence; auto.
+  simpl. now rewrite Hprop, IHtl.
 Qed.
 
 (** The (simulated) primops always raise exceptions. *)
@@ -1377,19 +1378,21 @@ Lemma primop_eval_is_closed_result :
   primop_eval f vl = Some (r, eff') ->
   is_closed_result r.
 Proof.
-  intros. unfold primop_eval in *.
+  intros f vl r eff' Hvl Heval. unfold primop_eval in *.
   repeat break_match_hyp; invSome; unfold undef in *; auto.
   all: unfold eval_primop_error in *; repeat break_match_hyp; destruct_foralls; try invSome; try constructor; auto.
   all: repeat constructor.
-  all: inv H2.
-  intros. apply (H1 (S i)). slia.
+  all: try congruence.
+  rename select (VALCLOSED (VTuple _)) into Htuple. inv Htuple.
+  rename select (forall i, _ -> VALCLOSED _) into Hl.
+  intros i Hi. apply (Hl (S i)). slia.
 Qed.
 
 (** Closed results are closed redexes. *)
 Lemma is_closed_result_closed :
   forall r, is_closed_result r -> REDCLOSED r.
 Proof.
-  destruct r; intros; inv H; auto.
+  destruct r; intros Hr; inv Hr; auto.
 Qed.
 
 (** Strings converted to Core Erlang lists are closed. *)
@@ -1420,50 +1423,41 @@ Lemma eval_is_result :
   eval m f vl = Some (r, eff) ->
   is_result r.
 Proof.
-  intros. unfold eval in *.
-  break_match_hyp; unfold eval_arith, eval_logical, eval_equality,
+  intros f m vl r eff Heval. unfold eval in *.
+  destruct (convert_string_to_code (m, f)) eqn:Hcode; unfold eval_arith, eval_logical, eval_equality,
   eval_transform_list, eval_list_tuple, eval_convert, eval_cmp, eval_io,
-  eval_hd_tl, eval_elem_tuple, eval_check, eval_error, eval_concurrent, eval_map_bifs, eval_bin_size, eval_bin_to_list in *; try rewrite Heqb in *; try invSome.
+  eval_hd_tl, eval_elem_tuple, eval_check, eval_error, eval_concurrent, eval_map_bifs, eval_bin_size, eval_bin_to_list in *; try rewrite Hcode in *; try invSome.
   all: repeat break_match_goal; try invSome; subst.
   all: try (constructor; eexists; reflexivity).
   1-2: repeat break_match_hyp; auto; try invSome.
   all: try (constructor; eexists; reflexivity).
   4-7: unfold eval_lists_bifs; repeat break_match_goal; try now constructor.
-  7-13: unfold eval_conversion in H1; repeat break_match_hyp; inv H1; try now constructor.
+  7-13: rename select (eval_conversion _ _ _ = _) into Hconv; unfold eval_conversion in Hconv;
+    repeat break_match_hyp; inv Hconv; try now constructor.
   20-24: unfold eval_tuple_bifs, eval_split_binary; repeat break_match_goal; try now constructor.
-  * clear Heqb m f. induction v; cbn.
+  9-18: repeat break_match_hyp; repeat invSome; try now constructor.
+  * clear Hcode m f. induction v; cbn.
     all: try (now constructor).
     break_match_goal.
     2: break_match_goal. 3: break_match_goal.
     all: try constructor.
-  * clear Heqb m f. generalize dependent v. induction v0; intros; cbn; break_match_goal; try destruct v.
+  * clear Hcode m f. generalize dependent v. induction v0; intros; cbn; break_match_goal; try destruct v.
     all: try now constructor.
     all: auto.
   * destruct v; simpl.
     all: repeat break_match_goal; try now constructor.
-  * clear Heqb m f. induction v; cbn.
+  * clear Hcode m f. induction v; cbn.
     all: constructor.
-  * clear Heqb m. break_match_hyp. 2: break_match_hyp.
-    all: inv H1.
-    all: try now constructor.
-    destruct (mk_ascii_list v) eqn: a; inv H0.
-    all: constructor.
-  * clear Heqb m. repeat break_match_hyp; inv H1; try now constructor.
-  * clear Heqb f m. induction vl; simpl.
+  * clear Hcode m. rename select (_ = (r, eff)) into Hres.
+    destruct vl as [|v [|v' vl]]. 2: destruct (mk_ascii_list v) as [sl|].
+    all: inv Hres; now constructor.
+  * clear Hcode m. rename select (_ = (r, eff)) into Hres.
+    repeat break_match_hyp; inv Hres; try now constructor.
+  * clear Hcode f m. induction vl; simpl.
     constructor.
     repeat break_match_goal; auto; constructor.
-  * clear Heqb f m. induction vl; simpl. constructor.
+  * clear Hcode f m. induction vl; simpl. constructor.
     repeat break_match_goal; auto; constructor.
-  * repeat break_match_hyp; repeat invSome; try now constructor.
-  * repeat break_match_hyp; repeat invSome; try now constructor.
-  * repeat break_match_hyp; repeat invSome; try now constructor.
-  * repeat break_match_hyp; repeat invSome; try now constructor.
-  * repeat break_match_hyp; repeat invSome; try now constructor.
-  * repeat break_match_hyp; repeat invSome; try now constructor.
-  * repeat break_match_hyp; repeat invSome; try now constructor.
-  * repeat break_match_hyp; repeat invSome; try now constructor.
-  * repeat break_match_hyp; repeat invSome; try now constructor.
-  * repeat break_match_hyp; repeat invSome; try now constructor.
   * unfold eval_funinfo. repeat break_match_goal; repeat invSome.
     all: now constructor.
 Qed.
@@ -1473,11 +1467,11 @@ Lemma split_cons_closed :
   forall n v l1 l2, split_cons n v = Some (l1, l2) ->
     VALCLOSED v -> VALCLOSED l1 /\ VALCLOSED l2.
 Proof.
-  induction n; intros; simpl in *.
-  * inv H. split; auto.
-  * destruct v; try congruence.
-    break_match_hyp; try congruence. destruct p. inv H.
-    inv H0. apply IHn in Heqo as [? ?]; auto.
+  induction n as [|n IHn]; intros v l1 l2 Hsplit Hv; simpl in *.
+  * inv Hsplit. split; auto.
+  * destruct v as [| | | hd tl | | | | | |]; try congruence.
+    destruct (split_cons n tl) as [[pre post]|] eqn:Htl; try congruence. inv Hsplit.
+    inv Hv. apply IHn in Htl as [Hpre Hpost]; auto.
 Qed.
 
 (** Scoping properties of the results of the BIFs on tuples, lists, binaries.
@@ -1487,8 +1481,8 @@ Lemma find_key_closed :
     Forall (fun v => VALCLOSED v) items ->
     find_key key n items = Some e -> VALCLOSED e.
 Proof.
-  unfold find_key. intros. apply find_some in H0 as [Hin _].
-  rewrite Forall_forall in H. now apply H.
+  unfold find_key. intros key n items e Hitems Hfind. apply find_some in Hfind as [Hin _].
+  rewrite Forall_forall in Hitems. now apply Hitems.
 Qed.
 
 (** Reversing closed elements onto a closed tail (as `lists:reverse/2` does)
@@ -1498,8 +1492,8 @@ Lemma fold_cons_closed :
     Forall (fun v => VALCLOSED v) items -> VALCLOSED tail ->
     VALCLOSED (fold_left (fun acc x => VCons x acc) items tail).
 Proof.
-  induction items; simpl; intros; auto.
-  inv H. apply IHitems; auto.
+  induction items as [|v items IHitems]; simpl; intros tail Hitems Htail; auto.
+  inv Hitems. apply IHitems; auto.
 Qed.
 
 (** Putting closed keys with a closed value into a closed map (as
@@ -1509,9 +1503,9 @@ Lemma fold_map_put_closed :
     Forall (fun v => VALCLOSED v) keys -> VALCLOSED v -> VALCLOSED (VMap m0) ->
     VALCLOSED (VMap (fold_left (fun m k => map_put k v m) keys m0)).
 Proof.
-  induction keys; simpl; intros; auto.
-  inv H. apply IHkeys; auto.
-  inv H1. apply map_put_is_closed; auto.
+  induction keys as [|k keys IHkeys]; simpl; intros v m0 Hkeys Hv Hm0; auto.
+  inv Hkeys. apply IHkeys; auto.
+  inv Hm0. apply map_put_is_closed; auto.
 Qed.
 
 (** The following lemmas state that the results of the corresponding BIF
@@ -1521,28 +1515,18 @@ Lemma eval_lists_bifs_closed :
     Forall (fun v => VALCLOSED v) vl ->
     REDCLOSED (eval_lists_bifs m f vl).
 Proof.
-  intros. unfold eval_lists_bifs.
+  intros m f vl Hvl. unfold eval_lists_bifs.
   destruct (convert_string_to_code (m, f)); try (unfold undef; repeat constructor; fail).
   all: repeat break_match_goal.
   all: try (now repeat constructor).
   all: try (apply badarg_closed; assumption; fail).
   all: try (unfold undef; repeat constructor; fail).
-  all: try (match goal with
-            | Hf : find_key _ _ ?items = Some ?e, Hm : mk_list ?l = Some ?items |- REDCLOSED (RValSeq [?e]) =>
-              assert (HL : VALCLOSED l) by (rewrite Forall_forall in H; apply H; simpl; tauto);
-              pose proof (mk_list_closed _ _ _ HL Hm) as Hitems;
-              do 2 constructor; [eapply find_key_closed; eassumption | constructor]
-            | Hm : mk_list ?l = Some ?items |- REDCLOSED (RValSeq [meta_to_cons (List.rev ?items)]) =>
-              assert (HL : VALCLOSED l) by (rewrite Forall_forall in H; apply H; simpl; tauto);
-              pose proof (mk_list_closed _ _ _ HL Hm) as Hitems;
-              do 2 constructor; [apply meta_to_cons_closed; apply Forall_rev; assumption | constructor]
-            | Hm : mk_list ?l = Some ?items |- REDCLOSED (RValSeq [fold_left _ ?items ?tail]) =>
-              assert (HL : VALCLOSED l) by (rewrite Forall_forall in H; apply H; simpl; tauto);
-              assert (HT : VALCLOSED tail) by (rewrite Forall_forall in H; apply H; simpl; tauto);
-              pose proof (mk_list_closed _ _ _ HL Hm) as Hitems;
-              do 2 constructor; [apply fold_cons_closed; assumption | constructor]
-            end).
-  all: idtac.
+  all: destruct_foralls; rename select (mk_list _ = Some _) into Hmk.
+  all: eapply mk_list_closed in Hmk; [|eassumption].
+  all: do 2 constructor; [|constructor].
+  * eapply find_key_closed; eassumption.
+  * now apply meta_to_cons_closed, Forall_rev.
+  * now apply fold_cons_closed.
 Qed.
 
 Lemma eval_conversion_closed :
@@ -1551,9 +1535,9 @@ Lemma eval_conversion_closed :
     eval_conversion m f vl = (r, eff) ->
     REDCLOSED r.
 Proof.
-  intros. unfold eval_conversion in H0.
-  destruct (convert_string_to_code (m, f)); try (inv H0; unfold undef; repeat constructor; fail).
-  all: repeat break_match_hyp; inv H0.
+  intros m f vl r eff Hvl Heval. unfold eval_conversion in Heval.
+  destruct (convert_string_to_code (m, f)); try (inv Heval; unfold undef; repeat constructor; fail).
+  all: repeat break_match_hyp; inv Heval.
   all: try (now repeat constructor).
   all: try (apply badarg_closed; (assumption || (repeat constructor; assumption)); fail).
   do 2 constructor. 2: constructor. apply string_to_vcons_closed.
@@ -1564,21 +1548,23 @@ Lemma eval_tuple_bifs_closed :
     Forall (fun v => VALCLOSED v) vl ->
     REDCLOSED (eval_tuple_bifs m f vl).
 Proof.
-  intros. unfold eval_tuple_bifs.
+  intros m f vl Hvl. unfold eval_tuple_bifs.
   destruct (convert_string_to_code (m, f)); try (unfold undef; repeat constructor; fail).
   all: repeat break_match_goal.
   all: try (now repeat constructor).
   all: try (apply badarg_closed; (assumption || (repeat constructor; assumption)); fail).
   all: try (unfold undef; repeat constructor; fail).
-  * inv H. inv H3. apply VTuple_closed_inv in H1. do 2 constructor. 2: constructor.
-    apply VTuple_closed. apply Forall_firstn_skipn. assumption.
-  * inv H. inv H3. inv H4. apply VTuple_closed_inv in H1.
+  all: destruct_foralls.
+  * rename select (VALCLOSED (VTuple _)) into Htuple. apply VTuple_closed_inv in Htuple.
+    do 2 constructor. 2: constructor.
+    apply VTuple_closed. now apply Forall_firstn_skipn.
+  * rename select (VALCLOSED (VTuple _)) into Htuple. apply VTuple_closed_inv in Htuple.
     do 2 constructor. 2: constructor. apply VTuple_closed.
     apply Forall_app; split.
-    - apply Forall_take. assumption.
-    - constructor; [assumption|]. apply Forall_drop. assumption.
-  * inv H. inv H3. do 2 constructor. 2: constructor. apply VTuple_closed.
-    apply Forall_forall. intros. apply repeat_spec in H. subst. assumption.
+    - now apply Forall_take.
+    - constructor; [assumption|]. now apply Forall_drop.
+  * do 2 constructor. 2: constructor. apply VTuple_closed.
+    apply Forall_forall. intros v Hin. apply repeat_spec in Hin. now subst.
 Qed.
 
 Lemma eval_split_binary_closed :
@@ -1595,6 +1581,34 @@ Proof.
   all: do 2 constructor; [apply VTuple_closed; repeat constructor | constructor].
 Qed.
 
+(** Replacing an element of a closed list with a closed value results in a
+    closed list. *)
+Local Lemma replace_nth_error_closed :
+  forall l k v l',
+    replace_nth_error l k v = Some l' ->
+    Forall (fun v => VALCLOSED v) l -> VALCLOSED v ->
+    Forall (fun v => VALCLOSED v) l'.
+Proof.
+  induction l as [|x l IHl]; intros [|k] v l' Hrep Hl Hv; simpl in Hrep; try congruence.
+  * inv Hrep. inv Hl. by constructor.
+  * destruct (replace_nth_error l k v) as [l''|] eqn:Hrep'; inv Hrep. inv Hl.
+    constructor; auto. eapply IHl; eassumption.
+Qed.
+
+(** The value found by `map_get` in a map with closed values is closed. *)
+Local Lemma map_get_closed :
+  forall k l v,
+    map_get k l = Some v ->
+    (forall i, i < length l -> VALCLOSED (nth i (map snd l) VNil)) ->
+    VALCLOSED v.
+Proof.
+  intros k l. induction l as [|[k' v'] l IHl]; intros v Hget Hsnd; simpl in Hget.
+  * congruence.
+  * destruct (k' <ᵥ k).
+    - apply IHl; auto. intros i Hi. apply (Hsnd (S i)). slia.
+    - destruct (k =ᵥ k'); inv Hget. apply (Hsnd 0). slia.
+Qed.
+
 (** The results of the simulated BIFs on closed arguments are closed. *)
 Lemma eval_is_closed_result :
   forall f m vl r eff,
@@ -1602,10 +1616,10 @@ Lemma eval_is_closed_result :
   eval m f vl = Some (r, eff) ->
   REDCLOSED r.
 Proof.
-  intros. unfold eval in *.
-  break_match_hyp; unfold eval_arith, eval_logical, eval_equality,
+  intros f m vl r eff Hvl Heval. unfold eval in *.
+  destruct (convert_string_to_code (m, f)) eqn:Hcode; unfold eval_arith, eval_logical, eval_equality,
   eval_transform_list, eval_list_tuple, eval_convert, eval_cmp, eval_io,
-  eval_hd_tl, eval_elem_tuple, eval_check, eval_error, eval_concurrent, eval_map_bifs, eval_bin_size, eval_bin_to_list in *; try rewrite Heqb in *; try invSome.
+  eval_hd_tl, eval_elem_tuple, eval_check, eval_error, eval_concurrent, eval_map_bifs, eval_bin_size, eval_bin_to_list in *; try rewrite Hcode in *; try invSome.
   all: repeat break_match_goal; try invSome; subst.
   all: try now constructor; auto.
   all: destruct_foralls; destruct_redex_scopes.
@@ -1618,120 +1632,76 @@ Proof.
   9-15: eapply eval_conversion_closed; eassumption.
   30-33: apply eval_tuple_bifs_closed; assumption.
   31: apply eval_split_binary_closed; assumption.
-  * rewrite Forall_nth in H. specialize (H 1 ErrorVal ltac:(lia)).
+  24-25: eapply map_get_closed; eassumption.
+  13-22: repeat break_match_hyp; repeat invSome; unfold undef; auto;
+    destruct_foralls; constructor; auto.
+  * rewrite Forall_nth in Hvl. specialize (Hvl 1 ErrorVal ltac:(lia)).
     scope_solver_v1.
-  * clear Heqb m f. induction v; cbn.
+  * clear Hcode m f. induction v as [| | | v1 IHv1 v2 IHv2 | | | | | |]; cbn.
     all: try (do 2 constructor; apply indexed_to_forall; do 2 constructor; now auto).
     - now do 2 constructor.
-    - destruct_redex_scopes. apply IHv1 in H4 as H4'. break_match_goal.
+    - destruct_redex_scopes. break_match_goal.
       2: break_match_goal. 3: break_match_goal.
       all: subst; scope_solver_v1.
-      apply IHv2 in H5. destruct_redex_scopes.
+      specialize (IHv2 ltac:(assumption)). destruct_redex_scopes.
       destruct_foralls. scope_solver_v1.
-  * clear Heqb m f. generalize dependent v. induction v0; intros; cbn; break_match_goal; try destruct v.
+  * clear Hcode m f. rename select (VALCLOSED v) into Hv. rename select (VALCLOSED v0) into Hv0.
+    generalize dependent v.
+    induction v0 as [| | | hd IHhd tl IHtl | | | | | |]; intros v Hv; cbn; break_match_goal; try destruct v.
     all: try (do 2 constructor; apply indexed_to_forall; do 2 constructor; now auto).
     all: try now do 2 constructor.
-    all: cbn in Heqb; try congruence.
-    - inv H1. now apply IHv0_2.
-    - inv H1. apply IHv0_2; auto. now apply subtract_elem_closed.
+    all: rename select (_ && _ = true) into Hprop; cbn in Hprop; try congruence.
+    - inv Hv0. now apply IHtl.
+    - inv Hv0. apply IHtl; auto. now apply subtract_elem_closed.
   * destruct v; simpl.
     all: repeat break_match_goal; subst; try (apply badarg_closed; auto; fail).
     all: edestruct split_cons_closed as [? ?]; [eassumption | assumption |].
     all: do 2 constructor; [apply VTuple_closed; auto | constructor].
-  * clear Heqb m f. induction v; cbn.
-    all: destruct_redex_scopes; try (do 2 constructor; apply indexed_to_forall; now repeat constructor).
-    do 2 constructor; auto. induction l; constructor.
-    - apply (H1 0). simpl. lia.
-    - apply IHl. intros. apply (H1 (S i)). simpl. lia.
-  * clear Heqb m f. generalize dependent v. induction l0; cbn; intros.
-    - constructor. simpl. lia.
-    - destruct v; cbn in Heqo; try congruence.
-      destruct_redex_scopes. 
-      repeat break_match_hyp; inversion Heqo; subst.
-      constructor. apply indexed_to_forall. constructor; auto.
-      apply IHl0 in Heqo0; auto.
-      inversion Heqo0. now rewrite <- indexed_to_forall in H1.
-  * clear Heqb m. inv H.
-    - repeat constructor.
-    - destruct l.
-      ++ destruct (mk_ascii_list x) eqn:a; inv H2; auto.
-         unfold badarg. repeat constructor; auto.
-         apply indexed_to_forall. do 2 constructor; auto.
-      ++ inv H2. repeat constructor.
-  * clear Heqb m. repeat break_match_hyp; inv H2.
+  * clear Hcode m f. destruct v; cbn.
+    all: try (apply badarg_closed; auto; fail).
+    do 2 constructor; auto. apply meta_to_cons_closed. now apply VTuple_closed_inv.
+  * apply VTuple_closed. eapply mk_list_closed; eassumption.
+  * clear Hcode m. rename select (_ = (r, eff)) into Hres.
+    destruct vl as [|v [|v' vl]]. 2: destruct (mk_ascii_list v) as [sl|].
+    all: inv Hres.
+    all: try (apply badarg_closed; auto; fail).
+    all: repeat constructor.
+  * clear Hcode m. rename select (_ = (r, eff)) into Hres.
+    repeat break_match_hyp; inv Hres.
     all: try (now repeat constructor).
     all: try (apply badarg_closed; (assumption || (repeat constructor; assumption)); fail).
     all: do 2 constructor; [apply string_to_vcons_closed | constructor].
-  * clear Heqb f m. induction H; simpl; unfold undef; auto.
+  * clear Hcode f m. induction Hvl; simpl; unfold undef; auto.
     repeat break_match_goal; auto.
     do 2 constructor. apply indexed_to_forall. now repeat constructor.
-  * clear Heqb f m. induction H; simpl; unfold undef; auto. destruct x, l; unfold badarg; auto.
-    all: inv H; do 2 constructor; apply indexed_to_forall; repeat constructor; auto.
-  * epose proof (proj1 (nth_error_Some l2 (Init.Nat.pred (Pos.to_nat p))) _).
-    Unshelve. 2: { intro. rewrite H in Heqo. congruence. }
-    eapply nth_error_nth with (d := VNil) in Heqo. subst. now apply H2.
-  * remember (Init.Nat.pred (Pos.to_nat p)) as k. clear Heqk Heqb m f p.
-    generalize dependent l4. revert k. induction l2; intros; simpl in *.
-    - destruct k; congruence.
-    - destruct k.
-      + inversion Heqo. subst. constructor.
-        intros. destruct i; simpl in *.
-        auto.
-        apply (H2 (S i)). lia.
-      + break_match_hyp. 2: congruence.
-        inversion Heqo; subst; clear Heqo. constructor. simpl.
-        intros. destruct i.
-        apply (H2 0). lia.
-        apply IHl2 in Heqo0. inversion Heqo0. apply (H4 i). lia.
-        intros. apply (H2 (S i0)). lia.
-  * repeat break_match_hyp; repeat invSome; unfold undef; auto.
-    all: destruct_foralls; constructor; auto.
-  * repeat break_match_hyp; repeat invSome; unfold undef; auto.
-    all: destruct_foralls; constructor; auto.
-  * repeat break_match_hyp; repeat invSome; unfold undef; auto.
-    all: destruct_foralls; constructor; auto.
-  * repeat break_match_hyp; repeat invSome; unfold undef; auto.
-  * repeat break_match_hyp; repeat invSome; unfold undef; auto.
-  * repeat break_match_hyp; repeat invSome; unfold undef; auto.
-  * repeat break_match_hyp; repeat invSome; unfold undef; auto.
-  * repeat break_match_hyp; repeat invSome; unfold undef; auto.
-  * repeat break_match_hyp; repeat invSome; unfold undef; auto.
-  * repeat break_match_hyp; repeat invSome; unfold undef; auto.
+  * clear Hcode f m. induction Hvl as [|x l Hx Hl IH]; simpl; unfold undef; auto.
+    destruct x, l; unfold badarg; auto.
+    all: inv Hx; do 2 constructor; apply indexed_to_forall; repeat constructor; auto.
+  * rename select (nth_error _ _ = Some _) into Hnth.
+    rename select (forall i, _ -> VALCLOSED _) into Hl.
+    rewrite <- indexed_to_forall, Forall_forall in Hl.
+    apply Hl. eapply nth_error_In. exact Hnth.
+  * apply VTuple_closed. eapply replace_nth_error_closed; [eassumption| |eassumption].
+    now rewrite indexed_to_forall with (def := VNil).
   * unfold eval_funinfo. repeat break_match_goal; unfold undef; auto.
     all: do 2 constructor; apply indexed_to_forall; subst; destruct_foralls; auto.
-  * clear - Heqo H4. induction l1; simpl in Heqo.
-    invSome.
-    destruct a as [k' v'].
-    break_match_hyp.
-    - apply IHl1 in Heqo. assumption.
-      intros. apply (H4 (S i)). slia.
-    - break_match_hyp; invSome.
-      apply (H4 0). slia.
-  * clear - Heqo H5. induction l2; simpl in Heqo.
-    invSome.
-    destruct a as [k' v'].
-    break_match_hyp.
-    - apply IHl2 in Heqo. assumption.
-      intros. apply (H5 (S i)). slia.
-    - break_match_hyp; invSome.
-      apply (H5 0). slia.
   * now apply map_put_is_closed.
   * apply meta_to_cons_closed.
-    apply Forall_forall. intros.
-    apply in_map_iff in H as [? [? ?]]. subst.
-    constructor.
+    apply Forall_forall. intros x Hin.
+    apply in_map_iff in Hin as [z [<- _]]. constructor.
   * apply meta_to_cons_closed.
-    apply Forall_forall. intros.
-    apply in_app_iff in H as [? | ?].
-    apply in_map_iff in H as [? [? ?]]. subst. constructor.
-    inv H.
+    apply Forall_forall. intros x Hin.
+    apply in_app_iff in Hin as [Hin | Hin].
+    - apply in_map_iff in Hin as [z [<- _]]. constructor.
+    - inv Hin.
   * apply meta_to_cons_closed.
-    apply Forall_forall. intros.
-    apply in_app_iff in H as [? | ?].
-    apply in_map_iff in H as [? [? ?]]. subst. constructor.
-    inv H. constructor. inv H0.
-  * apply fold_map_put_closed; [eapply mk_list_closed; [exact H2 | exact Heqo] | assumption |].
-    constructor; intros; simpl in *; lia.
+    apply Forall_forall. intros x Hin.
+    apply in_app_iff in Hin as [Hin | Hin].
+    - apply in_map_iff in Hin as [z [<- _]]. constructor.
+    - destruct Hin as [<- | []]. constructor.
+  * rename select (mk_list _ = Some _) into Hmk.
+    apply fold_map_put_closed; [eapply mk_list_closed in Hmk; [exact Hmk | assumption] | assumption |].
+    constructor; intros i Hi; simpl in *; lia.
 Qed.
 
 (** The results of primops on closed arguments are closed. *)
@@ -1749,15 +1719,14 @@ Proposition eval_length_number :
   forall vs vs', eval_length vs = RValSeq vs' ->
   (exists (n : Z), vs' = [VLit n]) /\ (vs = [VNil] \/ exists v1 v2, vs = [VCons v1 v2]).
 Proof.
-  intros. destruct vs; inv H. destruct vs; inv H1.
-  revert vs' H0 ; induction v; intros; auto; inv H0.
-  * intuition. eexists. reflexivity.
-  * break_match_hyp; inv H1. split.
+  intros vs vs' Hlen. destruct vs as [|v [|v' vs]]; simpl in Hlen; try discriminate.
+  destruct v as [| | | hd tl | | | | | |]; simpl in Hlen; try discriminate.
+  * inv Hlen. split.
     - eexists. reflexivity.
-    - break_match_hyp; try congruence. inv Heqo.
-      specialize (IHv2 _ eq_refl) as [_ H]. destruct H.
-      + right. do 2 eexists. reflexivity.
-      + right. do 2 eexists. reflexivity.
+    - now left.
+  * destruct (len tl); try discriminate. inv Hlen. split.
+    - eexists. reflexivity.
+    - right. do 2 eexists. reflexivity.
 Qed.
 
 (** The length of a non-empty list is positive *)
@@ -1765,9 +1734,8 @@ Proposition eval_length_positive :
   forall v1 v2 (x : Z), eval_length [VCons v1 v2] = RValSeq [VLit x] ->
   (x > 0)%Z.
 Proof.
-  induction v2; intros; simpl in *; inv H; try lia.
-  break_match_hyp; try congruence. inv H1.
-  break_match_hyp; try congruence. inv Heqo; try lia.
+  intros v1 v2 x Hlen. simpl in Hlen.
+  destruct (len v2); inv Hlen. lia.
 Qed.
 
 Transparent convert_string_to_code.

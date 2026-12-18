@@ -18,58 +18,6 @@ From CoreErlang.Concurrent Require Export BisimRenaming.
 
 Import ListNotations.
 
-(** * Renaming lists and spawned PIDs *)
-
-(** The PID spawned by a renamed action is the renamed spawned PID. *)
-Lemma spawnPIDOf_renamePIDs :
-  forall l a,
-    spawnPIDOf (renamePIDs renamePIDAct l a) =
-    option_map (renamePIDs renamePIDPID l) (spawnPIDOf a).
-Proof.
-  induction l as [|[from to] l IH]; intros a.
-  * simpl. by destruct (spawnPIDOf a).
-  * change (renamePIDs renamePIDAct ((from, to) :: l) a) with
-      (renamePIDs renamePIDAct l (renamePIDAct from to a)).
-    change (renamePIDs renamePIDPID ((from, to) :: l)) with
-      (fun x => renamePIDs renamePIDPID l (renamePIDPID from to x)).
-    rewrite IH. by destruct a.
-Qed.
-
-(** A PID which is not renamed by a renaming list is not changed by it. *)
-Lemma renamePIDs_PID_fresh :
-  forall l x, x ∉ map fst l -> renamePIDs renamePIDPID l x = x.
-Proof.
-  induction l as [|[from to] l IH]; intros x Hx.
-  * reflexivity.
-  * simpl in Hx. apply not_elem_of_cons in Hx as [Hx1 Hx2].
-    change (renamePIDs renamePIDPID ((from, to) :: l) x) with
-      (renamePIDs renamePIDPID l (renamePIDPID from to x)).
-    replace (renamePIDPID from to x) with x.
-    2: { unfold renamePIDPID. replace (x =? from) with false. 1: reflexivity.
-         symmetry. by apply Nat.eqb_neq. }
-    by apply IH.
-Qed.
-
-(** Steps of a node are matched by the node renamed with a respecting PID
-    renaming list, and the results are related by renaming too (the first
-    clause of `rename_bisim_alt`). *)
-Lemma renamePIDs_forward :
-  forall l O eth Π, PIDsRespectNode O (eth, Π) l ->
-    forall eth' Π' a ι, (eth, Π) -[a | ι]ₙ-> (eth', Π') with O ->
-      exists B' l',
-        (renamePIDs renamePIDEther l eth, renamePIDs renamePIDPool l Π) -[l']ₙ->* B' with O /\
-        exists l2, PIDsRespectNode O (eth', Π') l2 /\
-          B' = (renamePIDs renamePIDEther l2 eth', renamePIDs renamePIDPool l2 Π').
-Proof.
-  intros l O eth Π Hresp eth' Π' a ι D.
-  pose proof (rename_bisim_alt O (eth, Π)
-    (renamePIDs renamePIDEther l eth, renamePIDs renamePIDPool l Π)) as [H1 _].
-  { exists l. split_and!; auto. }
-  destruct (H1 _ _ _ D) as [[Beth BΠ] [l' [HB [l2 [Hr [E1 E2]]]]]].
-  exists (Beth, BΠ), l'. split. 1: assumption.
-  exists l2. subst. by split.
-Qed.
-
 (** * The principle *)
 
 (** The candidate relation: both nodes are renamed with respecting PID
@@ -151,53 +99,16 @@ Proof.
       exists l1', l2. simpl. split_and!; try assumption.
       by rewrite <- HN.
   }
-  destruct (spawnPIDOf a) eqn:P.
-  { (* renaming needed *)
-    destruct (step_spawn_respects_avoid
-      (allPIDsPool (renamePIDs renamePIDPool l2 BΠ) ∪
-       allPIDsEther (renamePIDs renamePIDEther l2 Beth))
-      l1 a _ _ _ _ _ _ D H1 _ P)
-      as [new [HK [Hfst [_ [_ [Hnu [Hna [_ [Hn2 Ha2]]]]]]]]].
-    apply renamePIDs_is_preserved with (l := (p, new)::l1) in D as D'.
-    2-3: assumption.
-    replace (renamePIDs renamePIDEther ((p, new) :: l1) eth) with
-       (renamePIDs renamePIDEther l1 eth) in D'. 2: {
-       simpl.
-       rewrite does_not_appear_renamePID_ether; auto.
-       destruct a; inv P. inv D. 1: destruct_or!; congruence.
-       by simpl.
-    }
-    replace (renamePIDs renamePIDPool ((p, new) :: l1) Π) with
-       (renamePIDs renamePIDPool l1 Π) in D'. 2: {
-       simpl.
-       rewrite isNotUsed_renamePID_pool; auto.
-       destruct a; inv P. inv D. 1: destruct_or!; congruence.
-       by simpl.
-    }
-    destruct (HStep _ _ _ _ _ HR D') as [N [HN HR']].
-    {
-      intros q Hq. rewrite spawnPIDOf_renamePIDs, P in Hq. simpl in Hq.
-      inv Hq. unfold renamePIDPID. rewrite Nat.eqb_refl.
-      rewrite renamePIDs_PID_fresh. 2: assumption.
-      split.
-      * apply allPIDsPool_isNotUsed_1. set_solver.
-      * apply allPIDsEther_does_not_appear_1. set_solver.
-    }
-    eapply Finish. 2: exact HN. 2: exact HR'.
-    eapply PIDsRespectNode_preserved; eassumption.
-  }
-  { (* renaming is not needed *)
-    eapply step_not_spawn_respects in D as R. 2: exact H1. 2: assumption.
-    apply does_not_respect_PIDsRespectAction in R as R'.
-    apply renamePIDs_is_preserved with (l := l1) in D as D'.
-    2-3: assumption.
-    destruct (HStep _ _ _ _ _ HR D') as [N [HN HR']].
-    {
-      intros q Hq. rewrite spawnPIDOf_renamePIDs, P in Hq. inv Hq.
-    }
-    eapply Finish. 2: exact HN. 2: exact HR'.
-    eapply PIDsRespectNode_preserved; eassumption.
-  }
+  destruct (step_respects_avoid
+    (allPIDsPool (renamePIDs renamePIDPool l2 BΠ) ∪ allPIDsEther (renamePIDs renamePIDEther l2 Beth))
+    l1 O eth Π eth' Π' a ι D H1) as (l1' & Hn & Ha & Heth & HΠ & HK).
+  pose proof (renamePIDs_is_preserved _ _ _ _ _ _ _ _ D Ha Hn) as D'.
+  rewrite Heth, HΠ in D'.
+  destruct (HStep _ _ _ _ _ HR D') as [N [HN HR']].
+  { intros q Hq%HK. split.
+    * apply allPIDsPool_not_isUsedPool. set_solver.
+    * apply allPIDsEther_not_appearsEther. set_solver. }
+  eapply Finish; [by eapply PIDsRespectNode_preserved | exact HN | exact HR'].
 Qed.
 
 (** The barbs of the left node of `RenRel` are reachable from the right
@@ -219,11 +130,7 @@ Proof.
   rewrite (cancel_renamePIDs_ether l2 O Beth BΠ H2) in Hb3.
   eexists. exists [], (Beth, BΠ). split. 1: apply n_refl.
   simpl.
-  eapply option_biforall_trans. 1: intros; eapply Signal_eq_trans; eassumption.
-  1: exact Hb1.
-  eapply option_biforall_trans. 1: intros; eapply Signal_eq_trans; eassumption.
-  1: exact Hb2.
-  exact Hb3.
+  eapply Signal_list_eq_trans; [exact Hb1|]. by eapply Signal_list_eq_trans.
 Qed.
 
 (** Bisimulation up to fresh renaming, where a step may also be answered by

@@ -696,104 +696,47 @@ Local Theorem beta_reduction_apply Γ ext vl vals id e:
   CIU_open Γ (EApp (˝VClos ext id vl e) (map VVal vals)) (e.[list_subst (convert_to_closlist ext ++ vals) idsubst]) /\
   CIU_open Γ (e.[list_subst (convert_to_closlist ext ++ vals) idsubst]) (EApp (˝VClos ext id vl e) (map VVal vals)).
 Proof.
-  intros.
-  unfold CIU_open.
-  assert (forall ξ, SUBSCOPE Γ ⊢ ξ ∷ 0 -> REDCLOSED (° EApp (˝ VClos ext id vl e) (map VVal vals)).[ξ]ᵣ) as Happ. {
-    intros. constructor. apply -> subst_preserves_scope_exp; eauto.
-    do 2 constructor; try apply indexed_to_forall; try assumption.
-    2: now apply Valscope_lift.
-    now constructor.
-  }
-  assert (forall ξ, SUBSCOPE Γ ⊢ ξ ∷ 0 -> VALCLOSED (VClos ext id vl e).[ξ]ᵥ) as Hclos. {
-    intros. apply -> subst_preserves_scope_val. eassumption. assumption.
-  }
-  assert (forall ξ, SUBSCOPE Γ ⊢ ξ ∷ 0 -> exists k, ⟨[], (° EApp (˝ VClos ext id vl e) (map VVal vals)).[ξ]ᵣ⟩ -[k]-> ⟨[], e.[list_subst (convert_to_closlist ext ++ vals) idsubst].[ξ]ᵣ⟩).
-  {
-    intros. simpl.
-    specialize (Happ _ H2).
-    specialize (Hclos _ H2).
-    assert (length ext + length vals = length (convert_to_closlist (map (fun '(i, ls, x) => (i, ls, x.[upn (Datatypes.length ext + ls) ξ]))
-           ext) ++ map (substVal ξ) vals)) as Hl. {
-      intros.
-      unfold convert_to_closlist; now rewrite length_app, length_map, length_map, length_map.
-    }
+  intros Hclos Hvals Hlen.
+  assert (Happ : forall ξ, SUBSCOPE Γ ⊢ ξ ∷ 0 ->
+    REDCLOSED (° EApp (˝ VClos ext id vl e) (map VVal vals)).[ξ]ᵣ).
+  { intros ξ Hξ. constructor. apply -> subst_preserves_scope_exp; [|exact Hξ].
+    do 2 constructor; [by constructor|]. apply indexed_to_forall. by apply Valscope_lift. }
+  assert (Hsteps : forall ξ, SUBSCOPE Γ ⊢ ξ ∷ 0 -> exists k,
+    ⟨[], (° EApp (˝ VClos ext id vl e) (map VVal vals)).[ξ]ᵣ⟩ -[k]->
+    ⟨[], e.[list_subst (convert_to_closlist ext ++ vals) idsubst].[ξ]ᵣ⟩).
+  { intros ξ Hξ. simpl.
+    assert (Hl : length ext + length vals = length (convert_to_closlist
+      (map (fun '(i, ls, x) => (i, ls, x.[upn (Datatypes.length ext + ls) ξ])) ext) ++
+      map (substVal ξ) vals)).
+    { unfold convert_to_closlist. by rewrite length_app, !length_map. }
+    (* substituting into the closures of `ext` *)
+    assert (Hext : (fun x : nat * nat * Exp =>
+        (let '(id0, vc, e0) := x in VClos ext id0 vc e0).[ξ]ᵥ) =
+      (fun x : nat * nat * Exp =>
+        let '(id0, vc, e0) :=
+          let '(i, ls, x0) := x in (i, ls, x0.[upn (Datatypes.length ext + ls) ξ]) in
+        VClos (map (fun '(i, ls, x0) => (i, ls, x0.[upn (Datatypes.length ext + ls) ξ])) ext)
+          id0 vc e0)).
+    { extensionality x. by destruct x as [[]]. }
     destruct vals; simpl in *; subst.
     * (* no parameters *)
-      eexists.
-      do 3 do_step. rewrite app_nil_r.
-      econstructor. econstructor. congruence.
-      reflexivity.
-      rewrite subst_comp_exp.
-      rewrite Hl.
-      rewrite substcomp_list. rewrite app_nil_r, substcomp_id_l.
-      rewrite subst_comp_exp.
-      rewrite scons_substcomp_list.
-      unfold convert_to_closlist. simpl.
-      repeat rewrite map_map.
-      assert ((fun x : nat * nat * Exp =>
-         let
-         '(id0, vc, e0) :=
-          let '(i, ls, x0) := x in (i, ls, x0.[upn (Datatypes.length ext + ls) ξ])
-          in
-          VClos
-            (map
-               (fun '(i, ls, x0) =>
-                (i, ls, x0.[upn (Datatypes.length ext + ls) ξ])) ext) id0 vc e0) =
-           (fun x : nat * nat * Exp =>
-         (let '(id0, vc, e0) := x in VClos ext id0 vc e0).[ξ]ᵥ)). {
-        clear. extensionality x. now destruct x, p.
-      }
-      rewrite H1. now constructor.
+      eexists. do 3 do_step. rewrite app_nil_r.
+      econstructor; [econstructor; [congruence|reflexivity]|].
+      rewrite subst_comp_exp, Hl, substcomp_list, app_nil_r, substcomp_id_l,
+        subst_comp_exp, scons_substcomp_list.
+      unfold convert_to_closlist. simpl. rewrite !map_map, <- Hext. constructor.
     * (* at least one parameter *)
-      eexists.
-      do 3 do_step.
-      simpl. do_step. do_step.
-      replace (map (subst ξ) (map VVal vals)) with
-        (map VVal (map (substVal ξ) vals)).
-      2: {
-        clear. do 2 rewrite map_map. now f_equal.
-      }
+      eexists. do 5 do_step.
+      replace (map (subst ξ) (map VVal vals)) with (map VVal (map (substVal ξ) vals))
+        by (rewrite !map_map; by f_equal).
       eapply params_eval_create.
-      {
-        simpl. rewrite length_map, Nat.eqb_refl.
-        f_equal. f_equal.
-        do 2 rewrite subst_comp_exp.
-        rewrite Hl.
-        rewrite substcomp_list.
-        rewrite scons_substcomp_list.
-        unfold convert_to_closlist. simpl.
-        repeat rewrite map_map. rewrite map_app.
-        rewrite map_map. repeat rewrite substcomp_id_r, substcomp_id_l.
-        assert (X : (fun x : nat * nat * Exp =>
-         (let '(id0, vc, e0) := x in VClos ext id0 vc e0).[ξ]ᵥ) =
-         (fun x : nat * nat * Exp =>
-         let
-         '(id0, vc, e0) :=
-          let '(i, ls, x0) := x in (i, ls, x0.[upn (Datatypes.length ext + ls) ξ])
-          in
-          VClos
-            (map
-               (fun '(i, ls, x0) =>
-                (i, ls, x0.[upn (Datatypes.length ext + ls) ξ])) ext) id0 vc e0)).
-         {
-           extensionality x. destruct x, p. now simpl.
-         }
-         rewrite X. reflexivity.
-      }
-  }
-  split; intros.
-  1: {
-     apply H2 in H3 as H3'.
-     apply Happ in H3.
-     destruct H3'.
-     now apply CIU_eval_base in H4.
-  }
-  1: {
-     apply H2 in H3 as H3'.
-     apply Happ in H3.
-     destruct H3'.
-     now apply CIU_eval_base in H4.
-  }
+      simpl. rewrite length_map, Nat.eqb_refl. do 2 f_equal.
+      rewrite !subst_comp_exp, Hl, substcomp_list, scons_substcomp_list.
+      unfold convert_to_closlist. simpl.
+      rewrite !map_map, map_app, map_map, ?substcomp_id_r, ?substcomp_id_l, Hext.
+      reflexivity. }
+  split; intros ξ Hξ; destruct (Hsteps ξ Hξ) as [k Hk];
+    apply CIU_eval_base in Hk as [Hk1 Hk2]; auto.
 Qed.
 
 (**
@@ -934,7 +877,7 @@ Proof.
   { pose proof (CIU_eval (RExp e') (RValSeq [v]) ltac:(constructor; exact He') Hev) as [H1 H2].
     pose proof (CIU_eval (˝v) (RValSeq [v]) ltac:(auto) ltac:(exists 1; split; [constructor | econstructor; [constructor | constructor]])) as [H3 H4].
     split; eauto using CIU_transitive_closed. }
-  destruct (CIU_IsPreCtxRel) as (Rscope & Radequate & Rrefl & Rtrans & RFun & RValues & RCons & RTuple & RMap & RCall & RPrimOp & RApp & RCase & RLet & _).
+  pose proof CIU_IsPreCtxRel as (_ & _ & Rrefl & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & RLet & _).
   assert (Hce' : CIU_open Γ e' (˝v) /\ CIU_open Γ (˝v) e').
   { split; intros ξ Hξ; simpl;
       rewrite (closed_ignores_sub e' ξ He'), (closed_ignores_sub_val v ξ Hvc);

@@ -345,7 +345,7 @@ Qed.
 Corollary renn_up : forall n ρ,
   ren (uprenn n ρ) = upn n (ren ρ).
 Proof.
-  induction n; intros; try reflexivity.
+  induction n as [|n IHn]; intros ρ; try reflexivity.
   cbn. rewrite ren_up. rewrite IHn. auto.
 Qed.
 
@@ -355,9 +355,9 @@ Qed.
 Theorem upren_S :
   forall n ρ, uprenn n (upren ρ) = uprenn (S n) ρ.
 Proof.
-  induction n.
-  - intros. simpl. reflexivity.
-  - intros. simpl. rewrite IHn. reflexivity.
+  induction n as [|n IHn].
+  - intros ρ. simpl. reflexivity.
+  - intros ρ. simpl. rewrite IHn. reflexivity.
 Qed.
 
 (**
@@ -366,9 +366,9 @@ Qed.
 Theorem up_subst_S :
   forall n ρ, upn n (up_subst ρ) = upn (S n) ρ.
 Proof.
-  induction n.
-  - intros. simpl. reflexivity.
-  - intros. simpl. rewrite IHn. reflexivity.
+  induction n as [|n IHn].
+  - intros ρ. simpl. reflexivity.
+  - intros ρ. simpl. rewrite IHn. reflexivity.
 Qed.
 
 (**
@@ -428,7 +428,7 @@ Proof.
         (substVal (ren ρ))).
     - reflexivity.
     - eapply Forall_impl in H. exact H.
-      destruct a; simpl. intros. eassumption.
+      intros [v1 v2] Hv. simpl in *. exact Hv.
   * simpl. reflexivity.
   * simpl. reflexivity.
   * simpl. erewrite map_ext_Forall with (g := (fun '(i, ls, x) => (i, ls, x.[upn (Datatypes.length ext + ls) (ren ρ)]))).
@@ -447,7 +447,7 @@ Proof.
   * simpl. erewrite map_ext_Forall with (g := prod_map (subst (ren ρ)) (subst (ren ρ))).
     - reflexivity.
     - eapply Forall_impl in H. exact H.
-      destruct a; simpl. intros. eassumption.
+      intros [e1 e2] He. simpl in *. exact He.
   * simpl. rewrite H, H0. erewrite map_ext_Forall with (g := (fun x : Exp => x.[ren ρ])).
     - reflexivity.
     - apply H1.
@@ -484,11 +484,11 @@ Proof.
         (substPat (ren ρ))).
     - reflexivity.
     - eapply Forall_impl in H. exact H.
-      destruct a; simpl. intros. destruct H0 as [X Y]. simpl in *. by rewrite X, Y.
+      intros [p1 p2] [Hp1 Hp2]. simpl in *. by rewrite Hp1, Hp2.
   * simpl. erewrite map_ext_Forall.
     - reflexivity.
     - eapply Forall_impl in H. exact H.
-      destruct a; simpl; intros. destruct H0 as [X Y]. by rewrite X, Y.
+      intros [] [Hval Hsize]. simpl in *. by rewrite Hval, Hsize.
 
   (* List *)
   * apply Forall_nil.
@@ -510,10 +510,10 @@ Proof.
   * apply Forall_nil.
   * apply Forall_cons.
     - rewrite H. rewrite renn_up. reflexivity.
-    - pose proof (H0 (upren ρ)). simpl.
-      eapply Forall_impl in H1.
-      + exact H1.
-      + intros. destruct a. destruct p. rewrite upren_S in H2. simpl in H2. rewrite ren_up in H2. rewrite up_subst_S in H2. simpl in H2. apply H2.
+    - pose proof (H0 (upren ρ)) as Hext. simpl.
+      eapply Forall_impl in Hext.
+      + exact Hext.
+      + intros [[i ls] x] Hx. rewrite upren_S in Hx. simpl in Hx. rewrite ren_up in Hx. rewrite up_subst_S in Hx. simpl in Hx. apply Hx.
   * apply Forall_nil.
   * apply Forall_cons.
     - rewrite H1. rewrite H0. rewrite renn_up.
@@ -522,10 +522,10 @@ Proof.
   * apply Forall_nil.
   * apply Forall_cons.
     - rewrite H. rewrite renn_up. reflexivity.
-    - pose proof (H0 (upren ρ)). simpl.
-      eapply Forall_impl in H1.
-      + exact H1.
-      + intros. destruct a. rewrite upren_S in H2. simpl in H2. rewrite ren_up in H2. rewrite up_subst_S in H2. simpl in H2. apply H2.
+    - pose proof (H0 (upren ρ)) as Hfuns. simpl.
+      eapply Forall_impl in Hfuns.
+      + exact Hfuns.
+      + intros [n' x] Hx. rewrite upren_S in Hx. simpl in Hx. rewrite ren_up in Hx. rewrite up_subst_S in Hx. simpl in Hx. apply Hx.
   * apply Forall_nil.
   * apply Forall_cons.
     - rewrite H. reflexivity.
@@ -599,7 +599,7 @@ Proof.
     - exact H.
   * simpl. erewrite map_ext_Forall.
     - rewrite map_id. reflexivity.
-    - eapply Forall_impl in H. exact H. by destruct a.
+    - eapply Forall_impl in H. exact H. by intros [v1 v2].
   * simpl. auto.
   * destruct n; simpl. auto.
   * simpl. erewrite map_ext_Forall with (g := Datatypes.id).
@@ -617,7 +617,7 @@ Proof.
     - exact H.
   * simpl. erewrite map_ext_Forall with (g := id).
     - rewrite map_id. reflexivity.
-    - eapply Forall_impl in H. exact H. by destruct a.
+    - eapply Forall_impl in H. exact H. by intros [e1 e2].
   * simpl. rewrite H, H0. erewrite map_ext_Forall with (g := id).
     - rewrite map_id. reflexivity.
     - exact H1.
@@ -629,7 +629,7 @@ Proof.
     - exact H0.
   * simpl. erewrite map_ext_Forall with (g := id).
     - rewrite map_id. rewrite H. reflexivity.
-    - eapply Forall_impl in H0. exact H0. by destruct a.
+    - eapply Forall_impl in H0. exact H0. by intros [[lp x] y].
   * simpl. rewrite idrenaming_upn. rewrite H. rewrite H0. reflexivity.
   * simpl. rewrite H. rewrite H0. reflexivity.
   * simpl. erewrite map_ext_Forall with (g := id).
@@ -650,12 +650,12 @@ Proof.
     - exact H.
   * simpl. erewrite map_ext_Forall.
     - rewrite map_id. reflexivity.
-    - eapply Forall_impl in H. exact H. intros a X. destruct a, X; simpl in *.
-      by rewrite H0, H1.
+    - eapply Forall_impl in H. exact H. intros [p1 p2] [Hp1 Hp2]. simpl in *.
+      by rewrite Hp1, Hp2.
   * simpl. erewrite map_ext_Forall.
     - rewrite map_id. reflexivity.
-    - eapply Forall_impl in H. exact H. intros a X. destruct a, X; simpl in *.
-      by rewrite H0, H1.
+    - eapply Forall_impl in H. exact H. intros [] [Hval Hsize]. simpl in *.
+      by rewrite Hval, Hsize.
   (* List *)
   * apply Forall_nil.
   * apply Forall_cons; auto.
@@ -674,7 +674,7 @@ Proof.
     - simpl. rewrite idrenaming_upn. rewrite idrenaming_up. rewrite H. reflexivity.
     - simpl. eapply Forall_impl in H0.
       + exact H0.
-      + destruct a. destruct p. rewrite idrenaming_upn. rewrite idrenaming_up. auto.
+      + intros [[i ls] x]. rewrite idrenaming_upn. rewrite idrenaming_up. auto.
   * apply Forall_nil.
   * apply Forall_cons.
     - rewrite idrenaming_upn. rewrite H0. rewrite H1.
@@ -686,7 +686,7 @@ Proof.
     - simpl. rewrite idrenaming_upn. rewrite idrenaming_up. rewrite H. reflexivity.
     - simpl. eapply Forall_impl in H0.
       + exact H0.
-      + destruct a. rewrite idrenaming_upn. rewrite idrenaming_up. auto.
+      + intros [n' x]. rewrite idrenaming_upn. rewrite idrenaming_up. auto.
   * apply Forall_nil.
   * by apply Forall_cons.
   * apply Forall_nil.
@@ -753,7 +753,7 @@ Proof.
     - exact H.
   * simpl. erewrite map_ext_Forall with (g := id).
     - rewrite map_id. reflexivity.
-    - eapply Forall_impl. 2: exact H. by destruct a.
+    - eapply Forall_impl. 2: exact H. by intros [v1 v2].
   * simpl. reflexivity.
   * simpl. destruct n. reflexivity.
   * simpl. erewrite map_ext_Forall with (g := Datatypes.id).
@@ -771,7 +771,7 @@ Proof.
     - exact H.
   * simpl. erewrite map_ext_Forall with (g := id).
     - rewrite map_id. reflexivity.
-    - eapply Forall_impl. 2: exact H. by destruct a.
+    - eapply Forall_impl. 2: exact H. by intros [e1 e2].
   * simpl. rewrite H, H0. erewrite map_ext_Forall with (g := id).
     - rewrite map_id. reflexivity.
     - exact H1.
@@ -804,12 +804,12 @@ Proof.
     - exact H.
   * simpl. erewrite map_ext_Forall with (g := id).
     - rewrite map_id. reflexivity.
-    - eapply Forall_impl. 2: exact H. destruct a. intros [H1 H2].
-      simpl in *; by rewrite H1, H2.
+    - eapply Forall_impl. 2: exact H. intros [p1 p2] [Hp1 Hp2].
+      simpl in *; by rewrite Hp1, Hp2.
   * simpl. erewrite map_ext_Forall with (g := Datatypes.id).
     - by rewrite map_id.
-    - eapply Forall_impl. 2: exact H. destruct a. intros [H1 H2].
-      simpl in *. by rewrite H1, H2.
+    - eapply Forall_impl. 2: exact H. intros [] [Hval Hsize].
+      simpl in *. by rewrite Hval, Hsize.
   (* List *)
   * apply Forall_nil.
   * apply Forall_cons.
@@ -832,7 +832,7 @@ Proof.
     - simpl. rewrite idsubst_upn. rewrite idsubst_up. rewrite H. reflexivity.
     - simpl. eapply Forall_impl in H0.
       + exact H0.
-      + destruct a. destruct p. rewrite idsubst_upn. rewrite idsubst_up. auto.
+      + intros [[i ls] x]. rewrite idsubst_upn. rewrite idsubst_up. auto.
   * apply Forall_nil.
   * apply Forall_cons.
     - rewrite idsubst_upn. rewrite H0. rewrite H1. auto.
@@ -843,7 +843,7 @@ Proof.
     - simpl. rewrite idsubst_upn. rewrite idsubst_up. rewrite H. reflexivity.
     - simpl. eapply Forall_impl in H0.
       + exact H0.
-      + destruct a. rewrite idsubst_upn. rewrite idsubst_up. auto.
+      + intros [n' x]. rewrite idsubst_upn. rewrite idsubst_up. auto.
   * by constructor.
   * by constructor.
   * by constructor.
@@ -887,14 +887,14 @@ Qed.
 Lemma up_get_inl ξ x y:
   ξ x = inl y -> up_subst ξ (S x) = inl (renameVal S y).
 Proof.
-  intros. unfold up_subst. unfold shift. rewrite H. auto.
+  intros Hx. unfold up_subst. unfold shift. rewrite Hx. auto.
 Qed.
 
 
 Lemma up_get_inr ξ x y:
   ξ x = inr y -> up_subst ξ (S x) = inr (S y).
 Proof.
-  intros. unfold up_subst. unfold shift. rewrite H. auto.
+  intros Hx. unfold up_subst. unfold shift. rewrite Hx. auto.
 Qed.
 
 (**
@@ -914,14 +914,14 @@ Qed.
 Lemma upren_subst_up : forall σ ξ,
   up_subst ξ ∘ upren σ = up_subst (ξ ∘ σ).
 Proof.
-  intros. extensionality x. unfold upren, up_subst, "∘".
+  intros σ ξ. extensionality x. unfold upren, up_subst, "∘".
   destruct x; auto.
 Qed.
 
 Corollary uprenn_subst_upn n : forall σ ξ,
    upn n ξ ∘ uprenn n σ = upn n (ξ ∘ σ).
 Proof.
-  induction n; intros; auto.
+  induction n as [|n IHn]; intros σ ξ; auto.
   cbn. rewrite <- IHn, upren_subst_up. auto.
 Qed.
 
@@ -937,9 +937,12 @@ Proof.
     (R := fun l => Forall (PBoth (fun p => PatVars (renamePat ρ p) = PatVars p)) l)
     (T := fun l => Forall (fun seg => PatVars (renamePat ρ (seg_val seg)) = PatVars (seg_val seg)) l);
   simpl; auto.
-  * induction l; simpl; auto. inversion IHp; subst. rewrite H1. f_equal. auto.
-  * induction l; simpl; auto. inversion IHp; subst. destruct H1 as [H1a H1b]. destruct a. simpl in *. rewrite H1a, H1b. f_equal. auto.
-  * induction l; simpl; auto. inversion IHp; subst. destruct a; simpl in *. rewrite H1. f_equal. auto.
+  * induction l as [|p' l IHl]; simpl; auto. inversion IHp as [|x l' Hp Hl]; subst.
+    rewrite Hp. f_equal. auto.
+  * induction l as [|pp l IHl]; simpl; auto. inversion IHp as [|x l' Hpair Hl]; subst.
+    destruct Hpair as [Hp1 Hp2]. destruct pp. simpl in *. rewrite Hp1, Hp2. f_equal. auto.
+  * induction l as [|seg l IHl]; simpl; auto. inversion IHp as [|x l' Hseg Hl]; subst.
+    destruct seg; simpl in *. rewrite Hseg. f_equal. auto.
   * constructor. split; [exact IHp1 | exact IHp2]. exact IHp3.
 Qed.
 
@@ -951,21 +954,24 @@ Proof.
     (R := fun l => Forall (PBoth (fun p => PatVars (substPat ξ p) = PatVars p)) l)
     (T := fun l => Forall (fun seg => PatVars (substPat ξ (seg_val seg)) = PatVars (seg_val seg)) l);
   simpl; auto.
-  * induction l; simpl; auto. inversion IHp; subst. rewrite H1. f_equal. auto.
-  * induction l; simpl; auto. inversion IHp; subst. destruct H1 as [H1a H1b]. destruct a. simpl in *. rewrite H1a, H1b. f_equal. auto.
-  * induction l; simpl; auto. inversion IHp; subst. destruct a; simpl in *. rewrite H1. f_equal. auto.
+  * induction l as [|p' l IHl]; simpl; auto. inversion IHp as [|x l' Hp Hl]; subst.
+    rewrite Hp. f_equal. auto.
+  * induction l as [|pp l IHl]; simpl; auto. inversion IHp as [|x l' Hpair Hl]; subst.
+    destruct Hpair as [Hp1 Hp2]. destruct pp. simpl in *. rewrite Hp1, Hp2. f_equal. auto.
+  * induction l as [|seg l IHl]; simpl; auto. inversion IHp as [|x l' Hseg Hl]; subst.
+    destruct seg; simpl in *. rewrite Hseg. f_equal. auto.
   * constructor. split; [exact IHp1 | exact IHp2]. exact IHp3.
 Qed.
 
 Corollary PatListVars_rename : forall l ρ, PatListVars (map (renamePat ρ) l) = PatListVars l.
 Proof.
-  induction l; intros; simpl; auto.
+  induction l as [|p l IHl]; intros ρ; simpl; auto.
   unfold PatListVars in *; simpl. rewrite PatVars_rename, IHl. reflexivity.
 Qed.
 
 Corollary PatListVars_subst : forall l ξ, PatListVars (map (substPat ξ) l) = PatListVars l.
 Proof.
-  induction l; intros; simpl; auto.
+  induction l as [|p l IHl]; intros ξ; simpl; auto.
   unfold PatListVars in *; simpl. rewrite PatVars_subst, IHl. reflexivity.
 Qed.
 
@@ -1052,8 +1058,8 @@ Proof.
     - apply H.
   * simpl. rewrite map_map. erewrite map_ext_Forall.
     - reflexivity.
-    - eapply Forall_impl. 2: apply H. destruct a; simpl. intro. inversion H0.
-      by rewrite H2, H3.
+    - eapply Forall_impl. 2: apply H. intros [v1 v2] Heq. simpl in *.
+      injection Heq as Hv1 Hv2. by rewrite Hv1, Hv2.
   * auto.
   * auto. destruct n. auto.
   * simpl. rewrite map_map. erewrite map_ext_Forall with (g := (fun '(i, ls, x) =>
@@ -1073,7 +1079,7 @@ Proof.
   * simpl. rewrite map_map. erewrite map_ext_Forall.
     - reflexivity.
     - eapply Forall_impl. 2: apply H.
-      destruct a. intros. inversion H0. simpl. by rewrite H2, H3.
+      intros [e1 e2] Heq. simpl in *. injection Heq as He1 He2. by rewrite He1, He2.
   * simpl. rewrite H, H0. rewrite map_map. erewrite map_ext_Forall with (g := (fun x : Exp => x.[ξ ∘ σ])).
     - reflexivity.
     - apply H1.
@@ -1086,8 +1092,8 @@ Proof.
   * simpl. rewrite map_map. erewrite map_ext_Forall.
     - rewrite H. reflexivity.
     - eapply Forall_impl. 2: apply H0.
-      intros. destruct a, p. inv H1. rewrite map_map, H3.
-      rewrite PatListVars_subst. by rewrite H4, H5.
+      intros [[lp x] y] Heq. injection Heq as Hlp Hx Hy. rewrite map_map, Hlp.
+      rewrite PatListVars_subst. by rewrite Hx, Hy.
   * simpl. rewrite H. rewrite <- renn_up. rewrite <- uprenn_subst_upn. rewrite H0. reflexivity.
   * simpl. rewrite H. rewrite H0. reflexivity.
   * simpl. rewrite map_map. erewrite map_ext_Forall with (g := (fun '(n, x) => (n, x.[upn (Datatypes.length l + n) (ξ ∘ σ)]))).
@@ -1109,13 +1115,13 @@ Proof.
     - apply H.
   * simpl. rewrite map_map. erewrite map_ext_Forall.
     - reflexivity.
-    - eapply Forall_impl. 2: apply H. destruct a; simpl. intro. inversion H0.
+    - eapply Forall_impl. 2: apply H. intros [p1 p2] [Hp1 Hp2].
       simpl in *.
-      by rewrite H1, H2.
+      by rewrite Hp1, Hp2.
   * simpl. rewrite map_map. erewrite map_ext_Forall.
     - reflexivity.
     - eapply Forall_impl. 2: apply H.
-      destruct a; intros [X Y]. simpl in *. by rewrite X, Y.
+      intros [] [Hval Hsize]. simpl in *. by rewrite Hval, Hsize.
   (* List *)
   * apply Forall_nil.
   * apply Forall_cons.
@@ -1139,20 +1145,20 @@ Proof.
     - simpl. specialize (H0 (upren σ) (up_subst ξ)).
     eapply Forall_impl in H0.
       + exact H0.
-      + destruct a. destruct p. rewrite length_map. rewrite length_map. intros. rewrite ren_up in H1. rewrite up_subst_S in H1. rewrite up_subst_S in H1. simpl in H1. f_equal. inversion H1. rewrite upren_subst_up in H3. rewrite up_subst_S in H3. simpl in H3. exact H3.
+      + intros [[i ls] x]. rewrite length_map. rewrite length_map. intros Hx. rewrite ren_up in Hx. rewrite up_subst_S in Hx. rewrite up_subst_S in Hx. simpl in Hx. f_equal. injection Hx as Hx. rewrite upren_subst_up in Hx. rewrite up_subst_S in Hx. simpl in Hx. exact Hx.
   * apply Forall_nil.
   * apply Forall_cons.
     - rewrite <- renn_up. rewrite <- uprenn_subst_upn. rewrite H0. rewrite H1.
       erewrite map_ext_Forall. 2: apply H. reflexivity.
-    - eapply Forall_impl. 2: apply H2. destruct a, p; intros X.
-      inversion X. by rewrite H4, H5, H6.
+    - eapply Forall_impl. 2: apply H2. intros [[lp x] y] Heq.
+      injection Heq as Hlp Hx Hy. by rewrite Hlp, Hx, Hy.
   * apply Forall_nil.
   * apply Forall_cons.
     - simpl. rewrite <- renn_up. rewrite <- uprenn_subst_upn. rewrite <- ren_up. rewrite <- upren_subst_up. rewrite H. rewrite length_map.  reflexivity.
     - simpl. specialize (H0 (upren σ) (up_subst ξ)).
     eapply Forall_impl in H0.
       + exact H0.
-      + destruct a. rewrite length_map. rewrite length_map. intros. rewrite ren_up in H1. rewrite up_subst_S in H1. rewrite up_subst_S in H1. simpl in H1. f_equal. inversion H1. rewrite upren_subst_up in H3. rewrite up_subst_S in H3. simpl in H3. exact H3.
+      + intros [n' x]. rewrite length_map. rewrite length_map. intros Hx. rewrite ren_up in Hx. rewrite up_subst_S in Hx. rewrite up_subst_S in Hx. simpl in Hx. f_equal. injection Hx as Hx. rewrite upren_subst_up in Hx. rewrite up_subst_S in Hx. simpl in Hx. exact Hx.
   * by constructor.
   * by constructor.
   * by constructor.
@@ -1167,13 +1173,13 @@ Qed.
 Lemma upren_comp : forall σ ρ,
   upren σ ∘ upren ρ = upren (σ ∘ ρ).
 Proof.
-  intros. unfold upren, "∘". extensionality n. destruct n; auto.
+  intros σ ρ. unfold upren, "∘". extensionality n. destruct n; auto.
 Qed.
 
 Corollary uprenn_comp : forall n σ ρ,
   uprenn n σ ∘ uprenn n ρ = uprenn n (σ ∘ ρ).
 Proof.
-  induction n; intros; auto. simpl. rewrite upren_comp, IHn. auto.
+  induction n as [|n IHn]; intros σ ρ; auto. simpl. rewrite upren_comp, IHn. auto.
 Qed.
 
 (**
@@ -1182,7 +1188,7 @@ Qed.
 Lemma upren_uprenn : forall n σ,
   upren (uprenn n σ) = uprenn n (upren σ).
 Proof.
-  intros. induction n.
+  intros n σ. induction n as [|n IHn].
   * simpl. reflexivity.
   * simpl. rewrite IHn. reflexivity.
 Qed.
@@ -1275,7 +1281,7 @@ Proof.
   * simpl. rewrite map_map.
   erewrite map_ext_Forall with (g := prod_map (renameVal (σ ∘ ρ)) (renameVal (σ ∘ ρ))).
     - reflexivity.
-    - eapply Forall_impl in H. exact H. destruct a; simpl; intros; eassumption.
+    - eapply Forall_impl in H. exact H. intros [v1 v2] Hv. simpl in *. exact Hv.
   * simpl. auto.
   * simpl. destruct n. auto.
   * simpl. rewrite map_map. rewrite length_map. erewrite map_ext_Forall with (g := (fun '(i, ls, x) =>
@@ -1298,7 +1304,7 @@ Proof.
   * simpl. rewrite map_map.
   erewrite map_ext_Forall with (g := prod_map (rename (σ ∘ ρ)) (rename (σ ∘ ρ))).
     - reflexivity.
-    - eapply Forall_impl in H. exact H. destruct a; simpl; intros; eassumption.
+    - eapply Forall_impl in H. exact H. intros [e1 e2] He. simpl in *. exact He.
   * simpl. rewrite H, H0. rewrite map_map.
   erewrite map_ext_Forall with (g := (fun x : Exp => rename (σ ∘ ρ) x)).
     - reflexivity.
@@ -1341,11 +1347,11 @@ Proof.
   * simpl. rewrite map_map. erewrite map_ext_Forall.
     - reflexivity.
     - specialize (H σ ρ). eapply Forall_impl in H. exact H.
-      destruct a; simpl; intros [Ha Hb]; simpl in Ha, Hb. rewrite Ha, Hb. reflexivity.
+      intros [p1 p2] [Hp1 Hp2]. simpl in *. rewrite Hp1, Hp2. reflexivity.
   * simpl. rewrite map_map. erewrite map_ext_Forall.
     - reflexivity.
     - specialize (H σ ρ). eapply Forall_impl in H. exact H.
-      destruct a; simpl; intros [Ha Hb]; simpl in Ha, Hb. rewrite Ha, Hb. reflexivity.
+      intros [] [Hval Hsize]. simpl in *. rewrite Hval, Hsize. reflexivity.
   (* List *)
   * apply Forall_nil.
   * apply Forall_cons.
@@ -1369,8 +1375,8 @@ Proof.
     - simpl. specialize (H0 (upren σ) (upren ρ)).
     eapply Forall_impl in H0.
       + exact H0.
-      + destruct a. destruct p. intros. f_equal. inversion H1.
-        do 3 rewrite upren_uprenn. rewrite <- upren_comp. exact H3.
+      + intros [[i ls] x] Hx. f_equal. injection Hx as Hx.
+        do 3 rewrite upren_uprenn. rewrite <- upren_comp. exact Hx.
   * apply Forall_nil.
   * apply Forall_cons.
     - simpl. rewrite (PatListVars_rename l ρ).
@@ -1385,8 +1391,8 @@ Proof.
     - simpl. specialize (H0 (upren σ) (upren ρ)).
     eapply Forall_impl in H0.
       + exact H0.
-      + do 2 rewrite length_map. destruct a. intros. f_equal. inversion H1.
-        do 3 rewrite upren_uprenn. rewrite <- upren_comp. exact H3.
+      + do 2 rewrite length_map. intros [n' x] Hx. f_equal. injection Hx as Hx.
+        do 3 rewrite upren_uprenn. rewrite <- upren_comp. exact Hx.
   * apply Forall_nil.
   * apply Forall_cons.
     - apply (H σ ρ).
@@ -1409,26 +1415,26 @@ Qed.
 Lemma subst_up_upren :
   forall σ ξ, ren (upren σ) >> up_subst ξ = up_subst (ren σ >> ξ).
 Proof.
-  intros. extensionality x. unfold upren, up_subst, ">>", shift.
+  intros σ ξ. extensionality x. unfold upren, up_subst, ">>", shift.
   destruct x; auto. destruct (ξ x) eqn:P; auto.
   (* pose proof renaming_is_subst. destruct a. destruct H0. *)
-  pose proof renaming_is_subst as [_ [_ [H1 _]]].
-  rewrite <- H1. rewrite <- H1.
+  pose proof renaming_is_subst as [_ [_ [Hren_subst _]]].
+  rewrite <- Hren_subst. rewrite <- Hren_subst.
   f_equiv.
   (*apply functional_extensionality.*)
   replace (fun n : nat => match n with
                        | 0 => 0
                        | S n' => S (σ n')
                        end) with (upren σ) by auto.
-  pose proof rename_comp as [_ [_ [H2 _]]].
-  rewrite H2. rewrite H2. f_equiv.
+  pose proof rename_comp as [_ [_ [Hren_comp _]]].
+  rewrite Hren_comp. rewrite Hren_comp. f_equiv.
   extensionality n. unfold "∘". destruct n; reflexivity.
 Qed.
 
 Lemma subst_upn_uprenn : forall n σ ξ,
   ren (uprenn n σ) >> upn n ξ = upn n (ren σ >> ξ).
 Proof.
-  induction n; intros; auto. simpl.
+  induction n as [|n IHn]; intros σ ξ; auto. simpl.
   rewrite subst_up_upren, IHn. auto.
 Qed.
 
@@ -1517,7 +1523,7 @@ Proof.
   * simpl. rewrite map_map.
     erewrite map_ext_Forall with (g := prod_map (substVal (ren σ >> ξ)) (substVal (ren σ >> ξ))).
     - reflexivity.
-    - eapply Forall_impl in H. exact H. destruct a; simpl; intros; eassumption.
+    - eapply Forall_impl in H. exact H. intros [v1 v2] Hv. simpl in *. exact Hv.
   * simpl. unfold ">>", ren. destruct (ξ n) eqn:P; auto.
   * simpl. unfold ">>", ren. destruct n. destruct (ξ n) eqn:P; auto.
   * simpl. rewrite map_map. rewrite length_map. erewrite map_ext_Forall with (g := (fun '(i, ls, x) =>
@@ -1539,7 +1545,7 @@ Proof.
   * simpl. rewrite map_map.
     erewrite map_ext_Forall with (g := prod_map (subst (ren σ >> ξ)) (subst (ren σ >> ξ))).
       - reflexivity.
-      - eapply Forall_impl in H. exact H. destruct a; simpl; intros; eassumption.
+      - eapply Forall_impl in H. exact H. intros [e1 e2] He. simpl in *. exact He.
   * simpl. rewrite H, H0. rewrite map_map.
     erewrite map_ext_Forall with (g := (fun x : Exp => x.[ren σ >> ξ])).
       - reflexivity.
@@ -1583,11 +1589,11 @@ Proof.
   * simpl. rewrite map_map. erewrite map_ext_Forall.
     - reflexivity.
     - specialize (H ξ σ). eapply Forall_impl in H. exact H.
-      destruct a; simpl; intros [Ha Hb]; simpl in Ha, Hb. rewrite Ha, Hb. reflexivity.
+      intros [p1 p2] [Hp1 Hp2]. simpl in *. rewrite Hp1, Hp2. reflexivity.
   * simpl. rewrite map_map. erewrite map_ext_Forall.
     - reflexivity.
     - specialize (H ξ σ). eapply Forall_impl in H. exact H.
-      destruct a; simpl; intros [Ha Hb]; simpl in Ha, Hb. rewrite Ha, Hb. reflexivity.
+      intros [] [Hval Hsize]. simpl in *. rewrite Hval, Hsize. reflexivity.
   (* List *)
   * apply Forall_nil.
   * apply Forall_cons.
@@ -1612,10 +1618,10 @@ Proof.
     - simpl. specialize (H0 (up_subst ξ) (upren σ)).
     eapply Forall_impl in H0.
       + exact H0.
-      + destruct a. destruct p. intros. f_equal. inversion H1.
-        rewrite ren_up in H3 at 1. rewrite up_subst_S in H3. simpl in H3.
-        rewrite up_subst_S in H3. simpl in H3. rewrite subst_up_upren in H3.
-        rewrite up_subst_S in H3. simpl in H3. exact H3.
+      + intros [[i ls] x] Hx. f_equal. injection Hx as Hx.
+        rewrite ren_up in Hx at 1. rewrite up_subst_S in Hx. simpl in Hx.
+        rewrite up_subst_S in Hx. simpl in Hx. rewrite subst_up_upren in Hx.
+        rewrite up_subst_S in Hx. simpl in Hx. exact Hx.
   * apply Forall_nil.
   * apply Forall_cons.
     - simpl. rewrite (PatListVars_subst l ξ).
@@ -1631,11 +1637,11 @@ Proof.
     - simpl. specialize (H0 (up_subst ξ) (upren σ)).
     eapply Forall_impl in H0.
       + exact H0.
-      + destruct a. intros. f_equal. rewrite length_map. inversion H1.
-        rewrite ren_up in H3 at 1. rewrite up_subst_S in H3. simpl in H3.
-        rewrite up_subst_S in H3. simpl in H3. rewrite subst_up_upren in H3.
-        rewrite up_subst_S in H3. simpl in H3.
-        rewrite length_map in H3. exact H3.
+      + intros [n' x] Hx. f_equal. rewrite length_map. injection Hx as Hx.
+        rewrite ren_up in Hx at 1. rewrite up_subst_S in Hx. simpl in Hx.
+        rewrite up_subst_S in Hx. simpl in Hx. rewrite subst_up_upren in Hx.
+        rewrite up_subst_S in Hx. simpl in Hx.
+        rewrite length_map in Hx. exact Hx.
   * apply Forall_nil.
   * apply Forall_cons.
     - apply (H ξ σ).
@@ -1673,7 +1679,7 @@ Qed.
 Corollary upn_comp : forall n ξ η,
   upn n ξ >> upn n η = upn n (ξ >> η).
 Proof.
-  induction n; intros; auto. simpl. rewrite <- IHn, up_comp. auto.
+  induction n as [|n IHn]; intros ξ η; auto. simpl. rewrite <- IHn, up_comp. auto.
 Qed.
 
 (**
@@ -1741,7 +1747,7 @@ Proof.
   * simpl. rewrite map_map.
     erewrite map_ext_Forall with (g := prod_map (substVal (η >> ξ)) (substVal (η >> ξ))).
     - reflexivity.
-    - eapply Forall_impl in H. exact H. destruct a; simpl; intros; eassumption.
+    - eapply Forall_impl in H. exact H. intros [v1 v2] Hv. simpl in *. exact Hv.
   * simpl. unfold ">>", ren. destruct (ξ n) eqn:P; auto.
   * simpl. unfold ">>", ren. destruct n. destruct (ξ n) eqn:P; auto.
   * simpl. rewrite map_map. rewrite length_map.
@@ -1763,7 +1769,7 @@ Proof.
   * simpl. rewrite map_map.
     erewrite map_ext_Forall with (g := prod_map (subst (η >> ξ)) (subst (η >> ξ))).
       - reflexivity.
-      - eapply Forall_impl in H. exact H. destruct a; simpl; intros; eassumption.
+      - eapply Forall_impl in H. exact H. intros [e1 e2] He. simpl in *. exact He.
   * simpl. rewrite H, H0. rewrite map_map.
     erewrite map_ext_Forall with (g := (fun x : Exp => x.[η >> ξ])).
       - reflexivity.
@@ -1805,11 +1811,11 @@ Proof.
   * simpl. rewrite map_map. erewrite map_ext_Forall.
     - reflexivity.
     - specialize (H ξ η). eapply Forall_impl in H. exact H.
-      destruct a; simpl; intros [Ha Hb]; simpl in Ha, Hb. rewrite Ha, Hb. reflexivity.
+      intros [p1 p2] [Hp1 Hp2]. simpl in *. rewrite Hp1, Hp2. reflexivity.
   * simpl. rewrite map_map. erewrite map_ext_Forall.
     - reflexivity.
     - specialize (H ξ η). eapply Forall_impl in H. exact H.
-      destruct a; simpl; intros [Ha Hb]; simpl in Ha, Hb. rewrite Ha, Hb. reflexivity.
+      intros [] [Hval Hsize]. simpl in *. rewrite Hval, Hsize. reflexivity.
   (* List *)
   * apply Forall_nil.
   * apply Forall_cons.
@@ -1833,9 +1839,9 @@ Proof.
     - simpl. specialize (H0 (up_subst ξ) (up_subst η)).
     eapply Forall_impl in H0.
       + exact H0.
-      + destruct a. destruct p. intros. f_equal. inversion H1.
-        do 2 rewrite up_subst_S in H3. simpl in H3.
-        rewrite (upn_comp 1) in H3. simpl in H3. rewrite up_subst_S in H3. simpl in H3. exact H3.
+      + intros [[i ls] x] Hx. f_equal. injection Hx as Hx.
+        do 2 rewrite up_subst_S in Hx. simpl in Hx.
+        rewrite (upn_comp 1) in Hx. simpl in Hx. rewrite up_subst_S in Hx. simpl in Hx. exact Hx.
   * apply Forall_nil.
   * apply Forall_cons.
     - simpl. rewrite (PatListVars_subst l ξ).
@@ -1850,9 +1856,9 @@ Proof.
     - simpl. specialize (H0 (up_subst ξ) (up_subst η)).
     eapply Forall_impl in H0.
       + exact H0.
-      + destruct a. do 2 rewrite length_map. intros. f_equal.  inversion H1.
-        do 2 rewrite up_subst_S in H3. simpl in H3.
-        rewrite (upn_comp 1) in H3. simpl in H3. rewrite up_subst_S in H3. simpl in H3. exact H3.
+      + intros [n' x]. do 2 rewrite length_map. intros Hx. f_equal. injection Hx as Hx.
+        do 2 rewrite up_subst_S in Hx. simpl in Hx.
+        rewrite (upn_comp 1) in Hx. simpl in Hx. rewrite up_subst_S in Hx. simpl in Hx. exact Hx.
   * apply Forall_nil.
   * apply Forall_cons.
     - apply (H ξ η).
@@ -1973,7 +1979,7 @@ Corollary substcomp_list_eq l ξ η n:
   n = length l ->
   list_subst l η >> upn n ξ = list_subst l (η >> ξ).
 Proof.
-  intros. subst. now apply substcomp_list.
+  intros Hn. subst. now apply substcomp_list.
 Qed.
 
 (**
@@ -1983,11 +1989,11 @@ Qed.
 Theorem list_subst_lt : forall n vals ξ, n < length vals ->
   list_subst vals ξ n = inl (nth n vals VNil).
 Proof.
-  induction n; intros; destruct vals.
-  * inversion H.
+  induction n as [|n IHn]; intros vals ξ Hlt; destruct vals as [|v vals].
+  * inversion Hlt.
   * simpl. auto.
-  * inversion H.
-  * simpl in H. apply Nat.succ_lt_mono in H. eapply IHn in H. simpl. exact H.
+  * inversion Hlt.
+  * simpl in Hlt. apply Nat.succ_lt_mono in Hlt. eapply IHn in Hlt. simpl. exact Hlt.
 Qed.
 
 (**
@@ -1996,11 +2002,11 @@ Qed.
 Theorem list_subst_ge : forall n vals ξ, n >= length vals ->
   list_subst vals ξ n = ξ (n - length vals).
 Proof.
-  induction n; intros; destruct vals.
+  induction n as [|n IHn]; intros vals ξ Hge; destruct vals as [|v vals].
   * simpl. auto.
-  * inversion H.
+  * inversion Hge.
   * cbn. auto.
-  * simpl in H. apply le_S_n in H. eapply IHn in H. simpl. exact H.
+  * simpl in Hge. apply le_S_n in Hge. eapply IHn in Hge. simpl. exact Hge.
 Qed.
 
 (**
@@ -2011,7 +2017,7 @@ Corollary list_subst_get_possibilities : forall n vals ξ,
 \/
   list_subst vals ξ n = ξ (n - length vals) /\ n >= length vals.
 Proof.
-  intros. pose (Nat.lt_decidable n (length vals)). destruct d.
+  intros n vals ξ. destruct (Nat.lt_decidable n (length vals)) as [Hlt | Hge].
   * left. split. now apply list_subst_lt. auto.
   * right. split. apply list_subst_ge. lia. lia.
 Qed.
@@ -2039,7 +2045,7 @@ Qed.
 Corollary subst_list_extend : forall n ξ vals, length vals = n ->
   (list_subst vals idsubst) >> (upn n ξ) = list_subst vals ξ.
 Proof.
-  intros. rewrite substcomp_list_eq; auto.
+  intros n ξ vals Hlen. rewrite substcomp_list_eq; auto.
   now rewrite substcomp_id_l.
 Qed.
 
@@ -2053,7 +2059,7 @@ Lemma subst_ren_scons : forall (ξ : Substitution) e,
   ξ 0 = inl e ->
   (e .: ξ ∘ (fun n : nat => n + 1)) = ξ.
 Proof.
-  intros. extensionality x. unfold "∘", scons. destruct x; auto.
+  intros ξ e He. extensionality x. unfold "∘", scons. destruct x; auto.
   rewrite Nat.add_comm. reflexivity.
 Qed.
 
@@ -2090,16 +2096,16 @@ Lemma rename_upn_list_subst :
   forall m ξ vals, length vals = m ->
     (list_subst vals idsubst >> upn m ξ ) >> ren (fun n => m + n) = ξ.
 Proof.
-  intros.
-  rewrite (subst_list_extend m ξ vals H).
-  generalize dependent vals. induction m; intros; cbn.
-  - replace (ren (fun n => n)) with idsubst by auto. apply length_zero_iff_nil in H.
+  intros m ξ vals Hlen.
+  rewrite (subst_list_extend m ξ vals Hlen).
+  generalize dependent vals. induction m as [|m IHm]; intros vals Hlen; cbn.
+  - replace (ren (fun n => n)) with idsubst by auto. apply length_zero_iff_nil in Hlen.
     subst. cbn. now rewrite substcomp_id_r.
-  - assert (length vals = S m) by auto.
-    apply eq_sym, element_exist in H as [x0 [xs H1]]. subst. inversion H0.
+  - assert (length vals = S m) as Hlen' by auto.
+    apply eq_sym, element_exist in Hlen as [x0 [xs Hvals]]. subst. inversion Hlen' as [Hxs].
     replace (list_subst (x0 :: xs) ξ) with (x0 .: list_subst xs ξ) by auto.
-    specialize (IHm xs H1).
-    erewrite H1.
+    specialize (IHm xs Hxs).
+    erewrite Hxs.
     replace (fun n : nat => S (m + n)) with (S ∘ fun n => m + n) by reflexivity.
     now rewrite ren_scons.
 Qed.
@@ -2230,10 +2236,10 @@ Lemma map_varsFrom : forall m n l,
   map (fun x => x.[list_subst l idsubst]ᵥ) (varsFrom n m) =
   firstn m (skipn n l).
 Proof.
-  induction m; intros; simpl; auto.
+  induction m as [|m IHm]; intros n l Hlen; simpl; auto.
   rewrite list_subst_lt. 2: lia. simpl.
   rewrite (IHm (S n) l ltac:(lia)).
-  destruct l. simpl in H. lia.
+  destruct l as [|v l]. simpl in Hlen. lia.
   rewrite (skipn_S n _ VNil); auto. simpl in *; lia.
 Qed.
 
@@ -2259,21 +2265,22 @@ Definition default_subst v : Substitution := fun _ => inl v.
 Lemma upn_inl_eq_1 :
   forall n x v ξ, upn n ξ x = inl v -> ξ (x - n) = inl (renameVal (fun m => m - n) v).
 Proof.
-  induction n; intros; cbn in *. rewrite Nat.sub_0_r.
+  induction n as [|n IHn]; intros x v ξ Hx; cbn in *. rewrite Nat.sub_0_r.
   replace (fun m => _) with (id : nat -> nat). 2: extensionality y; unfold id; lia.
   now rewrite (proj1 (proj2 (proj2 idrenaming_is_id))).
-  destruct x; inv H. simpl. unfold Manipulation.shift in H1. break_match_hyp; inv H1.
-  apply IHn in Heqs. rewrite Heqs. f_equal.
+  destruct x as [|x]; simpl in Hx; [discriminate|].
+  unfold Manipulation.shift in Hx. destruct (upn n ξ x) as [v'|] eqn:Hv'; inv Hx.
+  apply IHn in Hv'. simpl. rewrite Hv'. f_equal.
   rewrite (proj1 (proj2 (proj2 rename_comp))). f_equal.
 Qed.
 
 Lemma upn_inl_eq_2 :
   forall n x v ξ, ξ x = inl v -> upn n ξ (x + n) = inl (renameVal (fun m => m + n) v).
 Proof.
-  induction n; intros; cbn in *.
+  induction n as [|n IHn]; intros x v ξ Hx; cbn in *.
   rewrite Nat.add_0_r. replace (fun m => _) with (id : nat -> nat). 2: extensionality y; unfold id; lia. now rewrite (proj1 (proj2 (proj2 idrenaming_is_id))).
-  apply IHn in H.
-  rewrite <- plus_n_Sm. simpl. unfold Manipulation.shift. rewrite H. f_equal.
+  apply IHn in Hx.
+  rewrite <- plus_n_Sm. simpl. unfold Manipulation.shift. rewrite Hx. f_equal.
   rewrite (proj1 (proj2 (proj2 rename_comp))). f_equal.
   extensionality y. unfold "∘". lia.
 Qed.
@@ -2282,9 +2289,9 @@ Lemma upn_Var : forall (Γ : nat) (ξ : Substitution) (v : nat),
     v < Γ -> upn Γ ξ v = inr v.
 Proof.
   intros Γ ξ.
-  induction Γ;
-    intros.
-  + inversion H.
+  induction Γ as [|Γ IHΓ];
+    intros v Hv.
+  + inversion Hv.
   + simpl. destruct v.
     * simpl. auto.
     * simpl. unfold shift. rewrite IHΓ. 2: lia. auto.

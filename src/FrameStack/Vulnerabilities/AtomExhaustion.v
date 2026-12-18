@@ -233,10 +233,8 @@ Proof.
                 rewrite H4; clear H4.
                 assert ({[x]} ## (mk_atom_set l ∖ s0)). { set_solver. }
                 rewrite (size_union _ _ H4), size_singleton. clear H4.
-                remember (Init.Nat.pred (n - size (mk_atom_set l ∖ s0))) as sz1.
-                remember (n - (1 + size (mk_atom_set l ∖ s0))) as sz2.
-                clear - H2 Heqsz1 Heqsz2. assert (sz1 = sz2).
-                { subst. lia. } rewrite <- H. assumption.
+                by replace (n - (1 + size (mk_atom_set l ∖ s0)))
+                  with (pred (n - size (mk_atom_set l ∖ s0))) by lia.
         }
         all: assert (s <> AtomCreation);
           [subst;discriminate|subst];
@@ -352,24 +350,8 @@ Corollary GALNUA_multistep_rev_alt:
 ->
   generates_at_least_n_unique_atoms fs r avs n.
 Proof.
-  intros. destruct H.
-  destruct (decide (size (mk_atom_set l ∖ avs) <= n)).
-  { assert (exists m, n = m + size (mk_atom_set l ∖ avs)).
-    { clear - l0. exists (n - size (mk_atom_set l ∖ avs)). lia. }
-    destruct H1. subst.
-    eapply GALNUA_multistep_rev. 
-    + exists x. eassumption.
-    + assert (x0 + size (mk_atom_set l ∖ avs) -
-        size (mk_atom_set l ∖ avs) = x0). { lia. }
-      rewrite H1 in H0. assumption. }
-  { assert (n - size (mk_atom_set l ∖ avs) = 0). { lia. }
-    rewrite H1 in *. clear H1.
-    assert (exists m, n = size (mk_atom_set l ∖ avs) - m).
-    { clear - n0. exists (size (mk_atom_set l ∖ avs) - n). lia. }
-    destruct H1; subst.
-    apply GALNUA_gen_many_less with (n := 0 + size (mk_atom_set l ∖ avs)).
-    + eapply GALNUA_multistep_rev; [exists x|]; eassumption.
-    + clear - n0. lia. }
+  intros fs r fs' r' l Hsteps avs n Hgen.
+  eapply GALNUA_gen_many_less; [exact (GALNUA_multistep_rev _ _ _ _ _ Hsteps _ _ Hgen)|lia].
 Qed.
 
 (** * Equivalence of GALNUA and atom exhaustion *)
@@ -388,37 +370,37 @@ Proof.
     * assert (mk_atom_set [] = ∅). reflexivity. rewrite H.
       assert (∅ ∖ s = ∅). { set_solver. }
       rewrite H0, size_empty. lia.
-  - destruct IHgenerates_at_least_n_unique_atoms.
-    do 4 destruct H1. destruct l.
-    * do 2 eexists. exists (s0::x1). split.
-      + exists (S x2). eapply SubstSemanticsLabeled.step_trans.
-        eassumption. apply H1. auto.
+  - destruct IHgenerates_at_least_n_unique_atoms as (fs'' & r'' & l' & [k Hk] & Hsize).
+    destruct l.
+    * do 2 eexists. exists (s0::l'). split.
+      + exists (S k). eapply SubstSemanticsLabeled.step_trans.
+        eassumption. apply Hk. auto.
       + destruct s0. destruct s0 eqn:Hid.
         1-2: assert (s0 <> AtomCreation);
              [subst;discriminate|subst];
-             pose proof (mk_atom_set_unfit2 _ H3 l x1);
-             rewrite H4; assumption.
+             pose proof (mk_atom_set_unfit2 _ H1 l l');
+             rewrite H2; assumption.
         pose proof (side_effect_ac_value _ _ _ _ _ H).
-        destruct H3; subst. rewrite mk_atom_set_union.
-        clear - H2.
-        assert (size (mk_atom_set x1 ∖ s) ≤
-          size (({[x3]} ∪ mk_atom_set x1) ∖ s)).
+        destruct H1; subst. rewrite mk_atom_set_union.
+        clear - Hsize.
+        assert (size (mk_atom_set l' ∖ s) ≤
+          size (({[x]} ∪ mk_atom_set l') ∖ s)).
         { apply subseteq_size. set_solver. } lia.
-    * do 2 eexists. exists x1. split.
-      + exists (S x2). eapply SubstSemanticsLabeled.step_trans.
-        eassumption. apply H1. auto.
+    * do 2 eexists. exists l'. split.
+      + exists (S k). eapply SubstSemanticsLabeled.step_trans.
+        eassumption. apply Hk. auto.
       + assumption.
-  - destruct IHgenerates_at_least_n_unique_atoms.
-    do 4 destruct H2. do 2 eexists.
-    exists ((AtomCreation, [VLit av])::x1). split.
-    + exists (S x2). eapply SubstSemanticsLabeled.step_trans.
-      eassumption. apply H2. auto.
+  - destruct IHgenerates_at_least_n_unique_atoms as (fs'' & r'' & l' & [k Hk] & Hsize).
+    do 2 eexists.
+    exists ((AtomCreation, [VLit av])::l'). split.
+    + exists (S k). eapply SubstSemanticsLabeled.step_trans.
+      eassumption. apply Hk. auto.
     + rewrite mk_atom_set_union.
-      assert (({[av]} ∪ mk_atom_set x1) ∖ s =
-        ({[av]} ∪ (mk_atom_set x1 ∖ s))). { set_solver. }
-      rewrite H4. clear H4. rewrite size_union_alt, size_singleton.
-      assert (mk_atom_set x1 ∖ s ∖ {[av]} = mk_atom_set x1 ∖ ({[av]} ∪ s)).
-      { set_solver. } rewrite H4. clear - H3. lia.
+      assert (({[av]} ∪ mk_atom_set l') ∖ s =
+        ({[av]} ∪ (mk_atom_set l' ∖ s))). { set_solver. }
+      rewrite H2. clear H2. rewrite size_union_alt, size_singleton.
+      assert (mk_atom_set l' ∖ s ∖ {[av]} = mk_atom_set l' ∖ ({[av]} ∪ s)).
+      { set_solver. } rewrite H2. clear - Hsize. lia.
 Qed.
 
 (** Soundness of GALNUA for `atom_exhaustion_aux`. *)
@@ -426,11 +408,9 @@ Corollary soundness_helper2 : forall atom_limit fs r avs,
   generates_at_least_n_unique_atoms fs r avs (atom_limit - size (avs) + 1) ->
   atom_exhaustion_aux fs r avs atom_limit.
 Proof.
-  intros.
-  apply soundness_helper1 in H.
-  do 5 destruct H. do 3 eexists. split.
-  - eexists. eassumption.
-  - assumption.
+  intros atom_limit fs r avs H.
+  apply soundness_helper1 in H as (fs' & r' & l & Hsteps & Hsize).
+  by exists fs', r', l.
 Qed.
 
 (** Completeness of GALNUA for `atom_exhaustion_aux`. *)
@@ -439,13 +419,10 @@ Lemma completeness_helper (fs: FrameStack) (r: Redex) (avs: gset string) (atom_l
 ->
   generates_at_least_n_unique_atoms fs r avs (atom_limit - size (avs) + 1).
 Proof.
-  unfold atom_exhaustion_aux.
-  intros. do 4 destruct H.
-  eapply GALNUA_multistep_rev_alt.
-  + eassumption.
-  + remember (atom_limit - size (avs)) as s. clear Heqs.
-    assert (s + 1 - size (mk_atom_set x1 ∖ avs) = 0). { lia. }
-    rewrite H1. apply generates_terminal.
+  intros (fs' & r' & l & Hsteps & Hsize).
+  eapply GALNUA_multistep_rev_alt; [exact Hsteps|].
+  replace (atom_limit - size avs + 1 - size (mk_atom_set l ∖ avs)) with 0 by lia.
+  apply generates_terminal.
 Qed.
 
 (** Soundness: if `e` generates more than `atom_limit` new atoms, then it is
@@ -455,9 +432,9 @@ Theorem soundness (e: Exp) (atom_limit: nat):
 ->
   atom_exhaustion e atom_limit.
 Proof.
-  assert (atom_limit + 1 = atom_limit - size(∅:gset string) + 1).
-  { rewrite size_empty. lia. } rewrite H. clear H.
-  unfold atom_exhaustion. apply soundness_helper2.
+  replace (atom_limit + 1) with (atom_limit - size (∅ : gset string) + 1)
+    by (rewrite size_empty; lia).
+  apply soundness_helper2.
 Qed.
 
 (** Completeness: if `e` is vulnerable to atom exhaustion, then it generates
@@ -467,9 +444,8 @@ Theorem completeness (e: Exp) (atom_limit: nat):
 ->
   generates_at_least_n_unique_atoms [] e ∅ (atom_limit + 1).
 Proof.
-  unfold atom_exhaustion.
-  assert (atom_limit + 1 = atom_limit - size(∅:gset string) + 1).
-  { rewrite size_empty. lia. } rewrite H. clear H.
+  replace (atom_limit + 1) with (atom_limit - size (∅ : gset string) + 1)
+    by (rewrite size_empty; lia).
   apply completeness_helper.
 Qed.
 

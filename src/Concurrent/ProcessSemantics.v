@@ -3,7 +3,7 @@
   the formalisation of processes, and how a process reacts to a concurrent
   action. This work is partially based on a related [formalisation in Isabelle](https://dl.acm.org/doi/10.1145/3123569.3123576).
 *)
-From CoreErlang Require Export StrictEqualities.
+From CoreErlang Require Export StrictEqualities ScopingLemmas.
 From CoreErlang.FrameStack Require Export SubstSemantics.
 From CoreErlang.FrameStack Require Import SubstSemanticsLemmas.
 From CoreErlang.Concurrent Require Export PIDRenaming.
@@ -193,108 +193,34 @@ Lemma EReceive_scope :
   EXP Γ ⊢ EReceive l time r.
 Proof.
   intros l time r Γ Hl Ht Hr.
-  (* first, the shifted arguments are scoped under the binders of the expansion *)
   pose proof ren_preserves_scope as [Hexp [_ [_ Hpat]]].
   assert (forall n, RENSCOPE Γ ⊢ Nat.add n ∷ n + Γ) as Hshift.
   { intros n x Hx. lia. }
-  assert (Forall (fun '(pl, g, e) =>
-    Forall (PatScoped (3 + Γ)) pl /\
-    EXP PatListVars pl + (3 + Γ) ⊢ g /\ EXP PatListVars pl + (3 + Γ) ⊢ e)
-    (rename_clauses (Nat.add 3) l)) as H.
-  {
-    unfold rename_clauses. rewrite Forall_map.
-    eapply Forall_impl; [exact Hl|].
-    intros [[pl g] e] (Hp & Hg & He). cbn.
-    rewrite PatListVars_rename.
-    split; [|split].
-    - rewrite Forall_map. eapply Forall_impl; [exact Hp|].
-      intros p Hp'. apply (proj1 (Hpat p Γ) Hp'), (Hshift 3).
-    - apply (proj1 (Hexp g _) Hg). apply uprenn_scope, (Hshift 3).
-    - apply (proj1 (Hexp e _) He). apply uprenn_scope, (Hshift 3).
-  }
-  assert (EXP 3 + Γ ⊢ rename (Nat.add 3) time) as H0.
+  assert (EXP 3 + Γ ⊢ rename (Nat.add 3) time) as Ht'.
   { apply (proj1 (Hexp time Γ) Ht), (Hshift 3). }
-  assert (EXP 4 + Γ ⊢ rename (Nat.add 4) r) as H1.
+  assert (EXP 4 + Γ ⊢ rename (Nat.add 4) r) as Hr'.
   { apply (proj1 (Hexp r Γ) Hr), (Hshift 4). }
-  (* then, the expansion itself is scoped *)
-  unfold EReceive. revert H H0 H1.
-  generalize (rename_clauses (Nat.add 3) l) (rename (Nat.add 3) time) (rename (Nat.add 4) r).
-  clear l time r Hl Ht Hr Hexp Hpat Hshift.
-  intros l time r H H0 H1.
-  repeat scope_solver_step.
-  1: scope_solver.
-  1-3: lia.
-  scope_solver.
-  1, 5: lia.
-  4: scope_solver.
-  all: intros; simpl in *; rewrite length_app, length_map in H2; simpl in H2;
-  assert (i < length l \/ i = length l) as X by lia; destruct X.
-  (* guards *)
-  {
-    rewrite indexed_to_forall with (def := ([], ˝VNil, ˝VNil)) in H.
-    apply H in H3 as H'.
-    repeat rewrite map_app. repeat rewrite map_map. simpl.
-    rewrite app_nth1. 2: by rewrite length_map.
-    rewrite app_nth1. 2: by rewrite length_map.
-    rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
-    setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
-    destruct nth, p. cbn. apply H'.
-  }
-  (* last guard *)
-  {
-    rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
-    setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
-    subst. erewrite <- length_map. rewrite nth_middle. cbn. scope_solver.
-  }
-  (* bodies *)
-  {
-    rewrite indexed_to_forall with (def := ([], ˝VNil, ˝VNil)) in H.
-    apply H in H3 as H'.
-    repeat rewrite map_app. repeat rewrite map_map. simpl.
-    rewrite app_nth1. 2: by rewrite length_map.
-    rewrite app_nth1. 2: by rewrite length_map.
-    setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
-    extract_map_fun F.
-    assert (° ESeq (° EPrimOp "remove_message" []) (˝VNil) = F ([], ˝VNil, ˝VNil)). {
-      by subst F.
-    }
-    erewrite (nth_indep (map F l) _ (° ESeq (° EPrimOp "remove_message" []) (˝ VNil))).
-    rewrite H4. rewrite map_nth. subst F.
-    destruct nth, p. cbn.
-    do 2 scope_solver_step.
-    1: scope_solver.
-    1: apply H'.
-    by rewrite length_map.
-  }
-  (* last body *)
-  {
-    rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
-    setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
-    subst. erewrite <- length_map. rewrite nth_middle. cbn. scope_solver.
-  }
-  (* patterns *)
-  {
-    rewrite map_app in H3 |- *.
-    rewrite app_nth1 in H3; [|by rewrite !length_map].
-    rewrite app_nth1; [|by rewrite !length_map].
-    assert (HLP : Forall (Forall (PatScoped (3 + Γ)))
-      (map (fst ∘ fst) (map (λ '(pl, g, e), (pl, g, ° ESeq (° EPrimOp "remove_message" []) e)) l))).
-    { rewrite map_map, Forall_map. eapply Forall_impl; [exact H|].
-      intros [[pl g] e] [Hp _]. cbn. exact Hp. }
-    rewrite Forall_nth in HLP.
-    pose proof (HLP i ltac:(rewrite !length_map; exact H4)) as HP.
-    rewrite Forall_nth in HP.
-    exact (HP j H3).
-  }
-  (* last pattern *)
-  {
-    rewrite map_app in H3 |- *.
-    rewrite app_nth2 in H3; [|by rewrite !length_map; lia].
-    rewrite app_nth2; [|by rewrite !length_map; lia].
-    rewrite !length_map, H4, Nat.sub_diag in H3 |- *.
-    cbn in *.
-    destruct j; [apply scoped_pvar | lia].
-  }
+  unfold EReceive.
+  apply scoped_letrec_Forall; [|scope_solver].
+  constructor; [|constructor]. cbn [length Nat.add].
+  do 2 constructor; [scope_solver|]. cbn [Nat.add].
+  apply scoped_case_Forall; [scope_solver|].
+  repeat apply Forall_cons_2; [| |constructor]; (split; [scope_solver|split; [scope_solver|]]).
+  * (* there is a message *)
+    apply scoped_case_Forall; [scope_solver|].
+    apply Forall_app. split.
+    - unfold rename_clauses. rewrite !Forall_map.
+      eapply Forall_impl; [exact Hl|].
+      intros [[pl g] e] (Hp & Hg & He). cbn. rewrite PatListVars_rename.
+      split; [|split].
+      + rewrite Forall_map. eapply Forall_impl; [exact Hp|].
+        intros p Hp'. apply (proj1 (Hpat p Γ) Hp'), (Hshift 3).
+      + apply (proj1 (Hexp g _) Hg). apply uprenn_scope, (Hshift 3).
+      + do 2 constructor; [scope_solver|].
+        apply (proj1 (Hexp e _) He). apply uprenn_scope, (Hshift 3).
+    - constructor; [|constructor]. split; [|split]; scope_solver.
+  * (* there is no message *)
+    cbn. scope_solver.
 Qed.
 
 (** * Process-local semantics *)
@@ -649,7 +575,7 @@ match p with
     links ∪
     flat_union usedPIDsVal mb.1 ∪
     flat_union usedPIDsVal mb.2
-| inr links => (* should links should be considered? - Definitely *)
+| inr links => (* should links be considered? - Definitely *)
     (* map_fold (fun k x acc => {[k]} ∪ usedPIDsVal x ∪ acc) ∅ links <- simple, but no support with theorems *)
     @union_set _ _ _ gsetPID_elem_of _ (map_to_set (fun k x => {[k]} ∪ usedPIDsVal x) links)
 end.
@@ -665,6 +591,95 @@ Ltac renamePIDPID_sym_case_match :=
 Ltac renamePIDPID_sym_case_match_hyp H :=
   unfold renamePIDPID_sym in H; repeat case_match; eqb_to_eq; subst; try lia.
 
+(** Swapping `from` and `to` agrees with renaming the PID `from` to `to` on PIDs
+    different from `to`. *)
+Lemma renamePIDPID_sym_neq :
+  forall from to ι,
+  ι <> to ->
+  renamePIDPID_sym from to ι = renamePIDPID from to ι.
+Proof.
+  unfold renamePIDPID_sym, renamePIDPID. intros.
+  case_match; auto. case_match; auto.
+  eqb_to_eq; congruence.
+Qed.
+
+(** Swapping the same two PIDs twice does nothing. *)
+Lemma renamePIDPID_sym_invol : forall p p' ι,
+  renamePIDPID_sym p p' (renamePIDPID_sym p p' ι) = ι.
+Proof. intros. renamePIDPID_sym_case_match. Qed.
+
+(** Looking up `ι` in a renamed dead process is the same as looking up the swapped
+    `ι` in the original one, and renaming the result. *)
+Lemma lookup_renamePIDDead : forall p p' (d : DeadProcess) ι,
+  (kmap (renamePIDPID_sym p p') (renamePIDVal p p' <$> d) : DeadProcess) !! ι =
+  renamePIDVal p p' <$> (d !! renamePIDPID_sym p p' ι).
+Proof.
+  intros. rewrite <- (renamePIDPID_sym_invol p p' ι) at 1.
+  setoid_rewrite lookup_kmap; auto. by setoid_rewrite lookup_fmap.
+Qed.
+
+(** The PIDs used by a dead process are its linked PIDs, and the PIDs used by the
+    exit reasons. *)
+Lemma elem_of_usedPIDsDeadProc : forall (d : DeadProcess) ι,
+  ι ∈ usedPIDsProc (inr d) <->
+  exists k v, d !! k = Some v /\ (ι = k \/ ι ∈ usedPIDsVal v).
+Proof.
+  intros d ι. cbn. unfold union_set. rewrite elem_of_union_list. split.
+  * intros (S & HS & Hι). apply elem_of_elements, elem_of_map_to_set in HS as (k & v & Hk & <-).
+    exists k, v. split; [exact Hk|]. set_solver.
+  * intros (k & v & Hk & Hι). exists ({[k]} ∪ usedPIDsVal v). split; [|set_solver].
+    apply elem_of_elements, elem_of_map_to_set. eauto.
+Qed.
+
+(** Renaming the elements of a set of PIDs one by one is `renamePIDSet`. *)
+Lemma set_map_renamePIDPID : forall p p' (S : gset PID),
+  set_map (renamePIDPID p p') S = renamePIDSet p p' S.
+Proof.
+  intros. apply set_eq. intros x. rewrite elem_of_map. unfold renamePIDSet, renamePIDPID.
+  split.
+  * intros (y & -> & Hy). case_match; eqb_to_eq; subst; destruct decide; set_solver.
+  * intros Hx. destruct (decide (p ∈ S)).
+    - apply elem_of_union in Hx as [Hx|Hx].
+      + exists p. rewrite Nat.eqb_refl. set_solver.
+      + exists x. case_match; eqb_to_eq; set_solver.
+    - exists x. case_match; eqb_to_eq; set_solver.
+Qed.
+
+(** `renamePIDSet` for singletons. *)
+Lemma renamePIDSet_singleton : forall p p' ι,
+  renamePIDSet p p' {[ι]} = {[renamePIDPID p p' ι]}.
+Proof. intros. rewrite <- set_map_renamePIDPID. apply set_map_singleton_L. Qed.
+
+(** Renaming the keys of the dead process that sends `v` to all `links` is the same
+    as renaming the links first, if the new PID is not linked. *)
+Lemma kmap_gset_to_gmap : forall p p' v (links : gset PID),
+  p' ∉ links ->
+  (kmap (renamePIDPID_sym p p') (gset_to_gmap v links) : DeadProcess) =
+  gset_to_gmap v (set_map (renamePIDPID p p') links).
+Proof.
+  intros p p' v links Hp'. apply map_eq. intros ι. apply option_eq. intros w.
+  setoid_rewrite lookup_kmap_Some; auto. setoid_rewrite lookup_gset_to_gmap_Some.
+  rewrite elem_of_map. split.
+  * intros (k & -> & Hk & <-). split; [|reflexivity]. exists k.
+    split; [|assumption]. apply renamePIDPID_sym_neq. set_solver.
+  * intros ((k & -> & Hk) & <-). exists k. split; [|by split].
+    symmetry. apply renamePIDPID_sym_neq. set_solver.
+Qed.
+
+(** Renaming commutes with removing a PID from a set, if the new PID is neither
+    in the set nor the removed PID. *)
+Lemma set_map_renamePIDPID_difference : forall p p' ι (S : gset PID),
+  p' ∉ S -> p' <> ι ->
+  set_map (renamePIDPID p p') (S ∖ {[ι]}) =
+  (set_map (renamePIDPID p p') S ∖ {[renamePIDPID p p' ι]} : gset PID).
+Proof.
+  intros p p' ι S HS Hι. apply set_eq. intros x.
+  rewrite elem_of_difference, !elem_of_map, elem_of_singleton. split.
+  * intros (y & -> & Hy). split; [set_solver|].
+    assert (y <> ι) by set_solver. assert (y <> p') by set_solver. renamePIDPID_case_match.
+  * intros ((y & -> & Hy) & Hne). exists y. split; [reflexivity|]. set_solver.
+Qed.
+
 (** Renaming a PID that does not occur in a process leaves the process
     unchanged; for dead processes, the new PID must not occur either, since
     their keys are swapped. *)
@@ -673,71 +688,21 @@ Corollary isNotUsed_renamePID_proc :
     to ∉ usedPIDsProc p -> (* needed for dead processes *)
     renamePIDProc from to p = p.
 Proof.
-  intros * H Hdead. destruct p; simpl.
-  * destruct l, p, p, p, m. simpl.
-    simpl in H. repeat apply not_elem_of_union in H as [H ?].
-    rewrite not_elem_of_flat_union in *.
-    rewrite isNotUsed_renamePID_red, isNotUsed_renamePID_stack; auto.
-    repeat f_equal.
-    1: unfold renamePIDMb; simpl; f_equal.
-    1-2: rewrite <- map_id; apply map_ext_in; intros; simpl.
-    1-2: rewrite isNotUsed_renamePID_val; apply list_elem_of_In in H4; set_solver.
-    apply set_eq; split; intros.
-    - apply elem_of_map in H4; destruct_hyps.
-      unfold renamePIDPID in H4; renamePIDPID_case_match_hyp H4.
-      congruence. assumption.
-    - apply elem_of_map. destruct (decide (x = from)).
-      + congruence.
-      + exists x. split. by renamePIDPID_case_match. assumption.
-  * f_equal.
-    apply map_eq. intros.
-    (* TODO: Lot of boiler plate, since stdpp is not quite easily extensible with
-       helper lemmas :(  *)
-    destruct (decide (i = from)). 2: destruct (decide (i = to)).
-    - subst.
-      replace from with (renamePIDPID_sym from to to) at 1 by  renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. simpl in *.
-      destruct (d !! to) eqn:P1. 2: destruct (d !! from) eqn:P2.
-      3: by setoid_rewrite P1; setoid_rewrite P2.
-      + exfalso. apply Hdead.
-        unfold union_set in *. apply elem_of_union_list.
-        exists ({[to]} ∪ usedPIDsVal v). split. 2: set_solver.
-        apply elem_of_elements. apply elem_of_map_to_set.
-        do 2 eexists. split. exact P1. reflexivity.
-      + exfalso. apply H.
-        unfold union_set in *. apply elem_of_union_list.
-        exists ({[from]} ∪ usedPIDsVal v). split. 2: set_solver.
-        apply elem_of_elements. apply elem_of_map_to_set.
-        do 2 eexists. split. exact P2. reflexivity.
-    - subst.
-      replace to with (renamePIDPID_sym from to from) at 1 by  renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. simpl in *.
-      destruct (d !! to) eqn:P1. 2: destruct (d !! from) eqn:P2.
-      3: by setoid_rewrite P1; setoid_rewrite P2.
-      + exfalso. apply Hdead.
-        unfold union_set in *. apply elem_of_union_list.
-        exists ({[to]} ∪ usedPIDsVal v). split. 2: set_solver.
-        apply elem_of_elements. apply elem_of_map_to_set.
-        do 2 eexists. split. exact P1. reflexivity.
-      + exfalso. apply H.
-        unfold union_set in *. apply elem_of_union_list.
-        exists ({[from]} ∪ usedPIDsVal v). split. 2: set_solver.
-        apply elem_of_elements. apply elem_of_map_to_set.
-        do 2 eexists. split. exact P2. reflexivity.
-    - replace i with (renamePIDPID_sym from to i) at 1 by  renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. simpl in *.
-      destruct (d !! i) eqn:P.
-      2: by setoid_rewrite P.
-      setoid_rewrite P. simpl. f_equal.
-      rewrite isNotUsed_renamePID_val; auto.
-      intro. apply H.
-      unfold union_set in *. apply elem_of_union_list.
-      exists ({[i]} ∪ usedPIDsVal v). split. 2: set_solver.
-      apply elem_of_elements. apply elem_of_map_to_set.
-      do 2 eexists. split. exact P. reflexivity.
+  intros [[[[[fs r] [old new]] links] flag]|d] from to Hfrom Hto.
+  * cbn in *. rewrite isNotUsed_renamePID_red, isNotUsed_renamePID_stack by set_solver.
+    rewrite set_map_renamePIDPID. unfold renamePIDSet. rewrite decide_False by set_solver.
+    unfold renamePIDMb. cbn.
+    assert (forall l, from ∉ flat_union usedPIDsVal l -> map (renamePIDVal from to) l = l) as Hvals. {
+      intros l Hl. pose proof (renamePID_agree_vals 0 0 from to 0 0 0 0 l (renamings_agree_unused _ _ _ Hl)) as HH.
+      rewrite !(map_id_ext (renamePIDVal 0 0)) in HH; auto using renamePID_id_val. }
+    rewrite !Hvals by set_solver. repeat f_equal. set_solver.
+  * cbn. f_equal. apply map_eq. intros ι. rewrite lookup_renamePIDDead.
+    rewrite elem_of_usedPIDsDeadProc in Hfrom, Hto.
+    assert (d !! from = None) as Hf by (apply eq_None_not_Some; intros [v Hv]; eauto 10).
+    assert (d !! to = None) as Ht by (apply eq_None_not_Some; intros [v Hv]; eauto 10).
+    renamePIDPID_sym_case_match; rewrite ?Hf, ?Ht; auto.
+    destruct (d !! ι) as [v|] eqn:Hv; setoid_rewrite Hv; [|done]. cbn. f_equal.
+    apply isNotUsed_renamePID_val. eauto 10.
 Qed.
 
 (** Renaming the PID `from` to `to` and then back restores a process in which `to`
@@ -745,78 +710,22 @@ Qed.
 Corollary double_renamePID_proc :
   forall p from to, to ∉ (usedPIDsProc p) -> renamePIDProc to from (renamePIDProc from to p) = p.
 Proof.
-  intros. destruct p; simpl.
-  * destruct l, p, p, p, m. simpl.
-    simpl in H. repeat apply not_elem_of_union in H as [H ?].
-    rewrite not_elem_of_flat_union in H0, H1.
-    rewrite double_renamePID_red, double_renamePID_stack; auto.
-    repeat f_equal.
-    1: unfold renamePIDMb; simpl; f_equal.
-    1-2: rewrite map_map, <- map_id; apply map_ext_in; intros; simpl.
-    1-2: rewrite double_renamePID_val; apply list_elem_of_In in H4; set_solver.
-    apply set_eq; split; intros.
-    - apply elem_of_map in H4; destruct_hyps.
-      apply elem_of_map in H5; destruct_hyps.
-      unfold renamePIDPID in H4, H5; renamePIDPID_case_match_hyp H4; auto.
-      congruence.
-    - apply elem_of_map. destruct (decide (x = from)).
-      + exists to. split. by renamePIDPID_case_match.
-        apply elem_of_map. exists from. split. by renamePIDPID_case_match. by subst.
-      + exists x. split. by renamePIDPID_case_match.
-        apply elem_of_map. exists x. split. by renamePIDPID_case_match. assumption.
-  * f_equal.
-    apply map_eq. intros.
-    (* TODO: Lot of boiler plate, since stdpp is not quite easily extensible with
-       helper lemmas :(  *)
-    destruct (decide (i = from)). 2: destruct (decide (i = to)).
-    - subst.
-      replace from with (renamePIDPID_sym to from to) at 1 by  renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. simpl in *.
-      replace to with (renamePIDPID_sym from to from) at 2 by  renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. simpl in *.
-      destruct (d !! from) eqn:P.
-      2: by setoid_rewrite P.
-      setoid_rewrite P. simpl.
-      rewrite double_renamePID_val. reflexivity.
-      intro. apply H.
-      unfold union_set in *. apply elem_of_union_list.
-      exists ({[from]} ∪ usedPIDsVal v). split. 2: set_solver.
-      apply elem_of_elements. apply elem_of_map_to_set.
-      do 2 eexists. split. exact P. reflexivity.
-    - subst.
-      replace to with (renamePIDPID_sym to from from) at 1 by  renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. simpl in *.
-      replace from with (renamePIDPID_sym from to to) at 2 by  renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. simpl in *.
-      destruct (d !! to) eqn:P.
-      2: by setoid_rewrite P.
-      setoid_rewrite P. simpl.
-      rewrite double_renamePID_val. reflexivity.
-      intro. apply H.
-      unfold union_set in *. apply elem_of_union_list.
-      exists ({[to]} ∪ usedPIDsVal v). split. 2: set_solver.
-      apply elem_of_elements. apply elem_of_map_to_set.
-      do 2 eexists. split. exact P. reflexivity.
-    - subst.
-      replace i with (renamePIDPID_sym to from i) at 1 by  renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. simpl in *.
-      replace i with (renamePIDPID_sym from to i) at 1 by  renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. simpl in *.
-      destruct (d !! i) eqn:P.
-      2: by setoid_rewrite P.
-      setoid_rewrite P. simpl.
-      rewrite double_renamePID_val. reflexivity.
-      intro. apply H.
-      unfold union_set in *. apply elem_of_union_list.
-      exists ({[i]} ∪ usedPIDsVal v). split. 2: set_solver.
-      apply elem_of_elements. apply elem_of_map_to_set.
-      do 2 eexists. split. exact P. reflexivity.
+  intros [[[[[fs r] [old new]] links] flag]|d] from to Hto.
+  * cbn in *. rewrite double_renamePID_red, double_renamePID_stack by set_solver.
+    rewrite !set_map_renamePIDPID.
+    unfold renamePIDMb. cbn.
+    assert (forall l, to ∉ flat_union usedPIDsVal l -> map (renamePIDVal to from) (map (renamePIDVal from to) l) = l) as Hvals. {
+      intros l Hl. pose proof (renamePID_agree_vals to from from to 0 0 0 0 l (renamings_agree_double _ _ _ Hl)) as HH.
+      rewrite !(map_id_ext (renamePIDVal 0 0)) in HH; auto using renamePID_id_val. }
+    rewrite !Hvals by set_solver. repeat f_equal.
+    assert (to ∉ links) by set_solver. clear -H. unfold renamePIDSet.
+    destruct (decide (to = from)); subst; repeat destruct decide; try set_solver.
+    all: apply set_eq; intros x; destruct (decide (x = from)); set_solver.
+  * cbn. f_equal. apply map_eq. intros ι. rewrite !lookup_renamePIDDead.
+    rewrite elem_of_usedPIDsDeadProc in Hto.
+    replace (renamePIDPID_sym from to (renamePIDPID_sym to from ι)) with ι by renamePIDPID_sym_case_match.
+    destruct (d !! ι) as [v|] eqn:Hv; setoid_rewrite Hv; [|done]. cbn. f_equal.
+    apply double_renamePID_val. eauto 10.
 Qed.
 
 (** Notation for PID renaming in processes *)
@@ -860,29 +769,6 @@ match a with
  | _ => ∅
 end.
 
-(** Renaming the PIDs of a list commutes with removing a PID from it, if the
-    new PID does not occur in the list. *)
-Lemma map_renamePIDPID_remove :
-  forall l x from to,
-    to ∉ l ->
-    x <> to ->
-    map (renamePIDPID from to) (remove Nat.eq_dec x l) = remove Nat.eq_dec (renamePIDPID from to x) (map (renamePIDPID from to) l).
-Proof.
-  induction l; intros; simpl; try reflexivity.
-  apply not_elem_of_cons in H as [H_1 H_2].
-  unfold renamePIDPID at 2 3.
-  destruct Nat.eq_dec.
-  - subst. break_match_goal.
-    + now apply IHl.
-    + congruence.
-  - break_match_goal.
-    + do 2 break_match_hyp; eqb_to_eq; subst; try congruence.
-    + do 2 break_match_hyp; eqb_to_eq; subst; try congruence.
-      -- simpl; rewrite IHl; now auto.
-      -- simpl; rewrite IHl; now auto.
-      -- simpl; rewrite IHl; now auto.
-Qed.
-
 (** PID renaming does not change the length of a Core Erlang list. *)
 Lemma len_renamePID :
   forall l from to, len l.⟦from ↦ to⟧ᵥ = len l.
@@ -909,7 +795,7 @@ Qed.
 (** PID renaming commutes with `recvNext`. *)
 Lemma recvNext_renamePID :
   forall mb from to,
-    option_map (renamePIDMb from to) (recvNext mb) = recvNext (renamePIDMb from to mb).
+    recvNext (renamePIDMb from to mb) = fmap (renamePIDMb from to) (recvNext mb).
 Proof.
   destruct mb. intros. simpl. destruct l0; try reflexivity.
   cbn. unfold renamePIDMb. simpl. f_equal.
@@ -940,17 +826,30 @@ Proof.
   unfold renamePIDPID_sym. intros. by rewrite Nat.eqb_refl.
 Qed.
 
-(** Swapping `from` and `to` agrees with renaming the PID `from` to `to` on PIDs
-    different from `to`. *)
-Lemma renamePIDPID_sym_neq :
-  forall from to ι,
-  ι <> to ->
-  renamePIDPID_sym from to ι = renamePIDPID from to ι.
-Proof.
-  unfold renamePIDPID_sym, renamePIDPID. intros.
-  case_match; auto. case_match; auto.
-  eqb_to_eq; congruence.
-Qed.
+(** Swapping `p` and `p'` maps `p'` to `p`. *)
+Lemma renamePIDPID_sym_r : forall p p', renamePIDPID_sym p p' p' = p.
+Proof. intros. renamePIDPID_sym_case_match. Qed.
+
+(** Swapping `p` and `p'` does not change the other PIDs. *)
+Lemma renamePIDPID_sym_other : forall p p' ι,
+  ι <> p -> ι <> p' -> renamePIDPID_sym p p' ι = ι.
+Proof. intros. renamePIDPID_sym_case_match. Qed.
+
+(** Swapping a PID with itself does not change anything. *)
+Lemma renamePIDPID_sym_id : forall p ι, renamePIDPID_sym p p ι = ι.
+Proof. intros. renamePIDPID_sym_case_match. Qed.
+
+(** Swapping is symmetric in the two PIDs. *)
+Lemma renamePIDPID_sym_comm : forall p p' ι,
+  renamePIDPID_sym p p' ι = renamePIDPID_sym p' p ι.
+Proof. intros. renamePIDPID_sym_case_match. Qed.
+
+(** Independent swaps commute. *)
+Lemma renamePIDPID_sym_swap : forall from1 from2 to1 to2 ι,
+  from1 <> from2 -> from1 <> to2 -> from2 <> to1 -> to1 <> to2 ->
+  renamePIDPID_sym from1 to1 (renamePIDPID_sym from2 to2 ι) =
+  renamePIDPID_sym from2 to2 (renamePIDPID_sym from1 to1 ι).
+Proof. intros. renamePIDPID_sym_case_match. Qed.
 
 (** PID renaming commutes with computing the exit reason of an exception. *)
 Lemma renamePID_make_exit_signal :
@@ -960,6 +859,24 @@ Lemma renamePID_make_exit_signal :
 Proof.
   destruct c; reflexivity.
 Qed.
+
+(** Only literals are renamed to literals. *)
+Lemma renamePIDVal_VLit : forall from to v l,
+  v.⟦from ↦ to⟧ᵥ = VLit l <-> v = VLit l.
+Proof.
+  intros. split; [|by intros ->].
+  destruct v; simpl; try discriminate; auto. by case_match.
+Qed.
+
+(** Renaming is injective on PIDs different from the new PID. *)
+Lemma renamePIDPID_neq : forall from to a b,
+  to <> a -> to <> b -> a <> b -> renamePIDPID from to a <> renamePIDPID from to b.
+Proof. intros. renamePIDPID_case_match. Qed.
+
+(** Renaming does not change the boolean value of literals. *)
+Lemma bool_from_lit_rename : forall from to v,
+  bool_from_lit v.⟦from ↦ to⟧ᵥ = bool_from_lit v.
+Proof. destruct v; simpl; auto. by case_match. Qed.
 
 Opaque mailboxPush.
 (** The process-local steps are preserved by renaming to a fresh PID (i.e.,
@@ -972,265 +889,64 @@ Theorem renamePID_is_preserved_local :
       renamePIDProc from to p -⌈renamePIDAct from to a⌉->
       renamePIDProc from to p'.
 Proof.
-  intros. inv H.
-  all: try now simpl; constructor.
-  * apply renamePID_is_preserved with (from := from) (to := to) in H2.
-    simpl. destruct mb. now constructor.
-  * simpl. rewrite mailboxPush_renamePID.
+  intros p p' a Hstep from to Ha Hp.
+  (* `kill`, `normal` and `infinity` are renamed only to themselves *)
+  pose proof (renamePIDVal_VLit from to) as Hlit.
+  assert (forall ι, (if from =? ι then VPid to else VPid ι) = VPid (renamePIDPID from to ι)) as HPid. {
+    intros. unfold renamePIDPID. rewrite Nat.eqb_sym. by case_match. }
+  inv Hstep; simpl in Ha, Hp; simpl;
+    rewrite ?HPid, ?set_map_union_L, ?set_map_singleton_L, ?mailboxPush_renamePID.
+  all: try by constructor.
+  * (* p_local *)
+    constructor. by apply renamePID_is_preserved.
+  * (* p_exit_drop *)
     constructor.
-  * simpl. constructor. destruct_or!; destruct_and!; subst; simpl in *.
-    - left. split; auto. split; auto.
-      unfold renamePIDPID. repeat break_match_goal; eqb_to_eq; subst; try lia.
-      1-2: set_solver.
-    - right. split; auto. 2: split; auto.
-      + intro.
-        apply elem_of_map in H2 as [x [P_1 P_2]].
-        unfold renamePIDPID in P_1. repeat break_match_hyp; eqb_to_eq; subst.
-        ** contradiction.
-        ** repeat apply not_elem_of_union in H1 as [H1 ?]. set_solver.
-        ** repeat apply not_elem_of_union in H1 as [H1 ?]. set_solver.
-        ** contradiction.
-      + unfold renamePIDPID. repeat break_match_goal; eqb_to_eq; subst; set_solver.
-  * simpl.
-    replace (inr _) with
-        (inr (gset_to_gmap (reason'.⟦ from ↦ to ⟧ᵥ) ((set_map (renamePIDPID from to) links) : gset PID)) : Process).
-    2: {
-      assert (to ∉ links) by set_solver.
-      assert (to ∉ usedPIDsVal reason) by set_solver.
-      clear -H H3.
-      f_equal. apply map_eq. intros.
-      rewrite lookup_gset_to_gmap. unfold guard. case_match; simpl.
-      * clear H0. apply elem_of_map in e; destruct_hyps.
-        subst. rewrite <- renamePIDPID_sym_neq by set_solver.
-        setoid_rewrite lookup_kmap; auto.
-        setoid_rewrite lookup_fmap.
-        rewrite lookup_gset_to_gmap. simpl.
-        unfold guard. case_match. 2: { clear H0. set_solver. }
-        reflexivity.
-      * clear H0.
-        destruct (decide (i = from)). 2: destruct (decide (i = to)).
-        - subst.
-          replace from with (renamePIDPID_sym from to to) at 1 by renamePIDPID_sym_case_match.
-          setoid_rewrite lookup_kmap; auto.
-          setoid_rewrite lookup_fmap.
-          rewrite lookup_gset_to_gmap. simpl.
-          unfold guard. case_match. 2: { clear H0. set_solver. }
-          by clear H0.
-        - subst.
-          replace to with (renamePIDPID_sym from to from) at 1 by renamePIDPID_sym_case_match.
-          setoid_rewrite lookup_kmap; auto.
-          setoid_rewrite lookup_fmap.
-          rewrite lookup_gset_to_gmap. simpl.
-          unfold guard. case_match. 2: { clear H0. set_solver. }
-          clear H0. exfalso. apply n. apply elem_of_map. exists from.
-          split. by renamePIDPID_case_match. assumption.
-        - assert (i ∉ links). {
-            intro. apply n. apply elem_of_map. exists i.
-            split. renamePIDPID_case_match. assumption.
-          }
-          replace i with (renamePIDPID_sym from to i) at 1 by
-            renamePIDPID_sym_case_match.
-          setoid_rewrite lookup_kmap; auto.
-          setoid_rewrite lookup_fmap.
-          rewrite lookup_gset_to_gmap. simpl.
-          unfold guard. case_match. 2: { clear H1. set_solver. }
-          by clear H1.
-    }
-    constructor. destruct_or!; destruct_and!; subst.
-    - left. now split; auto.
-    - right. left. repeat (split; auto).
-      + intro. simpl in *.
-        destruct reason; simpl in *; try congruence.
-        break_match_hyp; congruence.
-      + intro. apply H4 in H.
-        apply elem_of_map. exists source. split; auto.
-      + intro. apply H6 in H.
-        clear -H. intro; destruct reason; simpl in *; try congruence.
-        break_match_hyp; congruence.
-    - right. right. now split; auto.
-  * simpl. rewrite mailboxPush_renamePID. simpl.
-    pose proof (p_exit_convert (renamePIDStack from to fs) (e .⟦ from ↦ to ⟧ᵣ)
-       (renamePIDMb from to mb) (set_map (renamePIDPID from to) links) (renamePIDPID from to dest) (renamePIDPID from to source) (reason .⟦ from ↦ to ⟧ᵥ) b).
-    (* TODO: boiler plate code: *)
-    destruct (from =? source) eqn:P.
-    - unfold renamePIDPID in H at 6. rewrite Nat.eqb_sym in P. rewrite P in H.
-      apply H. destruct_or!; destruct_and!.
-      + left; split; auto. clear -H4. intro.
-        destruct reason; simpl in *; try congruence.
-        break_match_hyp; congruence.
-      + right; split; auto. clear -H4.
-        apply elem_of_map. exists source. split; auto.
-    - unfold renamePIDPID in H at 6. rewrite Nat.eqb_sym in P. rewrite P in H.
-      apply H. destruct_or!; destruct_and!.
-      + left; split; auto. clear -H4. intro.
-        destruct reason; simpl in *; try congruence.
-        break_match_hyp; congruence.
-      + right; split; auto. clear -H4.
-        apply elem_of_map. exists source. split; auto.
-  * simpl in *. repeat apply not_in_union in H1 as [H1 ?].
-    replace (set_map (renamePIDPID from to) ({[source]} ∪ links)) with
-      ({[renamePIDPID from to source]} ∪ set_map (renamePIDPID from to) links : gset PID) by (clear; set_solver).
-    constructor.
-  * simpl in *.
-    unfold set_map at 2. (* Why does replace not work without unfolding?? *)
-    (* TODO: extract it somehow to a separate theorem about set_map and ∖ - couldn't do it because of the tangled typeclasses *)
-    replace (list_to_set (renamePIDPID from to <$> elements (links ∖ {[source]})))
-      with ((set_map (renamePIDPID from to) links ∖ {[renamePIDPID from to source]}) : gset PID).
-    2: {
-      apply set_eq. split; intros.
-      * apply elem_of_difference in H as [H ?].
-        apply elem_of_map in H. destruct_hyps. subst.
-        destruct (decide (x0 = source)). set_solver.
-        assert (x0 ≠ to) by set_solver.
-        destruct (decide (x0 = from)).
-        - subst. renamePIDPID_case_match. renamePIDPID_case_match_hyp H2.
-          apply elem_of_map. exists from. rewrite Nat.eqb_refl. set_solver.
-        - renamePIDPID_case_match. renamePIDPID_case_match_hyp H2.
-          apply elem_of_map. exists x0. case_match; eqb_to_eq; set_solver.
-          apply elem_of_map. exists x0. case_match; eqb_to_eq; set_solver.
-      * apply elem_of_map in H. destruct_hyps. subst.
-        assert (x0 ≠ to) by set_solver.
-        destruct (decide (x0 = from)).
-        - subst. renamePIDPID_case_match. set_solver.
-          apply elem_of_difference. split. 2: set_solver.
-          apply elem_of_map. exists from. rewrite Nat.eqb_refl. split. reflexivity.
-          set_solver.
-        - subst. renamePIDPID_case_match.
-          + apply elem_of_difference. split. 2: set_solver.
-            apply elem_of_map. exists x0. case_match; eqb_to_eq; set_solver.
-          + apply elem_of_difference. split. 2: set_solver.
-            apply elem_of_map. exists x0. case_match; eqb_to_eq; set_solver.
-    }
-    constructor.
-  * simpl in *. destruct Nat.eqb eqn:P; eqb_to_eq; subst.
-    - replace (renamePIDPID ι to ι) with to by (renamePIDPID_case_match). constructor.
-    - replace (renamePIDPID from to ι) with ι by renamePIDPID_case_match.
-      constructor.
-  * simpl in *. destruct Nat.eqb eqn:P; eqb_to_eq; subst.
-    - replace (renamePIDPID ι to ι) with to by (renamePIDPID_case_match).
-      constructor.
-    - replace (renamePIDPID from to ι) with ι by renamePIDPID_case_match.
-      constructor.
-  * simpl in *. rewrite set_map_union_L. simpl.
-    destruct Nat.eqb eqn:P; eqb_to_eq; subst.
-    - rewrite set_map_singleton_L.
-      replace (renamePIDPID ι to ι) with to by renamePIDPID_case_match.
-      constructor.
-    - rewrite set_map_singleton_L.
-      replace (renamePIDPID from to ι) with ι by renamePIDPID_case_match.
-      constructor.
-  * simpl in *.
-    unfold set_map at 2. (* Why does replace not work without unfolding?? *)
-    (* TODO: extract it somehow to a separate theorem about set_map and ∖ - couldn't do it because of the tangled typeclasses *)
-    replace (list_to_set (renamePIDPID from to <$> elements (links ∖ {[ι]})))
-      with ((set_map (renamePIDPID from to) links ∖ {[renamePIDPID from to ι]}) : gset PID).
-    2: {
-      apply set_eq. split; intros.
-      * apply elem_of_difference in H as [H ?].
-        apply elem_of_map in H. destruct_hyps. subst.
-        destruct (decide (x0 = ι)). set_solver.
-        assert (x0 ≠ to) by set_solver.
-        destruct (decide (x0 = from)).
-        - subst. renamePIDPID_case_match. renamePIDPID_case_match_hyp H2.
-          apply elem_of_map. exists from. rewrite Nat.eqb_refl. set_solver.
-        - renamePIDPID_case_match. renamePIDPID_case_match_hyp H2.
-          apply elem_of_map. exists x0. case_match; eqb_to_eq; set_solver.
-          apply elem_of_map. exists x0. case_match; eqb_to_eq; set_solver.
-      * apply elem_of_map in H. destruct_hyps. subst.
-        assert (x0 ≠ to) by set_solver.
-        destruct (decide (x0 = from)).
-        - subst. renamePIDPID_case_match. set_solver.
-          apply elem_of_difference. split. 2: set_solver.
-          apply elem_of_map. exists from. rewrite Nat.eqb_refl. split. reflexivity.
-          set_solver.
-        - subst. renamePIDPID_case_match.
-          + apply elem_of_difference. split. 2: set_solver.
-            apply elem_of_map. exists x0. case_match; eqb_to_eq; set_solver.
-          + apply elem_of_difference. split. 2: set_solver.
-            apply elem_of_map. exists x0. case_match; eqb_to_eq; set_solver.
-    }
-    destruct Nat.eqb eqn:P; eqb_to_eq; subst.
-    - replace (renamePIDPID ι to ι) with to by renamePIDPID_case_match.
-      constructor.
-    - replace (renamePIDPID from to ι) with ι by renamePIDPID_case_match.
-    constructor.
-  * simpl in *.
-    setoid_rewrite fmap_delete.
-    setoid_rewrite kmap_delete; auto.
-    rewrite renamePIDPID_sym_neq. 2: set_solver. apply p_dead.
-    setoid_rewrite lookup_kmap_Some; auto.
-    exists ι. split. rewrite renamePIDPID_sym_neq. 2: set_solver. reflexivity.
-    setoid_rewrite lookup_fmap. by setoid_rewrite H2.
-  * simpl in *. destruct Nat.eqb eqn:P; eqb_to_eq; subst.
-    - replace (renamePIDPID ι to ι) with to by (unfold renamePIDPID; now rewrite Nat.eqb_refl). constructor.
-    - replace (renamePIDPID from to ι) with ι by renamePIDPID_case_match.
-      constructor.
-  * simpl in *. destruct Nat.eqb eqn:P; eqb_to_eq; subst.
-    - replace (renamePIDPID ι to ι) with to by  renamePIDPID_case_match. constructor. now rewrite len_renamePID.
-    - replace (renamePIDPID from to ι) with ι by renamePIDPID_case_match.
-      constructor. now rewrite len_renamePID.
-  * simpl in *.
-    rewrite set_map_union_L, set_map_singleton_L.
-    destruct Nat.eqb eqn:P; eqb_to_eq; subst.
-    - replace (renamePIDPID ι to ι) with to by  renamePIDPID_case_match. constructor. now rewrite len_renamePID.
-    - replace (renamePIDPID from to ι) with ι by renamePIDPID_case_match.
-      constructor. now rewrite len_renamePID.
-  * simpl. apply p_recv_peek_message_ok. rewrite peekMessage_renamePID, H2. reflexivity.
-  * simpl. constructor. rewrite peekMessage_renamePID, H2. reflexivity.
-  * simpl. constructor. by rewrite <-recvNext_renamePID, H2.
-  * simpl. constructor. rewrite removeMessage_renamePID, H2. reflexivity.
-  * simpl. apply p_recv_wait_timeout_invalid.
-    all: intro X; destruct v; simpl in X; try congruence.
-    all: break_match_hyp; congruence.
-  * simpl. destruct flag; simpl; apply p_set_flag.
-    all: destruct v; inv H2; simpl; auto.
-  * simpl. destruct flag; simpl; apply p_set_flag_exc.
-    all: destruct v; inv H2; simpl; auto.
-    all: by case_match.
-  * simpl.
-    rewrite fmap_gset_to_gmap.
-    replace (inr _) with
-      (inr (gset_to_gmap normal (set_map (renamePIDPID from to) links)) : Process).
-    2: {
-      f_equal. apply map_eq. intros.
-      rewrite lookup_gset_to_gmap. unfold guard. case_match.
-      * clear H. simpl.
-        apply elem_of_map in e. destruct_hyps. subst.
-        rewrite <- renamePIDPID_sym_neq. 2: set_solver.
-        setoid_rewrite lookup_kmap; auto.
-        rewrite lookup_gset_to_gmap. unfold guard. case_match.
-        all: clear H; set_solver.
-      * clear H. symmetry. apply lookup_kmap_None; auto.
-        intros. subst.
-        apply lookup_gset_to_gmap_None.
-        intro. apply n. apply elem_of_map. eexists. split.
-        rewrite renamePIDPID_sym_neq. 2: set_solver.
-        reflexivity. assumption.
-    }
-    constructor.
-  * destruct exc, p.
-    remember (make_exit_signal (e, v0, v)) as reason eqn:Hreason.
-    simpl. rewrite fmap_gset_to_gmap.
-    replace (inr _) with
-      (inr (gset_to_gmap reason .⟦ from ↦ to ⟧ᵥ (set_map (renamePIDPID from to) links)) : Process).
-    2: {
-      f_equal. apply map_eq. intros.
-      rewrite lookup_gset_to_gmap. unfold guard. case_match.
-      * clear H. simpl.
-        apply elem_of_map in e0. destruct_hyps. subst.
-        rewrite <- renamePIDPID_sym_neq. 2: set_solver.
-        setoid_rewrite lookup_kmap; auto.
-        rewrite lookup_gset_to_gmap. unfold guard. case_match.
-        all: clear H; set_solver.
-      * clear H. symmetry. apply lookup_kmap_None; auto.
-        intros. subst.
-        apply lookup_gset_to_gmap_None.
-        intro. apply n. apply elem_of_map. eexists. split.
-        rewrite renamePIDPID_sym_neq. 2: set_solver.
-        reflexivity. assumption.
-    }
-    subst reason. rewrite renamePID_make_exit_signal.
-    constructor.
+    assert (dest <> source -> renamePIDPID from to dest <> renamePIDPID from to source) as Hneq. {
+      apply renamePIDPID_neq; set_solver. }
+    destruct H as [(-> & Hds & ->)|(Hs & -> & Hds)]; [left|right]; repeat split; auto.
+    rewrite elem_of_map. intros (x & Hx & Hl). assert (x <> source) by set_solver.
+    by apply (renamePIDPID_neq from to source x) in Hx; [|set_solver..].
+  * (* p_exit_terminate *)
+    rewrite fmap_gset_to_gmap, kmap_gset_to_gmap by set_solver. constructor.
+    rewrite !Hlit.
+    destruct H as [(-> & -> & ->)|[(-> & Hn & -> & Hl & Hk)|(-> & -> & -> & ->)]].
+    - by left.
+    - right. left. repeat split; auto. intros Hb. apply elem_of_map. eauto.
+    - right. right. by repeat split.
+  * (* p_exit_convert *)
+    simpl. rewrite HPid. constructor. rewrite Hlit, elem_of_map. naive_solver.
+  * (* p_unlink_arrived *)
+    rewrite set_map_renamePIDPID_difference by set_solver. constructor.
+  * (* p_unlink *)
+    rewrite set_map_renamePIDPID_difference by set_solver. constructor.
+  * (* p_dead *)
+    setoid_rewrite fmap_delete. setoid_rewrite kmap_delete; auto.
+    rewrite renamePIDPID_sym_neq by set_solver. constructor.
+    rewrite lookup_renamePIDDead, <- renamePIDPID_sym_neq, renamePIDPID_sym_invol by set_solver.
+    by setoid_rewrite H.
+  * (* p_spawn *)
+    constructor. by rewrite len_renamePID.
+  * (* p_spawn_link *)
+    constructor. by rewrite len_renamePID.
+  * (* p_recv_peek_message_ok *)
+    apply p_recv_peek_message_ok. by rewrite peekMessage_renamePID, H.
+  * (* p_recv_peek_message_no_message *)
+    constructor. by rewrite peekMessage_renamePID, H.
+  * (* p_recv_next *)
+    constructor. by rewrite recvNext_renamePID, H.
+  * (* p_remove_message *)
+    constructor. by rewrite removeMessage_renamePID, H.
+  * (* p_recv_wait_timeout_invalid *)
+    constructor; by rewrite Hlit.
+  * (* p_set_flag *)
+    rewrite <- (bool_from_lit_rename from to) in H. destruct flag; by constructor.
+  * (* p_set_flag_exc *)
+    rewrite <- (bool_from_lit_rename from to) in H. by constructor.
+  * (* p_terminate *)
+    rewrite fmap_gset_to_gmap, kmap_gset_to_gmap by set_solver. constructor.
+  * (* p_terminate_exc *)
+    destruct exc as [[c reas] det].
+    rewrite fmap_gset_to_gmap, kmap_gset_to_gmap, renamePID_make_exit_signal by set_solver. constructor.
 Qed.
 Transparent mailboxPush.
 
@@ -1238,30 +954,14 @@ Transparent mailboxPush.
 Corollary renamePID_id_proc :
   forall pr p, renamePIDProc p p pr = pr.
 Proof.
-  destruct pr; simpl; intros.
-  * destruct l, p0, p0, p0.
-    rewrite renamePID_id_stack, renamePID_id_red. f_equal.
-    f_equal. f_equal. f_equal.
-    - destruct m; unfold renamePIDMb. simpl. f_equal.
-      + rewrite <- (map_id l) at 2. apply map_ext_in_iff. intros.
-        by rewrite renamePID_id_val.
-      + rewrite <- (map_id l0) at 2. apply map_ext_in_iff. intros.
-        by rewrite renamePID_id_val.
-    - (* TODO: set_map_id *)
-      apply set_eq. split; intros.
-      + apply elem_of_map in H. destruct_hyps. renamePIDPID_case_match_hyp H;
-        auto.
-      + apply elem_of_map. exists x. split; auto.
-        renamePIDPID_case_match.
-  * f_equal.
-    apply map_eq. intros.
-    destruct (d !! i) eqn:P; setoid_rewrite P.
-    - apply lookup_kmap_Some; auto. exists i. split.
-      + renamePIDPID_sym_case_match.
-      + setoid_rewrite lookup_fmap. setoid_rewrite P.
-        simpl. by rewrite renamePID_id_val.
-    - apply lookup_kmap_None; auto. intros.
-      setoid_rewrite lookup_fmap. renamePIDPID_sym_case_match_hyp H; by setoid_rewrite P.
+  intros [[[[[fs r] [old new]] links] flag]|d] p.
+  * cbn. rewrite renamePID_id_stack, renamePID_id_red. unfold renamePIDMb. cbn.
+    rewrite !map_id_ext by (intros; apply renamePID_id_val).
+    rewrite set_map_renamePIDPID. repeat f_equal. unfold renamePIDSet.
+    destruct decide; [|set_solver]. apply set_eq. intros x. destruct (decide (x = p)); set_solver.
+  * cbn. f_equal. apply map_eq. intros ι. rewrite lookup_renamePIDDead.
+    replace (renamePIDPID_sym p p ι) with ι by renamePIDPID_sym_case_match.
+    destruct (d !! ι) as [v|] eqn:Hv; setoid_rewrite Hv; [|done]. cbn. by rewrite renamePID_id_val.
 Qed.
 
 (** Renaming a PID to itself leaves a signal unchanged. *)
@@ -1283,36 +983,22 @@ Qed.
 
 (** Renaming a PID that does not occur in an action leaves the action
     unchanged. *)
-Corollary isNotUsed_renamePID_action :
+Corollary isNotUsed_renamePID_act :
   forall a from to, from ∉ (usedPIDsAct a) -> renamePIDAct from to a = a.
 Proof.
-  intros. destruct a; try reflexivity; simpl in *.
-  * rewrite isNotUsed_renamePID_sig.
-    unfold renamePIDPID; repeat case_match; eqb_to_eq. all: set_solver.
-  * rewrite isNotUsed_renamePID_sig.
-    unfold renamePIDPID; repeat case_match; eqb_to_eq. all: set_solver.
-  * unfold renamePIDPID; repeat case_match; eqb_to_eq. all: set_solver.
-  * rewrite isNotUsed_renamePID_val. rewrite isNotUsed_renamePID_val.
-    unfold renamePIDPID; repeat case_match; eqb_to_eq. all: set_solver.
+  destruct a; intros; simpl in *; try reflexivity.
+  all: rewrite ?isNotUsed_renamePID_sig, ?isNotUsed_renamePID_val by set_solver.
+  all: f_equal; renamePIDPID_case_match; set_solver.
 Qed.
 
 (** Renaming the PID `from` to `to` and then back restores an action in which `to`
     does not occur. *)
-Corollary double_renamePID_action :
+Corollary double_renamePID_act :
   forall a from to, to ∉ (usedPIDsAct a) -> renamePIDAct to from (renamePIDAct from to a) = a.
 Proof.
-  intros. destruct a; try reflexivity; simpl.
-  * unfold renamePIDPID. simpl in *.
-    rewrite double_renamePID_sig.
-    repeat case_match; eqb_to_eq. all: set_solver.
-  * unfold renamePIDPID. simpl in *.
-    rewrite double_renamePID_sig.
-    repeat case_match; eqb_to_eq. all: set_solver.
-  * unfold renamePIDPID. simpl in *.
-    repeat case_match; eqb_to_eq. all: set_solver.
-  * unfold renamePIDPID. simpl in *.
-    rewrite double_renamePID_val. rewrite double_renamePID_val.
-    repeat case_match; eqb_to_eq. all: set_solver.
+  destruct a; intros; simpl in *; try reflexivity.
+  all: rewrite ?double_renamePID_sig, ?double_renamePID_val by set_solver.
+  all: f_equal; renamePIDPID_case_match; set_solver.
 Qed.
 
 (** Two independent PID renamings (`from1 ≠ from2`, `from1 ≠ to2`,
@@ -1334,18 +1020,9 @@ Corollary renamePID_swap_act :
                renamePIDAct from1 to1 (renamePIDAct from2 to2 a) =
                renamePIDAct from2 to2 (renamePIDAct from1 to1 a).
 Proof.
-  destruct a; intros; simpl.
-  * rewrite renamePID_swap_sig; try lia. f_equal.
-    - renamePIDPID_case_match.
-    - renamePIDPID_case_match.
-  * rewrite renamePID_swap_sig; try lia. f_equal.
-    - renamePIDPID_case_match.
-    - renamePIDPID_case_match.
-  * f_equal. renamePIDPID_case_match.
-  * rewrite renamePID_swap_val, (renamePID_swap_val t2); try lia. f_equal.
-    renamePIDPID_case_match.
-  * reflexivity.
-  * reflexivity.
+  destruct a; intros; simpl; try reflexivity.
+  all: rewrite 1?renamePID_swap_sig, ?(renamePID_swap_val t1), ?(renamePID_swap_val t2) by assumption.
+  all: f_equal; renamePIDPID_case_match.
 Qed.
 
 (** Two independent PID renamings with different new PIDs can be applied to a
@@ -1356,109 +1033,18 @@ Corollary renamePID_swap_proc :
                renamePIDProc from1 to1 (renamePIDProc from2 to2 p) =
                renamePIDProc from2 to2 (renamePIDProc from1 to1 p).
 Proof.
-  destruct p.
-  * destruct l, p, p, p; intros; simpl.
-    rewrite renamePID_swap_red.
-    rewrite renamePID_swap_stack.
-    all: try lia. f_equal. f_equal. f_equal. f_equal.
-    - destruct m; unfold renamePIDMb. simpl.
-      repeat rewrite map_map. f_equal.
-      + apply map_ext_in_iff. intros. by rewrite renamePID_swap_val.
-      + apply map_ext_in_iff. intros. by rewrite renamePID_swap_val.
-    - apply set_eq. split; intros X; apply elem_of_map in X; destruct_hyps; subst;
-        apply elem_of_map in H4; destruct_hyps; subst.
-      + destruct (decide (x = from1)). 2: destruct (decide (x = from2)).
-        ** apply elem_of_map. exists to1. split.
-           renamePIDPID_case_match. apply elem_of_map.
-           exists from1. split.
-           renamePIDPID_case_match. by subst.
-        ** apply elem_of_map. exists from2. split.
-           renamePIDPID_case_match. apply elem_of_map.
-           exists from2. split.
-           renamePIDPID_case_match. by subst.
-        ** apply elem_of_map. exists x. split.
-           renamePIDPID_case_match. apply elem_of_map.
-           exists x. split.
-           renamePIDPID_case_match. by subst.
-      + destruct (decide (x = from1)). 2: destruct (decide (x = from2)).
-        ** apply elem_of_map. exists from1. split.
-           renamePIDPID_case_match. apply elem_of_map.
-           exists from1. split.
-           renamePIDPID_case_match. by subst.
-        ** apply elem_of_map. exists to2. split.
-           renamePIDPID_case_match. apply elem_of_map.
-           exists from2. split.
-           renamePIDPID_case_match. by subst.
-        ** apply elem_of_map. exists x. split.
-           renamePIDPID_case_match. apply elem_of_map.
-           exists x. split.
-           renamePIDPID_case_match. by subst.
-  * intros. simpl. f_equal.
-    apply map_eq. intros.
-    (* Solution strategy is analogous for these 5 cases *)
-    destruct (decide (i = from1)). 2: destruct (decide (i = from2)).
-    3: destruct (decide (i = to1)). 4: destruct (decide (i = to2)).
-    all: subst.
-    - replace from1 with (renamePIDPID_sym from1 to1 to1) at 1 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      replace from1 with (renamePIDPID_sym from2 to2 from1) at 2 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap.
-      replace to1 with (renamePIDPID_sym from2 to2 to1) at 2 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      replace from1 with (renamePIDPID_sym from1 to1 to1) at 2 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. destruct (d !! to1) eqn:P; setoid_rewrite P; simpl.
-      2: reflexivity.
-      1: by rewrite renamePID_swap_val.
-    - replace from2 with (renamePIDPID_sym from1 to1 from2) at 1 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      replace from2 with (renamePIDPID_sym from2 to2 to2) at 4 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap.
-      replace from2 with (renamePIDPID_sym from2 to2 to2) at 1 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      replace to2 with (renamePIDPID_sym from1 to1 to2) at 4 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. destruct (d !! to2) eqn:P; setoid_rewrite P; simpl.
-      2: reflexivity.
-      1: by rewrite renamePID_swap_val.
-    - replace to1 with (renamePIDPID_sym from1 to1 from1) at 1 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      replace to1 with (renamePIDPID_sym from2 to2 to1) at 2 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap.
-      replace from1 with (renamePIDPID_sym from2 to2 from1) at 2 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      replace to1 with (renamePIDPID_sym from1 to1 from1) at 2 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. destruct (d !! from1) eqn:P; setoid_rewrite P; simpl.
-      2: reflexivity.
-      1: by rewrite renamePID_swap_val.
-    - replace to2 with (renamePIDPID_sym from1 to1 to2) at 1 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      replace to2 with (renamePIDPID_sym from2 to2 from2) at 4 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap.
-      replace to2 with (renamePIDPID_sym from2 to2 from2) at 1 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      replace from2 with (renamePIDPID_sym from1 to1 from2) at 4 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. destruct (d !! from2) eqn:P; setoid_rewrite P; simpl.
-      2: reflexivity.
-      1: by rewrite renamePID_swap_val.
-    - replace i with (renamePIDPID_sym from1 to1 i) at 1 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      replace i with (renamePIDPID_sym from2 to2 i) at 2 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap.
-      replace i with (renamePIDPID_sym from2 to2 i) at 1 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      replace i with (renamePIDPID_sym from1 to1 i) at 2 by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap. destruct (d !! i) eqn:P; setoid_rewrite P; simpl.
-      2: reflexivity.
-      1: by rewrite renamePID_swap_val.
+  intros [[[[[fs r] [old new]] links] flag]|d] from1 from2 to1 to2 H1 H2 H3 H4.
+  * cbn. rewrite renamePID_swap_red, renamePID_swap_stack by assumption.
+    unfold renamePIDMb. cbn.
+    rewrite !(renamePID_agree_vals from1 to1 from2 to2 from2 to2 from1 to1) by (intros; by apply renamings_agree_swap).
+    do 3 f_equal. apply set_eq. intros x.
+    rewrite !elem_of_map. setoid_rewrite elem_of_map.
+    split; intros (y & -> & z & -> & Hz).
+    all: eexists; split; [|exists z; split; [reflexivity|exact Hz]]; renamePIDPID_case_match.
+  * cbn. f_equal. apply map_eq. intros ι. rewrite !lookup_renamePIDDead.
+    replace (renamePIDPID_sym from1 to1 (renamePIDPID_sym from2 to2 ι)) with
+            (renamePIDPID_sym from2 to2 (renamePIDPID_sym from1 to1 ι)) by renamePIDPID_sym_case_match.
+    destruct (d !! _) as [v|]; [|done]. cbn. f_equal. by apply renamePID_swap_val.
 Qed.
 
 (** Renaming the PID `p` to `p'` in a signal removes `p` from its used PIDs, and
@@ -1482,16 +1068,10 @@ Corollary usedPIDsAct_rename :
                                         then {[p']} ∪ usedPIDsAct a ∖ {[p]}
                                         else usedPIDsAct a ∖ {[p]}).
 Proof.
-  destruct a; intros; simpl.
-  5-6: set_solver.
-  * unfold renamePIDPID. rewrite usedPIDsSig_rename.
-    repeat destruct decide; repeat case_match; eqb_to_eq; subst; set_solver.
-  * unfold renamePIDPID. rewrite usedPIDsSig_rename.
-    repeat destruct decide; repeat case_match; eqb_to_eq; subst; set_solver.
-  * unfold renamePIDPID.
-    repeat destruct decide; repeat case_match; eqb_to_eq; subst; set_solver.
-  * unfold renamePIDPID. do 2 rewrite usedPIDsVal_rename.
-    repeat destruct decide; repeat case_match; eqb_to_eq; subst; set_solver.
+  intros a p p'. change (usedPIDsAct (renamePIDAct p p' a) = renamePIDSet p p' (usedPIDsAct a)).
+  destruct a; simpl.
+  all: rewrite ?renamePIDSet_union, ?renamePIDSet_singleton, ?renamePIDSet_empty, ?usedPIDsSig_rename, ?usedPIDsVal_rename.
+  all: try reflexivity. all: set_solver.
 Qed.
 
 (** Renaming the PID `p` to `p'` in a live process removes `p` from its used PIDs,
@@ -1502,36 +1082,23 @@ Corollary usedPIDsLiveProc_rename :
                                         then {[p']} ∪ usedPIDsProc (inl pr) ∖ {[p]}
                                         else usedPIDsProc (inl pr) ∖ {[p]}.
 Proof.
-  destruct pr, p, p, p; simpl; intros.
-  rewrite usedPIDsStack_rename, usedPIDsRed_rename. destruct m. simpl.
-  do 2 rewrite usedPIDsVal_flat_union.
-  remember (flat_union _ l) as X. remember (flat_union _ l0) as Y.
-  clear HeqX HeqY.
-  replace (set_map (renamePIDPID p p') g) with
-                                       ((if (decide (p ∈ g))
-                                        then {[p']} ∪ g ∖ {[p]}
-                                        else g ∖ {[p]}) : gset PID).
-  2: {
-    case_match; clear H; apply set_eq; split; intros.
-    * apply elem_of_union in H as [|].
-      - assert (x = p') by set_solver. subst.
-        apply elem_of_map. exists p. split; by renamePIDPID_case_match.
-      - apply elem_of_difference in H as [? ?].
-        apply elem_of_map. exists x. split. renamePIDPID_case_match. set_solver.
-        assumption.
-    * apply elem_of_map in H. destruct_hyps. subst.
-      renamePIDPID_case_match.
-      - set_solver.
-      - set_solver.
-    * apply elem_of_difference in H as [? ?].
-      apply elem_of_map. exists x. split. renamePIDPID_case_match. set_solver.
-      assumption.
-    * apply elem_of_map in H. destruct_hyps. subst.
-      renamePIDPID_case_match.
-      - set_solver.
-      - set_solver.
-  }
-  repeat destruct decide; set_solver. (* NOTE: this line takes long to compile *)
+  intros [[[[fs r] [old new]] links] flag] p p'. simpl.
+  rewrite set_map_renamePIDPID, usedPIDsStack_rename, usedPIDsRed_rename, !usedPIDsVals_rename.
+  symmetry. apply (eq_trans (renamePIDSet_union _ _ _ _)). by rewrite !renamePIDSet_union.
+Qed.
+
+(** The used PIDs of a renamed dead process, described with the original process. *)
+Lemma elem_of_usedPIDsDeadProc_rename : forall (d : DeadProcess) ι p p',
+  ι ∈ usedPIDsProc (renamePIDProc p p' (inr d)) <->
+  exists k v, d !! k = Some v /\ (ι = renamePIDPID_sym p p' k \/ ι ∈ renamePIDSet p p' (usedPIDsVal v)).
+Proof.
+  intros. cbn [renamePIDProc]. rewrite elem_of_usedPIDsDeadProc. split.
+  * intros (k & v & Hk & Hι). setoid_rewrite lookup_kmap_Some in Hk; auto. destruct Hk as (k' & -> & Hk).
+    setoid_rewrite lookup_fmap_Some in Hk. destruct Hk as (w & <- & Hk).
+    rewrite usedPIDsVal_rename in Hι. eauto.
+  * intros (k & v & Hk & Hι). exists (renamePIDPID_sym p p' k), (renamePIDVal p p' v).
+    rewrite usedPIDsVal_rename. split; [|exact Hι].
+    setoid_rewrite lookup_kmap; auto. setoid_rewrite lookup_fmap. by setoid_rewrite Hk.
 Qed.
 
 (** PID renaming does not change whether a PID different from the old and the
@@ -1542,66 +1109,13 @@ Theorem usedPIDsDeadProc_rename_neq :
   ι ∈ usedPIDsProc (inr d) <->
   ι ∈ usedPIDsProc (inr d) .ₚ⟦ p ↦ p' ⟧.
 Proof.
-  split; intros; simpl in *; apply elem_of_union_list in H1; destruct_hyps;
-    apply elem_of_elements, elem_of_map_to_set in H1; destruct_hyps.
-  {
-    subst.
-    apply elem_of_union in H2 as [|].
-    * apply elem_of_union_list. exists ({[x0]} ∪ (usedPIDsVal (renamePIDVal p p' x1))). split.
-      2: set_solver.
-      apply elem_of_elements, elem_of_map_to_set.
-      exists x0. eexists. split. 2: simpl; reflexivity.
-      setoid_rewrite lookup_kmap_Some; auto.
-      exists ι. renamePIDPID_sym_case_match. split. set_solver.
-      setoid_rewrite lookup_fmap. assert (ι = x0) by set_solver.
-      subst. by setoid_rewrite H1.
-    * apply elem_of_union_list.
-      destruct (decide (x0 = p)). 2: destruct (decide (x0 = p')).
-      - exists ({[p']} ∪ (usedPIDsVal (renamePIDVal p p' x1))). split.
-        2: rewrite usedPIDsVal_rename; destruct decide; set_solver.
-        apply elem_of_elements, elem_of_map_to_set.
-        subst. exists p'. eexists. split. 2: simpl; reflexivity.
-        setoid_rewrite lookup_kmap_Some; auto.
-        subst. exists p. split. by renamePIDPID_sym_case_match.
-        setoid_rewrite lookup_fmap. by setoid_rewrite H1.
-      - exists ({[p]} ∪ (usedPIDsVal (renamePIDVal p p' x1))). split.
-        2: rewrite usedPIDsVal_rename; destruct decide; set_solver.
-        apply elem_of_elements, elem_of_map_to_set.
-        subst. exists p. eexists. split. 2: simpl; reflexivity.
-        setoid_rewrite lookup_kmap_Some; auto.
-        subst. exists p'. split. by renamePIDPID_sym_case_match.
-        setoid_rewrite lookup_fmap. by setoid_rewrite H1.
-      - exists ({[x0]} ∪ (usedPIDsVal (renamePIDVal p p' x1))). split.
-        2: rewrite usedPIDsVal_rename; destruct decide; set_solver.
-        apply elem_of_elements, elem_of_map_to_set.
-        subst. exists x0. eexists. split. 2: simpl; reflexivity.
-        setoid_rewrite lookup_kmap_Some; auto.
-        subst. exists x0. split. by renamePIDPID_sym_case_match.
-        setoid_rewrite lookup_fmap. by setoid_rewrite H1.
-  }
-  {
-    apply lookup_kmap_Some in H1; auto. destruct_hyps. subst.
-    setoid_rewrite lookup_fmap in H4.
-    destruct (d !! x2) eqn:P; setoid_rewrite P in H4; inv H4.
-    apply elem_of_union in H2 as [|].
-    * renamePIDPID_sym_case_match_hyp H1.
-      - apply elem_of_union_list. exists ({[p']} ∪ usedPIDsVal v). split.
-        2: set_solver.
-        apply elem_of_elements, elem_of_map_to_set.
-        do 2 eexists. split. exact P. set_solver.
-      - apply elem_of_union_list. exists ({[p]} ∪ usedPIDsVal v). split.
-        2: set_solver.
-        apply elem_of_elements, elem_of_map_to_set.
-        do 2 eexists. split. exact P. set_solver.
-      - apply elem_of_union_list. exists ({[x2]} ∪ usedPIDsVal v). split.
-        2: set_solver.
-        apply elem_of_elements, elem_of_map_to_set.
-        do 2 eexists. split. exact P. set_solver.
-    * apply elem_of_union_list. exists ({[x2]} ∪ usedPIDsVal v). split.
-      2: rewrite usedPIDsVal_rename in H1; destruct decide; set_solver.
-      apply elem_of_elements, elem_of_map_to_set.
-      do 2 eexists. split. exact P. set_solver.
-  }
+  intros d ι p p' Hp Hp'. rewrite elem_of_usedPIDsDeadProc, elem_of_usedPIDsDeadProc_rename.
+  unfold renamePIDSet.
+  split; intros (k & v & Hk & [Hι|Hι]); exists k, v; (split; [exact Hk|]).
+  * left. subst. renamePIDPID_sym_case_match.
+  * right. destruct decide; set_solver.
+  * left. renamePIDPID_sym_case_match_hyp Hι.
+  * right. destruct decide; set_solver.
 Qed.
 
 (** If the renamed PID occurs in a renamed dead process, then the new PID
@@ -1611,165 +1125,43 @@ Theorem usedPIDsDeadProc_rename_old :
   p ∈ usedPIDsProc (inr d) .ₚ⟦ p ↦ p' ⟧ ->
   p' ∈ usedPIDsProc (inr d).
 Proof.
-  intros; simpl in *; apply elem_of_union_list in H; destruct_hyps;
-    apply elem_of_elements, elem_of_map_to_set in H; destruct_hyps.
-  setoid_rewrite lookup_kmap_Some in H; auto. destruct_hyps. subst.
-  setoid_rewrite lookup_fmap in H2.
-  destruct (d !! x2) eqn:P; setoid_rewrite P in H2; inv H2.
-  apply elem_of_union in H0 as [|].
-  * renamePIDPID_sym_case_match_hyp H.
-    - assert (p = p') by set_solver. subst.
-      apply elem_of_union_list. exists ({[p']} ∪ usedPIDsVal v). split. 2: set_solver.
-      apply elem_of_elements, elem_of_map_to_set.
-      exists p', v. split; by auto.
-    - apply elem_of_union_list. exists ({[p']} ∪ usedPIDsVal v). split. 2: set_solver.
-      apply elem_of_elements, elem_of_map_to_set.
-      exists p', v. split; by auto.
-    - apply elem_of_union_list. exists ({[x2]} ∪ usedPIDsVal v). split. 2: set_solver.
-      apply elem_of_elements, elem_of_map_to_set.
-      exists x2, v. split; by auto.
-  * apply elem_of_union_list. exists ({[x2]} ∪ usedPIDsVal v). split.
-    2: rewrite usedPIDsVal_rename in H; destruct decide; set_solver.
-    apply elem_of_elements, elem_of_map_to_set.
-    do 2 eexists. split. exact P. set_solver.
+  intros d p p'. rewrite elem_of_usedPIDsDeadProc, elem_of_usedPIDsDeadProc_rename.
+  intros (k & v & Hk & [Hι|Hι]); exists k, v; (split; [exact Hk|]).
+  * left. renamePIDPID_sym_case_match_hyp Hι.
+  * right. unfold renamePIDSet in Hι. destruct decide; set_solver.
 Qed.
 
 (** If the old PID occurs in a dead process, then the new PID occurs in the
     renamed process. *)
-Theorem usedPIDsDeadProc_rename_new_1 :
+Theorem usedPIDsDeadProc_rename_new :
   forall d p p',
   p ∈ usedPIDsProc (inr d) ->
   p' ∈ usedPIDsProc (inr d) .ₚ⟦ p ↦ p' ⟧ .
 Proof.
-  intros; simpl in *; apply elem_of_union_list in H; destruct_hyps;
-    apply elem_of_elements, elem_of_map_to_set in H; destruct_hyps.
-  subst. apply elem_of_union in H0 as [|].
-  * assert (p = x0) by set_solver. subst.
-    apply elem_of_union_list. exists ({[p']} ∪ (usedPIDsVal (renamePIDVal x0 p' x1))). split.
-    2: set_solver.
-    apply elem_of_elements, elem_of_map_to_set.
-    exists p'. eexists. split. 2: simpl; reflexivity.
-    setoid_rewrite lookup_kmap_Some; auto.
-    exists x0. renamePIDPID_sym_case_match. split. set_solver.
-    setoid_rewrite lookup_fmap. subst. by setoid_rewrite H.
-  * apply elem_of_union_list.
-    destruct (decide (x0 = p)). 2: destruct (decide (x0 = p')).
-    - exists ({[p']} ∪ (usedPIDsVal (renamePIDVal p p' x1))). split.
-      2: rewrite usedPIDsVal_rename; destruct decide; set_solver.
-      apply elem_of_elements, elem_of_map_to_set.
-      subst. exists p'. eexists. split. 2: simpl; reflexivity.
-      setoid_rewrite lookup_kmap_Some; auto.
-      subst. exists p. split. by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_fmap. by setoid_rewrite H.
-    - exists ({[p]} ∪ (usedPIDsVal (renamePIDVal p p' x1))). split.
-      2: rewrite usedPIDsVal_rename; destruct decide; set_solver.
-      apply elem_of_elements, elem_of_map_to_set.
-      subst. exists p. eexists. split. 2: simpl; reflexivity.
-      setoid_rewrite lookup_kmap_Some; auto.
-      subst. exists p'. split. by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_fmap. by setoid_rewrite H.
-    - exists ({[x0]} ∪ (usedPIDsVal (renamePIDVal p p' x1))). split.
-      2: rewrite usedPIDsVal_rename; destruct decide; set_solver.
-      apply elem_of_elements, elem_of_map_to_set.
-      subst. exists x0. eexists. split. 2: simpl; reflexivity.
-      setoid_rewrite lookup_kmap_Some; auto.
-      subst. exists x0. split. by renamePIDPID_sym_case_match.
-      setoid_rewrite lookup_fmap. by setoid_rewrite H.
+  intros d p p'. rewrite elem_of_usedPIDsDeadProc, elem_of_usedPIDsDeadProc_rename.
+  intros (k & v & Hk & [Hι|Hι]); exists k, v; (split; [exact Hk|]).
+  * left. subst. by rewrite renamePIDPID_sym_1.
+  * right. unfold renamePIDSet. rewrite decide_True; set_solver.
 Qed.
 
 (** Renaming the PID `p` to a fresh `p'` in a dead process removes `p` from its used
-    PIDs, and adds `p'` if `p` was used (only one direction holds, as an
-    inclusion). *)
+    PIDs, and adds `p'` if `p` was used. *)
 Theorem usedPIDsDeadProc_rename :
   forall pr p p',
-    p' ∉ usedPIDsProc (inr pr) -> (* Remaning is symmetric for dead processes, thus
+    p' ∉ usedPIDsProc (inr pr) -> (* Renaming is symmetric for dead processes, thus
                                      this side condition is needed. E.g.,
                                      inr [(p', 'ok')] *)
-    (if decide (p ∈ usedPIDsProc (inr pr))
-    then {[p']} ∪ usedPIDsProc (inr pr) ∖ {[p]}
-    else usedPIDsProc (inr pr) ∖ {[p]}) ⊆ usedPIDsProc (renamePIDProc p p' (inr pr)).
+    usedPIDsProc (renamePIDProc p p' (inr pr)) = if decide (p ∈ usedPIDsProc (inr pr))
+                                        then {[p']} ∪ usedPIDsProc (inr pr) ∖ {[p]}
+                                        else usedPIDsProc (inr pr) ∖ {[p]}.
 Proof.
-  intros. simpl.
-  unfold union_set.
-  apply elem_of_subseteq; intros.
-  break_match_hyp.
-  * apply elem_of_union_list in e. destruct_hyps.
-    apply elem_of_elements in H1. apply elem_of_map_to_set in H1.
-    destruct_hyps. subst.
-    assert (x1 ≠ p') as X.
-    {
-      intro. subst. apply H.
-      apply elem_of_union_list. exists ({[p']} ∪ usedPIDsVal x2).
-      split. 2: set_solver.
-      apply elem_of_elements, elem_of_map_to_set.
-      do 2 eexists. split. 2: reflexivity. assumption.
-    }
-    destruct (decide (x = p')).
-    - subst.
-      destruct (decide (p = x1)).
-      + subst.
-        apply elem_of_union_list. exists ({[p']} ∪ usedPIDsVal (renamePIDVal x1 p' x2)). split. 2: set_solver.
-        apply elem_of_elements, elem_of_map_to_set.
-        do 2 eexists. split. 2: reflexivity.
-        setoid_rewrite lookup_kmap_Some; auto.
-        exists x1. split. renamePIDPID_sym_case_match. setoid_rewrite lookup_fmap.
-        by setoid_rewrite H1.
-      + apply elem_of_union_list. exists ({[x1]} ∪ usedPIDsVal (renamePIDVal p p' x2)). split.
-        2: rewrite usedPIDsVal_rename; destruct decide; set_solver.
-        apply elem_of_elements, elem_of_map_to_set.
-        do 2 eexists. split. 2: reflexivity.
-        setoid_rewrite lookup_kmap_Some; auto.
-        exists x1. split. renamePIDPID_sym_case_match. setoid_rewrite lookup_fmap.
-        by setoid_rewrite H1.
-    - apply elem_of_union in H0 as [|]. set_solver.
-      apply elem_of_difference in H0 as [? ?].
-      apply elem_of_union_list in H0. destruct_hyps.
-      apply elem_of_elements, elem_of_map_to_set in H0. destruct_hyps.
-      subst.
-      assert (x ≠ p) by set_solver. clear H3.
-      apply elem_of_union in H4 as [|].
-      + assert (x = x3) by set_solver. subst. clear H3.
-        apply elem_of_union_list. exists ({[x3]} ∪ usedPIDsVal (renamePIDVal p p' x4)).
-        split. 2: rewrite usedPIDsVal_rename; destruct decide; set_solver.
-        apply elem_of_elements, elem_of_map_to_set.
-        do 2 eexists. split. 2: reflexivity.
-        setoid_rewrite lookup_kmap_Some; auto. exists x3.
-        split. renamePIDPID_sym_case_match.
-        setoid_rewrite lookup_fmap.
-        by setoid_rewrite H0.
-      + assert (x3 ≠ p') as X2. {
-          intro. subst. apply H.
-          apply elem_of_union_list. exists ({[p']} ∪ usedPIDsVal x4).
-          split. 2: set_solver.
-          apply elem_of_elements, elem_of_map_to_set.
-          do 2 eexists. split. 2: reflexivity. assumption.
-        }
-        destruct (decide (x3 = p)).
-        {
-          subst.
-          apply elem_of_union_list. exists ({[p']} ∪ usedPIDsVal (renamePIDVal p p' x4)).
-          split. 2: rewrite usedPIDsVal_rename; destruct decide; set_solver.
-          apply elem_of_elements, elem_of_map_to_set.
-          do 2 eexists. split. 2: reflexivity.
-          setoid_rewrite lookup_kmap_Some; auto. exists p.
-          split. renamePIDPID_sym_case_match.
-          setoid_rewrite lookup_fmap.
-          by setoid_rewrite H0.
-        }
-        {
-          subst.
-          apply elem_of_union_list. exists ({[x3]} ∪ usedPIDsVal (renamePIDVal p p' x4)).
-          split. 2: rewrite usedPIDsVal_rename; destruct decide; set_solver.
-          apply elem_of_elements, elem_of_map_to_set.
-          do 2 eexists. split. 2: reflexivity.
-          setoid_rewrite lookup_kmap_Some; auto. exists x3.
-          split. renamePIDPID_sym_case_match.
-          setoid_rewrite lookup_fmap.
-          by setoid_rewrite H0.
-        }
-  * pose proof (isNotUsed_renamePID_proc (inr pr) p p' n H).
-    cbn in H1. inv H1. repeat setoid_rewrite H3.
-    set_solver.
+  intros pr p p' Hp'. destruct decide as [Hp|Hp].
+  * apply set_eq. intros ι.
+    destruct (decide (ι = p')) as [->|Hne]; [|destruct (decide (ι = p)) as [->|Hne']].
+    - pose proof (usedPIDsDeadProc_rename_new pr p p' Hp). set_solver.
+    - pose proof (usedPIDsDeadProc_rename_old pr p p'). set_solver.
+    - rewrite <- usedPIDsDeadProc_rename_neq by assumption. set_solver.
+  * rewrite isNotUsed_renamePID_proc by assumption. set_solver.
 Qed.
 
 (** * Strict equality of signals *)
@@ -1795,17 +1187,10 @@ Qed.
 (** `Signal_eqb_strict` decides the equality of signals. *)
 Lemma Signal_eqb_strict_eq: forall sig1 sig2, Signal_eqb_strict sig1 sig2 = true <-> sig1 = sig2.
 Proof.
-  intros. split; intro.
-  * unfold Signal_eqb_strict in H. destruct sig1 eqn:Hs1.
-    + destruct sig2 eqn:Hs2; try discriminate.
-      apply eqb_strict_eq_val in H. subst. reflexivity.
-    + destruct sig2 eqn:Hs2; try discriminate.
-      symmetry in H. apply andb_true_eq in H. destruct H.
-      symmetry in H0, H. apply eqb_prop in H0. apply eqb_strict_eq_val in H.
-      subst. reflexivity.
-    + destruct sig2 eqn:Hs2; try discriminate. reflexivity.
-    + destruct sig2 eqn:Hs2; try discriminate. reflexivity.
-  * rewrite H. apply Signal_eqb_strict_refl.
+  intros. split; [|intros ->; apply Signal_eqb_strict_refl].
+  destruct sig1, sig2; simpl; try done; intros H.
+  * by apply eqb_strict_eq_val in H as ->.
+  * apply andb_true_iff in H as [->%eqb_strict_eq_val ->%eqb_prop]. reflexivity.
 Qed.
 
 (** * Properties of the process-local semantics *)
@@ -1822,35 +1207,15 @@ Qed.
 Lemma process_local_determinism :
   forall p p' a, p -⌈a⌉-> p' -> forall p'', p -⌈a⌉-> p'' -> p' = p''.
 Proof.
-  intros p p' a IH. induction IH; intros; try now inv H.
-  * inv H0; try (now inv H; cbn in *; invSome).
-    - eapply step_determinism in H. 2: exact H7. destruct H. now subst.
-  * inv H0; firstorder; subst; try congruence.
-  * inv H0; firstorder; subst; try congruence.
-  * inv H0; firstorder; subst; try congruence.
-  * inv H0; firstorder; subst; try congruence.
-  * now inv H0.
-  * now inv H0.
-  * inv H0.
-    - inv H7.
-    - reflexivity.
-  * inv H0. congruence.
-  * inv H0. by inv H7. reflexivity.
-  * inv H0.
-    - inv H7.
-    - reflexivity.
-  * inv H.
-    - inv H6.
-    - now auto.
-  * inv H.
-    - by inv H6.
-    - reflexivity.
-  * inv H1.
-    - inv H8.
-    - now auto.
-  * inv H0. rewrite <-H in H7. now inv H7.
-  * inv H0. now inv H7.
-    reflexivity.
+  intros p p' a Hs1 p'' Hs2.
+  inv Hs1; inv Hs2; try reflexivity; try congruence.
+  (* the side conditions of signal arrival exclude each other *)
+  all: try (rename select (_ \/ _) into Hc1; rename select (_ \/ _) into Hc2; naive_solver).
+  (* sequential steps *)
+  { rename select (⟨_, _⟩ --> ⟨_, _⟩) into Hs. eapply step_determinism in Hs; [|exact H].
+    by destruct Hs as [-> ->]. }
+  (* no sequential step applies to the concurrent redexes *)
+  all: rename select (⟨_, _⟩ --> ⟨_, _⟩) into Hs; inv Hs; simpl in *; by try invSome.
 Qed.
 
 (** Only live processes can take `τ` steps. *)
@@ -1914,12 +1279,35 @@ Qed.
 Corollary Signal_eq_trans :
   forall s s' s'', s =ₛ s' -> s' =ₛ s'' -> s =ₛ s''.
 Proof.
-  destruct s eqn:ES1, s' eqn:ES2, s'' eqn:ES3;
-    unfold "=ₛ"; cbn; intros H1 H2; try reflexivity; try now inv H1; try now inv H2.
-  * erewrite Val_eqb_trans; eauto.
-  * apply andb_true_iff in H1, H2. destruct_and!.
-    rewrite (Val_eqb_trans _ _ _ H3 H0).
-    now destruct b, b0, b1.
+  destruct s, s', s''; simpl; try done.
+  * apply Val_eqb_trans.
+  * intros [->%eqb_prop H1]%andb_true_iff [->%eqb_prop H2]%andb_true_iff.
+    rewrite eqb_reflx. by eapply Val_eqb_trans.
+Qed.
+
+(** The pointwise extension of `=ₛ` to optional signal lists (used to compare
+    the barbs of nodes) is reflexive. *)
+Corollary Signal_list_eq_refl :
+  forall l, option_list_biforall Signal_eq l l.
+Proof.
+  intros. apply option_biforall_refl. intros. apply Signal_eq_refl.
+Qed.
+
+(** The pointwise extension of `=ₛ` to optional signal lists is symmetric. *)
+Corollary Signal_list_eq_sym :
+  forall l l', option_list_biforall Signal_eq l l' ->
+    option_list_biforall Signal_eq l' l.
+Proof.
+  intros. apply option_biforall_sym; auto using Signal_eq_sym.
+Qed.
+
+(** The pointwise extension of `=ₛ` to optional signal lists is transitive. *)
+Corollary Signal_list_eq_trans :
+  forall l l' l'', option_list_biforall Signal_eq l l' ->
+    option_list_biforall Signal_eq l' l'' ->
+    option_list_biforall Signal_eq l l''.
+Proof.
+  intros. eapply option_biforall_trans; eauto using Signal_eq_trans.
 Qed.
 
 (** A signal is `=ₛ`-equal to its PID-renamed version. *)

@@ -21,7 +21,7 @@ Definition fact_frameStack (e : Exp) : Exp :=
     (EApp (˝VFunId (0, 1)) [e])
 .
 
-(** Proving that fact_frameStack is equivalent to Coq's factorial.
+(** Proving that fact_frameStack is equivalent to `Factorial.fact`.
    This requires some manual work for proving the postcondition in the inductive case.
  *)
 Theorem fact_eval_ex:
@@ -59,7 +59,7 @@ Definition tailrec_fact (e d : Exp) : Exp :=
   ] (EApp (˝VFunId (0, 2)) [e; d]) 
 .
 
-(** Proving that tailrec_fact works equivalently to Coq's factorial.
+(** Proving that tailrec_fact works equivalently to `Factorial.fact`.
    This also requires some manual work for the postcondition, and also when stating
    the theorem itself it needs to be proven for a general second argument.
  *)

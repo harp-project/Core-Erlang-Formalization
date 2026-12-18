@@ -58,32 +58,20 @@ Notation "A ~ᵇ B 'observing' O" := (barbedBisim O A B) (at level 70).
 Theorem weak_is_barbed :
   forall O A B, A ~ʷ B observing O -> A ~ᵇ B observing O.
 Proof.
-  cofix IH. intros. inv H; constructor; auto.
-  * intros. apply H0 in H. destruct H as [B' [B'' [B''' [l1 [l2 ?]]]]].
-    destruct_hyps. exists B''', (l1 ++ (a, ι) :: l2). split.
-    - eapply closureNodeSem_trans. exact H4.
-      econstructor. exact H5.
-      exact H6.
+  cofix IH. intros * [A B HA HAb HB]. constructor.
+  * intros A' a ι HAstep.
+    apply HA in HAstep as (B' & B'' & B''' & l1 & l2 & _ & _ & HB' & HB'' & HB''' & HA'B''').
+    exists B''', (l1 ++ (a, ι) :: l2). split.
+    - eapply closureNodeSem_trans; [exact HB'|]. by econstructor.
     - by apply IH.
-  * intros. apply (H1 source) in H.
-    exists source, [], B. split. constructor. assumption.
-  * intros. apply H2 in H. destruct H as [A' [A'' [A''' [l1 [l2 ?]]]]].
-    destruct_hyps. exists A''', (l1 ++ (a, ι) :: l2). split.
-    - eapply closureNodeSem_trans. exact H4.
-      econstructor. exact H5.
-      exact H6.
+  * intros source dest Hdest. exists source, [], B. split; [constructor | by apply HAb].
+  * intros B' a ι HBstep.
+    apply HB in HBstep as (A' & A'' & A''' & l1 & l2 & _ & _ & HA' & HA'' & HA''' & HA'''B').
+    exists A''', (l1 ++ (a, ι) :: l2). split.
+    - eapply closureNodeSem_trans; [exact HA'|]. by econstructor.
     - by apply IH.
-  * intros. exists source, [], A. split_and!; try by constructor.
-    specialize (H1 source _ H). clear-H1.
-    destruct (A.1 !! _) eqn:P; destruct (B.1 !! _) eqn:P2; simpl in *.
-    2-3: congruence. 2: trivial.
-    clear -H1.
-    apply biforall_length in H1 as HL.
-    apply forall_biforall with (d1 := SLink) (d2 := SLink). by auto.
-    intros.
-    apply biforall_forall with (d1 := SLink) (d2 := SLink) (i := i) in H1.
-    2: by lia.
-    by apply Signal_eq_sym.
+  * intros source dest Hdest. exists source, [], A. split; [constructor|].
+    by apply Signal_list_eq_sym, HAb.
 Qed.
 
 (** Bisimilarity is reflexive. *)
@@ -115,16 +103,12 @@ Lemma barbedBisim_many :
       exists B' l',
         B -[ l' ]ₙ->* B' with O /\ A' ~ᵇ B' observing O.
 Proof.
-  intros ???? H. induction H; intros.
-  * rename n into A. exists B, []. split. constructor.
-    by simpl.
-  * rename n into A. rename n'' into A''.
-    inv H1.
-    apply H2 in H as H'. destruct H' as [B' [l' H']]. destruct_hyps.
-    clear H2. apply IHclosureNodeSem in H6. destruct H6 as [B'' [l'' P]].
-    destruct_hyps.
-    exists B'', (l' ++ l''). split.
-    eapply closureNodeSem_trans; eassumption. by simpl.
+  intros O A A' l H. induction H as [A|A A1 A' l a ι Hstep _ IH]; intros B HAB.
+  * exists B, []. split_and!; [constructor | done..].
+  * destruct HAB as [A B HA _ _ _].
+    apply HA in Hstep as (B1 & l1 & HB1 & HA1B1).
+    apply IH in HA1B1 as (B' & l' & HB' & HA'B').
+    exists B', (l1 ++ l'). split; [by eapply closureNodeSem_trans | done].
 Qed.
 
 (** The symmetric version of `barbedBisim_many`. NOTE: this theorem is needed
@@ -143,66 +127,59 @@ Proof.
   now apply barbedBisim_sym.
 Qed.
 
+(** The barbs of a node reachable from `B` are reachable from a node
+    bisimilar to `B`. *)
+Lemma barbedBisim_many_barbs :
+  forall O B B' l, B -[l]ₙ->* B' with O ->
+    forall C, B ~ᵇ C observing O ->
+    forall source dest, dest ∈ O ->
+      exists source' l' C', C -[l']ₙ->* C' with O /\
+        option_list_biforall Signal_eq (B'.1 !! (source, dest)) (C'.1 !! (source', dest)).
+Proof.
+  intros * HB C HBC source dest Hdest.
+  destruct (barbedBisim_many _ _ _ _ HB _ HBC) as (C1 & l1 & HC1 & HB'C1).
+  inversion HB'C1 as [? ? _ HB'C1b _ _]; subst.
+  destruct (HB'C1b source dest Hdest) as (source' & l2 & C' & HC' & Hsigs).
+  exists source', (l1 ++ l2), C'. split; [by eapply closureNodeSem_trans | done].
+Qed.
+
 (** Bisimilarity is transitive. *)
 Theorem barbedBisim_trans :
   forall O A B C,
     A ~ᵇ B observing O -> B ~ᵇ C observing O -> A ~ᵇ C observing O.
 Proof.
-  cofix IH. intros.
-  pose proof (H) as AB. inv H. pose proof (H0) as BC. inv H0. constructor; auto.
-  * clear H7. intros. apply H1 in H0 as H0'.
-    destruct H0' as [B' [l [H0']]]. destruct_hyps.
-    pose proof (barbedBisim_many _ _ _ _ H0' _ BC) as P.
-    destruct P as [C' [l']]. destruct_hyps.
-    specialize (IH _ _ _ _ H7 H9). exists C', l'.
-    split. all: assumption.
-  * intros.
-    epose proof (H2 source dest H0) as P. destruct P as [sourceB [Bs [B' ?]]].
-    destruct_hyps.
-    pose proof (barbedBisim_many _ _ _ _ H8 _ BC) as [C' [Cs ?]]. destruct_hyps.
-    pose proof H11 as B'C'. inv H11.
-    specialize (H13 sourceB _ H0).
-    destruct H13 as [sourceC [Cs' [C'' [sigsC ?]]]].
-    destruct_hyps.
-    exists sourceC, (Cs ++ Cs'), C''.
-    split.
-    - eapply closureNodeSem_trans; eassumption.
-    - clear -H9 H11. (* transitivity is needed here! *)
-      eapply option_biforall_trans; eauto.
-      intros. eapply Signal_eq_trans; eassumption.
-  * intros. rename B' into C'. apply H6 in H0 as H0'.
-    destruct H0' as [B' [l [H0']]]. destruct_hyps.
-    pose proof (barbedBisim_many_sym _ _ _ _ H0' _ AB) as P.
-    destruct P as [A' [l']]. destruct_hyps.
-    epose proof (IH _ _ _ _ H10 H8) as IH2. clear IH.
-    exists A', l'.
-    split. assumption. assumption.
-  * intros.
-    epose proof (H7 source dest H0) as P. destruct P as [sourceB [Bs [B' ?]]].
-    destruct_hyps.
-    assert (B ~ᵇ A observing O) as BA by now apply barbedBisim_sym.
-    pose proof (barbedBisim_many _ _ _ _ H8 _ BA) as [A' [As ?]]. destruct_hyps.
-    pose proof H11 as B'A'. inv H11.
-    specialize (H13 sourceB _ H0).
-    destruct H13 as [sourceA [As' [A'' [sigsA ?]]]].
-    destruct_hyps.
-    exists sourceA, (As ++ As'), A''.
-    split.
-    - eapply closureNodeSem_trans; eassumption.
-    - clear -H11 H9. (* transitivity is needed here! *)
-      eapply option_biforall_trans; eauto.
-      intros. eapply Signal_eq_trans; eassumption.
+  cofix IH. intros * AB BC.
+  inversion AB as [? ? HA HAb _ _]; inversion BC as [? ? _ _ HC HCb]; subst.
+  constructor.
+  * intros A' a ι HAstep.
+    apply HA in HAstep as (B' & l & HB' & HA'B').
+    destruct (barbedBisim_many _ _ _ _ HB' _ BC) as (C' & l' & HC' & HB'C').
+    exists C', l'. split; [done | by eapply IH].
+  * intros source dest Hdest.
+    destruct (HAb source dest Hdest) as (sB & lB & B' & HB' & HAB').
+    destruct (barbedBisim_many_barbs _ _ _ _ HB' _ BC sB dest Hdest)
+      as (sC & lC & C' & HC' & HB'C').
+    exists sC, lC, C'. split; [done | by eapply Signal_list_eq_trans].
+  * intros C' a ι HCstep.
+    apply HC in HCstep as (B' & l & HB' & HB'C').
+    destruct (barbedBisim_many_sym _ _ _ _ HB' _ AB) as (A' & l' & HA' & HA'B').
+    exists A', l'. split; [done | by eapply IH].
+  * intros source dest Hdest.
+    destruct (HCb source dest Hdest) as (sB & lB & B' & HB' & HCB').
+    destruct (barbedBisim_many_barbs _ _ _ _ HB' _ (barbedBisim_sym _ _ _ AB) sB dest Hdest)
+      as (sA & lA & A' & HA' & HB'A').
+    exists sA, lA, A'. split; [done | by eapply Signal_list_eq_trans].
 Qed.
 
 (** * Barbed expansion *)
 
-(** `A ⪰ B observing O` (Definition 7 of the paper): `A` expands `B`, i.e.,
-    `B` is a bisimilar, but more efficient version of `A` (`B ⪯ A` is the
-    converse notation). Every step of `A` has to be matched by
-    at most one step of `B`, and every step of `B` by at least one step of
-    `A`. The barbs of `A` have to be present in `B` directly (with possibly
-    different sources), while the barbs of `B` have to be reachable from
-    `A`. *)
+(** `A ⪰ B observing O` (Definition 7 of "Playing with bisimulation in
+    Erlang"): `A` expands `B`, i.e., `B` is a bisimilar, but more efficient
+    version of `A` (`B ⪯ A` is the converse notation). Every step of `A` has
+    to be matched by at most one step of `B`, and every step of `B` by at
+    least one step of `A`. The barbs of `A` have to be present in `B` directly
+    (with possibly different sources), while the barbs of `B` have to be
+    reachable from `A`. *)
 CoInductive barbedExpansion (O : gset PID) : Node -> Node -> Prop :=
 | is_expansion A B:
   (forall A' a ι, A -[a | ι]ₙ-> A' with O -> exists B' l,
@@ -295,15 +272,13 @@ Proof.
     - slia.
     - econstructor. eassumption. constructor.
     - apply H.
-  * intros. exists source.
-    apply option_biforall_refl. intros. apply Signal_eq_refl.
+  * intros. exists source. apply Signal_list_eq_refl.
   * intros. exists B', [(a, ι)]. split. 2: split.
     - slia.
     - econstructor. eassumption. constructor.
     - apply H.
   * intros. exists source, [], A.
-    split. constructor.
-    apply option_biforall_refl. intros. apply Signal_eq_refl.
+    split; [constructor | apply Signal_list_eq_refl].
 Qed.
 
 (** Expansion implies bisimilarity up to expansion. *)
@@ -334,19 +309,13 @@ Lemma barbedExpansion_many :
       exists B' l',
         B -[ l' ]ₙ->* B' with O /\ A' ⪰ B' observing O /\ length l' <= length l.
 Proof.
-  intros O A A' l. revert A A'. induction l; intros; inv H.
-  * exists B, []. split. 2: split.
-    1,3: constructor.
-    assumption.
-  * rename A' into A''. rename n' into A'.
-    inv H0. apply H in H4 as H'. destruct H' as [B' [l' H']]. destruct_hyps.
-    eapply IHl in H7. 2: eassumption.
-    destruct H7 as [B'' [l'' P]].
-    destruct_hyps.
-    exists B'', (l' ++ l''). split. 2: split.
-    - eapply closureNodeSem_trans; eassumption.
-    - assumption.
-    - rewrite length_app. slia.
+  intros O A A' l H. induction H as [A|A A1 A' l a ι Hstep _ IH]; intros B HAB.
+  * exists B, []. split_and!; [constructor | done..].
+  * destruct HAB as [A B HA _ _ _].
+    apply HA in Hstep as (B1 & l1 & Hl1 & HB1 & HA1B1).
+    apply IH in HA1B1 as (B' & l' & HB' & HA'B' & Hl').
+    exists B', (l1 ++ l'). split_and!; [by eapply closureNodeSem_trans | done |].
+    rewrite length_app. slia.
 Qed.
 
 (** Reduction sequences of `B` can be matched by at least as long reduction
@@ -357,19 +326,13 @@ Lemma barbedExpansion_many_sym :
       exists A' l,
         A -[ l ]ₙ->* A' with O /\ A' ⪰ B' observing O /\ length l' <= length l.
 Proof.
-  intros O A A' l. revert A A'. induction l; intros; inv H.
-  * exists A0, []. split. 2: split.
-    1,3: constructor.
-    assumption.
-  * rename A' into A''. rename n' into A'.
-    inv H0. apply H2 in H4 as H'. destruct H' as [B' [l' H']]. destruct_hyps.
-    eapply IHl in H7. 2: eassumption.
-    destruct H7 as [B'' [l'' P]].
-    destruct_hyps.
-    exists B'', (l' ++ l''). split. 2: split.
-    - eapply closureNodeSem_trans; eassumption.
-    - assumption.
-    - rewrite length_app. slia.
+  intros O B B' l' H. induction H as [B|B B1 B' l' a ι Hstep _ IH]; intros A HAB.
+  * exists A, []. split_and!; [constructor | done..].
+  * destruct HAB as [A B _ _ HB _].
+    apply HB in Hstep as (A1 & l1 & Hl1 & HA1 & HA1B1).
+    apply IH in HA1B1 as (A' & l & HA' & HA'B' & Hl).
+    exists A', (l1 ++ l). split_and!; [by eapply closureNodeSem_trans | done |].
+    rewrite length_app. slia.
 Qed.
 
 (** Expansion is transitive. *)
@@ -378,42 +341,29 @@ Lemma barbedExpansion_trans :
     A ⪰ B observing O -> B ⪰ C observing O
     -> A ⪰ C observing O.
 Proof.
-  cofix IH. intros.
-  constructor; auto.
-  * intros. inv H. apply H2 in H1. destruct H1 as [B' [lB H1]].
-    destruct_hyps.
-    eapply barbedExpansion_many in H1. 2: eassumption.
-    destruct H1 as [C' [lC H1]]. destruct_hyps.
-    exists C', lC. split. 2: split.
-    - lia.
-    - assumption.
-    - eapply IH; eassumption.
-  * intros. inv H. inv H0.
-    specialize (H3 source dest H1) as [sourceB ?].
-    specialize (H6 sourceB dest H1) as [sourceC ?].
-    eexists.
-    eapply option_biforall_trans; eauto.
-    intros. eapply Signal_eq_trans; eassumption.
-  * intros. rename B' into C'.
-    inv H0. apply H4 in H1. destruct H1 as [B' [lB H1]].
-    destruct_hyps.
-    eapply barbedExpansion_many_sym in H1. 2: eassumption.
-    destruct H1 as [A' [lA H1]]. destruct_hyps.
-    exists A', lA. split. 2: split.
-    - lia.
-    - assumption.
-    - eapply IH; eassumption.
-  * intros. pose proof H as AB. pose proof H0 as BC.
-    inv H. inv H0.
-    specialize (H8 source dest H1) as [sourceB [lB [B' ?]]]. destruct_hyps.
-    eapply barbedExpansion_many_sym in H0. 2: exact AB.
-    destruct H0 as [A' [lA H0]]. destruct_hyps.
-    inv H9.
-    specialize (H14 sourceB dest H1) as [sourceA [lA' [A'' H23]]]. destruct_hyps.
-    do 3 eexists. split.
-    - eapply closureNodeSem_trans; eassumption.
-    - eapply option_biforall_trans; eauto.
-      intros. eapply Signal_eq_trans; eassumption.
+  cofix IH. intros * AB BC.
+  inversion AB as [? ? HA HAb _ _]; inversion BC as [? ? _ HBb HC HCb]; subst.
+  constructor.
+  * intros A' a ι HAstep.
+    apply HA in HAstep as (B' & lB & HlB & HB' & HA'B').
+    destruct (barbedExpansion_many _ _ _ _ HB' _ BC) as (C' & lC & HC' & HB'C' & HlC).
+    exists C', lC. split_and!; [lia | done | by eapply IH].
+  * intros source dest Hdest.
+    destruct (HAb source dest Hdest) as [sB HAB'].
+    destruct (HBb sB dest Hdest) as [sC HBC'].
+    exists sC. by eapply Signal_list_eq_trans.
+  * intros C' a ι HCstep.
+    apply HC in HCstep as (B' & lB & HlB & HB' & HB'C').
+    destruct (barbedExpansion_many_sym _ _ _ _ HB' _ AB) as (A' & lA & HA' & HA'B' & HlA).
+    exists A', lA. split_and!; [lia | done | by eapply IH].
+  * intros source dest Hdest.
+    destruct (HCb source dest Hdest) as (sB & lB & B' & HB' & HCB').
+    destruct (barbedExpansion_many_sym _ _ _ _ HB' _ AB)
+      as (A' & lA & HA' & HA'B' & _).
+    inversion HA'B' as [? ? _ _ _ HB'A']; subst.
+    destruct (HB'A' sB dest Hdest) as (sA & lA' & A'' & HA'' & HB'A'').
+    exists sA, (lA ++ lA'), A''.
+    split; [by eapply closureNodeSem_trans | by eapply Signal_list_eq_trans].
 Qed.
 
 (** * Bisimulations as relations *)
@@ -500,12 +450,12 @@ Local Definition upToExpRel (O : gset PID) (A B : Node) : Prop :=
   exists N M, A ⪰ N observing O /\ N ~⪯~ M observing O /\ M ⪰ B observing O.
 
 (** Reduction sequences of the left node of `upToExpRel` can be matched by
-    reduction sequences of the right node (by strong induction on the length
-    of the sequence; the expansions ensure that the sequence to be matched
-    does not become longer). Since `~⪯~` is symmetric, this lemma also
+    reduction sequences of the right node (by induction on the sequence; the
+    expansions ensure that the steps of the left node are matched by at most
+    one step of the middle nodes). Since `~⪯~` is symmetric, this lemma also
     handles the converse direction (see `upToExp_bisim`). *)
 Local Lemma upToExpRel_many :
-  forall O (* n *) l, (* length l <= n -> *)
+  forall O l,
     forall A A', A -[l]ₙ->* A' with O ->
     forall B, upToExpRel O A B ->
       exists B' l', B -[l']ₙ->* B' with O /\ upToExpRel O A' B'.
@@ -549,12 +499,8 @@ Proof.
   destruct (barbedExpansion_many _ _ _ _ HM _ HMB) as [B1 [lb [HB [HM1B1 _]]]].
   inversion HM1B1 as [? ? _ HM1B12 _ _]; subst.
   destruct (HM1B12 s2 dest Hdest) as [s3 HMBb].
-  exists s3, lb, B1. split. 1: assumption.
-  eapply option_biforall_trans. 1: intros; eapply Signal_eq_trans; eassumption.
-  1: exact HANb.
-  eapply option_biforall_trans. 1: intros; eapply Signal_eq_trans; eassumption.
-  1: exact HNMb.
-  exact HMBb.
+  exists s3, lb, B1. split; [done|].
+  eapply Signal_list_eq_trans; [exact HANb|]. by eapply Signal_list_eq_trans.
 Qed.
 
 (** Bisimilarity composed with bisimilarity up to expansion on both sides is
@@ -592,17 +538,11 @@ Proof.
       as [Y1 [ly [HY HU1]]].
     destruct (upToExpRel_barbs _ _ _ HU1 s1 dest Hdest)
       as [s2 [ly' [Y2 [HY' HXYb]]]].
-    destruct (barbedBisim_many _ _ _ _ (closureNodeSem_trans _ _ _ _ HY _ _ HY') _ HYB)
-      as [B2 [lb [HB HY2B2]]].
-    inversion HY2B2 as [? ? _ HY2B22 _ _]; subst.
-    destruct (HY2B22 s2 dest Hdest) as [s3 [lb' [B3 [HB' HYBb]]]].
-    exists s3, (lb ++ lb'), B3. split.
-    - eapply closureNodeSem_trans; eassumption.
-    - eapply option_biforall_trans. 1: intros; eapply Signal_eq_trans; eassumption.
-      1: exact HAXb.
-      eapply option_biforall_trans. 1: intros; eapply Signal_eq_trans; eassumption.
-      1: exact HXYb.
-      exact HYBb.
+    destruct (barbedBisim_many_barbs _ _ _ _ (closureNodeSem_trans _ _ _ _ HY _ _ HY') _
+                HYB s2 dest Hdest)
+      as [s3 [lb [B3 [HB HYBb]]]].
+    exists s3, lb, B3. split; [done|].
+    eapply Signal_list_eq_trans; [exact HAXb|]. by eapply Signal_list_eq_trans.
   * intros B' a ι HB.
     destruct (HYB3 _ _ _ HB) as [Y' [ly [HY HY'B']]].
     destruct (upToExpRel_many O ly _ _ HY _ HU')
@@ -621,17 +561,11 @@ Proof.
       as [X1 [lx [HX HU1]]].
     destruct (upToExpRel_barbs _ _ _ HU1 s1 dest Hdest)
       as [s2 [lx' [X2 [HX' HYXb]]]].
-    destruct (barbedBisim_many_sym _ _ _ _ (closureNodeSem_trans _ _ _ _ HX _ _ HX') _ HAX)
-      as [A2 [la [HA HA2X2]]].
-    inversion HA2X2 as [? ? _ _ _ HA2X24]; subst.
-    destruct (HA2X24 s2 dest Hdest) as [s3 [la' [A3 [HA' HXAb]]]].
-    exists s3, (la ++ la'), A3. split.
-    - eapply closureNodeSem_trans; eassumption.
-    - eapply option_biforall_trans. 1: intros; eapply Signal_eq_trans; eassumption.
-      1: exact HBYb.
-      eapply option_biforall_trans. 1: intros; eapply Signal_eq_trans; eassumption.
-      1: exact HYXb.
-      exact HXAb.
+    destruct (barbedBisim_many_barbs _ _ _ _ (closureNodeSem_trans _ _ _ _ HX _ _ HX') _
+                (barbedBisim_sym _ _ _ HAX) s2 dest Hdest)
+      as [s3 [la [A3 [HA HXAb]]]].
+    exists s3, la, A3. split; [done|].
+    eapply Signal_list_eq_trans; [exact HBYb|]. by eapply Signal_list_eq_trans.
 Qed.
 
 (** Soundness of bisimulation up to expansion: nodes bisimilar up to
@@ -657,24 +591,19 @@ Lemma reductions_preserve_signals_targeting_O :
       forall dest, dest ∈ O ->
       option_list_biforall Signal_eq (n.1 !! (source, dest)) (n'.1 !! (source, dest)).
 Proof.
-  intros O n n' l H. induction H; intros Hdom H1 ? ? Hin.
-  1: apply option_biforall_refl; intros; apply Signal_eq_refl.
-  eapply option_biforall_trans.
-    1: by apply Signal_eq_trans.
-    2: apply IHclosureNodeSem. 3-4: set_solver.
-    2: eapply reductions_preserve_O_dom; [|eassumption].
-    2: eapply n_trans; [ exact H | apply n_refl ].
-  inversion H; subst; simpl in *.
-  3-4: apply option_biforall_refl; intros; apply Signal_eq_refl.
-  * unfold etherAdd. destruct (decide ((ι, ι') = (source, dest))).
-    - inv e. case_match; exfalso; apply H1 in Hin; try assumption; set_solver.
-    - break_match_goal; setoid_rewrite lookup_insert_ne; try assumption; auto.
-      all: apply option_biforall_refl; intros; apply Signal_eq_refl.
-  * unfold etherPop in H2. destruct (decide ((ι1, ι) = (source, dest))).
-    - inv e.
-      case_match. 2: congruence. destruct l0; try congruence. inv H2.
-      exfalso. clear -Hin Hdom. set_solver.
-    - case_match; try congruence. destruct l0; try congruence. inv H2.
-      setoid_rewrite lookup_insert_ne; auto.
-      apply option_biforall_refl; intros; apply Signal_eq_refl.
+  intros O n n' l H. induction H as [n|n n1 n' l a ι Hstep Hsteps IH];
+    intros Hdom Hsend source dest Hdest.
+  1: apply Signal_list_eq_refl.
+  assert (n.1 !! (source, dest) = n1.1 !! (source, dest)) as ->.
+  { destruct n as [eth Π], n1 as [eth1 Π1].
+    apply step_lookup in Hstep as (p & p' & Hp & _ & Hact & Heth & _).
+    destruct a; simpl in *; subst; try done.
+    * rewrite lookup_etherAdd. case_decide; [simplify_eq | done].
+      exfalso. by apply (Hsend dest); [left|].
+    * apply etherPop_Some in Heth as (sigs & _ & ->). rewrite lookup_insert_ether.
+      case_decide; [simplify_eq | done].
+      apply elem_of_dom_2 in Hp. set_solver. }
+  apply IH; [| |done].
+  - eapply reductions_preserve_O_dom; [|eassumption]. by eapply n_trans, n_refl.
+  - intros. apply Hsend, PIDsOf_cons. by right.
 Qed.

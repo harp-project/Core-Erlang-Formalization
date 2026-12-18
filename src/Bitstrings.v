@@ -24,18 +24,18 @@ Definition bvn_eqb (b1 b2 : bvn) : bool :=
 
 Lemma bvn_eqb_eq : forall b1 b2, bvn_eqb b1 b2 = true <-> b1 = b2.
 Proof.
-  intros. unfold bvn_eqb.
+  intros b1 b2. unfold bvn_eqb.
   rewrite andb_true_iff, N.eqb_eq, Z.eqb_eq, bvn_eq. reflexivity.
 Qed.
 
 Lemma bvn_eqb_refl : forall b, bvn_eqb b b = true.
 Proof.
-  intros. by apply bvn_eqb_eq.
+  intros b. by apply bvn_eqb_eq.
 Qed.
 
 Lemma bvn_eqb_sym : forall b1 b2, bvn_eqb b1 b2 = bvn_eqb b2 b1.
 Proof.
-  intros. unfold bvn_eqb. by rewrite N.eqb_sym, Z.eqb_sym.
+  intros b1 b2. unfold bvn_eqb. by rewrite N.eqb_sym, Z.eqb_sym.
 Qed.
 
 (**
@@ -76,7 +76,7 @@ Lemma bvn_prefix_le b1 b2 k m :
   (bvn_prefix b1 m <= bvn_prefix b2 m)%Z ->
   (bvn_prefix b1 k <= bvn_prefix b2 k)%Z.
 Proof.
-  unfold bvn_prefix. intros.
+  unfold bvn_prefix. intros Hkm Hm1 Hm2 Hpre.
   replace (Z.of_N (bvn_n b1) - k)%Z with (Z.of_N (bvn_n b1) - m + (m - k))%Z by lia.
   replace (Z.of_N (bvn_n b2) - k)%Z with (Z.of_N (bvn_n b2) - m + (m - k))%Z by lia.
   rewrite <- !Z.shiftr_shiftr by lia.
@@ -87,14 +87,16 @@ Qed.
 (** Irreflexivity, asymmetry and transitivity of bitstring less-than. *)
 Lemma bvn_ltb_irrefl b : bvn_ltb b b = false.
 Proof.
-  destruct (bvn_ltb b b) eqn:H; auto.
-  apply bvn_ltb_spec in H. lia.
+  destruct (bvn_ltb b b) eqn:Hlt.
+  * apply bvn_ltb_spec in Hlt. lia.
+  * reflexivity.
 Qed.
 
 Lemma bvn_ltb_asym b1 b2 : bvn_ltb b1 b2 = true -> bvn_ltb b2 b1 = false.
 Proof.
-  intros H. destruct (bvn_ltb b2 b1) eqn:H0; auto.
-  apply bvn_ltb_spec in H, H0. rewrite Z.min_comm in H0. lia.
+  intros H12. destruct (bvn_ltb b2 b1) eqn:H21.
+  * apply bvn_ltb_spec in H12, H21. rewrite Z.min_comm in H21. lia.
+  * reflexivity.
 Qed.
 
 Lemma bvn_ltb_trans b1 b2 b3 :

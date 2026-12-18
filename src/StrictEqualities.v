@@ -94,52 +94,56 @@ Proof.
     (PR := Forall (PBoth (fun p => Pat_eqb_strict p p = true)))
     (PT := Forall (fun seg : Segment Pat Val => Pat_eqb_strict (seg_val seg) (seg_val seg) = true
                     /\ Val_eqb_strict (seg_size seg) (seg_size seg) = true))
-  ; simpl; auto; intros.
+  ; simpl; auto.
   (* Val *)
   * apply Lit_eqb_refl.
   * apply Nat.eqb_refl.
-  * rewrite H, H0. reflexivity.
-  * induction H; auto. simpl. rewrite H, IHForall. reflexivity.
-  * induction H; auto. destruct x, H. simpl in *. simpl. rewrite H, H1, IHForall. reflexivity.
+  * intros hd IHhd tl IHtl. rewrite IHhd, IHtl. reflexivity.
+  * intros l IHl. now apply list_eqb_refl_Forall.
+  * intros l IHl. induction IHl as [|[v1 v2] l [Hv1 Hv2] HF IH]; auto. simpl in *.
+    rewrite Hv1, Hv2, IH. reflexivity.
   * apply Nat.eqb_refl.
-  * destruct n. simpl. now rewrite !Nat.eqb_refl.
-  * rewrite H0, Nat.eqb_refl, Nat.eqb_refl. simpl.
-    clear -H. induction H; auto.
-    destruct x, p. simpl in H. simpl. rewrite IHForall, H, Nat.eqb_refl, Nat.eqb_refl. reflexivity.
+  * intros [n a]. simpl. now rewrite !Nat.eqb_refl.
+  * intros ext IHext id vl e IHe. rewrite IHe, Nat.eqb_refl, Nat.eqb_refl. simpl.
+    clear -IHext. induction IHext as [|[[i ls] e] ext He HF IH]; auto.
+    simpl in He. simpl. rewrite IH, He, Nat.eqb_refl, Nat.eqb_refl. reflexivity.
   * apply bvn_eqb_refl.
   (* NonVal *)
-  * rewrite H, Nat.eqb_refl. reflexivity.
-  * induction H; auto. simpl. rewrite H, IHForall. reflexivity.
-  * rewrite H, H0. reflexivity.
-  * induction H; auto. simpl. rewrite H, IHForall. reflexivity.
-  * induction H; auto. destruct x, H. simpl in *. rewrite H, H1, IHForall. reflexivity.
-  * rewrite H, H0. simpl.
-    clear -H1. induction H1; auto. simpl. rewrite H, IHForall. reflexivity.
-  * rewrite String.eqb_refl. simpl. induction H; auto. simpl. rewrite H, IHForall. reflexivity.
-  * rewrite H. simpl.
-    clear -H0. induction H0; auto. simpl. rewrite H, IHForall. reflexivity.
-  * rewrite H. simpl. induction H0; auto.
-    destruct x as [[lp e1] e2]. destruct H0 as [Hlp [He1 He2]].
-    assert (Hlpres : list_eqb Pat_eqb_strict lp lp = true).
-    { clear -Hlp. induction Hlp; auto. simpl. rewrite H, IHHlp. reflexivity. }
-    simpl. rewrite Hlpres, He1, He2, IHForall. reflexivity.
-  * rewrite H, H0, Nat.eqb_refl. reflexivity.
-  * rewrite H, H0. reflexivity.
-  * assert (Hlres : list_eqb (prod_eqb Nat.eqb Exp_eqb_strict) l l = true).
-    { clear -H0. induction H0; auto. destruct x. simpl in H0. simpl.
-      rewrite Nat.eqb_refl, H, IHForall. reflexivity. }
-    rewrite Hlres, H. reflexivity.
-  * rewrite Nat.eqb_refl, Nat.eqb_refl, H, H0, H1. reflexivity.
-  * induction H; auto. simpl. rewrite H, IHForall. reflexivity.
-  * destruct seg; simpl in *; rewrite H, H0, Nat.eqb_refl, BinSign_eqb_refl, BinType_eqb_refl, BinEnd_eqb_refl.
+  * intros vl e IHe. rewrite IHe, Nat.eqb_refl. reflexivity.
+  * intros el IHel. now apply list_eqb_refl_Forall.
+  * intros hd IHhd tl IHtl. rewrite IHhd, IHtl. reflexivity.
+  * intros l IHl. now apply list_eqb_refl_Forall.
+  * intros l IHl. induction IHl as [|[e1 e2] l [He1 He2] HF IH]; auto. simpl in *.
+    rewrite He1, He2, IH. reflexivity.
+  * intros m f l IHm IHf IHl. rewrite IHm, IHf. simpl. now apply list_eqb_refl_Forall.
+  * intros f l IHl. rewrite String.eqb_refl. simpl. now apply list_eqb_refl_Forall.
+  * intros e IHe l IHl. rewrite IHe. simpl. now apply list_eqb_refl_Forall.
+  * intros e IHe l IHl. rewrite IHe. simpl.
+    induction IHl as [|[[lp e1] e2] l [Hlp [He1 He2]] HF IH]; auto.
+    assert (Hlpres : list_eqb Pat_eqb_strict lp lp = true) by now apply list_eqb_refl_Forall.
+    simpl. rewrite Hlpres, He1, He2, IH. reflexivity.
+  * intros l e1 IHe1 e2 IHe2. rewrite IHe1, IHe2, Nat.eqb_refl. reflexivity.
+  * intros e1 IHe1 e2 IHe2. rewrite IHe1, IHe2. reflexivity.
+  * intros l e IHe IHl.
+    assert (Hlres : list_eqb (prod_eqb Nat.eqb Exp_eqb_strict) l l = true).
+    { clear -IHl. induction IHl as [|[n e] l He HF IH]; auto. simpl in He. simpl.
+      rewrite Nat.eqb_refl, He, IH. reflexivity. }
+    rewrite Hlres, IHe. reflexivity.
+  * intros e1 IHe1 vl1 e2 IHe2 vl2 e3 IHe3.
+    rewrite Nat.eqb_refl, Nat.eqb_refl, IHe1, IHe2, IHe3. reflexivity.
+  * intros l IHl. now apply list_eqb_refl_Forall.
+  * intros seg IHval IHsize.
+    destruct seg; simpl in *;
+      rewrite IHval, IHsize, Nat.eqb_refl, BinSign_eqb_refl, BinType_eqb_refl, BinEnd_eqb_refl.
     reflexivity.
   (* Pattern *)
   * apply Lit_eqb_refl.
-  * rewrite H, H0. reflexivity.
-  * induction H; auto. simpl. rewrite H, IHForall. reflexivity.
-  * induction H; auto. destruct x, H. simpl in *. rewrite H, H1, IHForall. reflexivity.
-  * induction H; auto. simpl. destruct H as [Hv Hs].
-    destruct x; simpl in *; rewrite Hv, Hs, Nat.eqb_refl, BinSign_eqb_refl, BinType_eqb_refl, BinEnd_eqb_refl, IHForall.
+  * intros hd IHhd tl IHtl. rewrite IHhd, IHtl. reflexivity.
+  * intros l IHl. now apply list_eqb_refl_Forall.
+  * intros l IHl. induction IHl as [|[p1 p2] l [Hp1 Hp2] HF IH]; auto. simpl in *.
+    rewrite Hp1, Hp2, IH. reflexivity.
+  * intros l IHl. induction IHl as [|s l [Hv Hs] HF IH]; auto. simpl.
+    destruct s; simpl in *; rewrite Hv, Hs, Nat.eqb_refl, BinSign_eqb_refl, BinType_eqb_refl, BinEnd_eqb_refl, IH.
     reflexivity.
 Qed.
 
@@ -178,188 +182,161 @@ Proof.
     (PT := Forall (fun seg : Segment Pat Val =>
              (forall p2, Pat_eqb_strict (seg_val seg) p2 = true -> seg_val seg = p2)
              /\ (forall v2, Val_eqb_strict (seg_size seg) v2 = true -> seg_size seg = v2)))
-  ; simpl; auto; intros.
+  ; simpl; auto.
   (* Exp/NonVal wrappers *)
-  * destruct e2; try discriminate. apply H in H0. subst. reflexivity.
-  * destruct e2; try discriminate. apply H in H0. subst. reflexivity.
+  * intros v IHv e2 Heq. destruct e2; try discriminate. apply IHv in Heq. subst. reflexivity.
+  * intros e IHe e2 Heq. destruct e2; try discriminate. apply IHe in Heq. subst. reflexivity.
   (* Val *)
-  * destruct v2; try discriminate. reflexivity.
-  * destruct v2; try discriminate. apply Lit_eqb_eq in H. subst. reflexivity.
-  * destruct v2; try discriminate. apply Nat.eqb_eq in H. subst. reflexivity.
-  * destruct v2; try discriminate. apply andb_prop in H1. destruct H1.
-    apply H in H1. apply H0 in H2. subst. reflexivity.
-  * destruct v2; try discriminate.
-    assert (l = l0).
-    { revert H0. revert l0. induction H; intros.
-      - destruct l0; try discriminate. reflexivity.
-      - destruct l0; try discriminate. simpl in H1. apply andb_prop in H1. destruct H1.
-        apply H in H1. f_equal; auto. }
-    subst. reflexivity.
-  * destruct v2; try discriminate.
-    assert (l = l0).
-    { revert H0. revert l0. induction H; intros.
-      - destruct l0; try discriminate. reflexivity.
-      - destruct l0; try discriminate. destruct x, p.
-        destruct H as [Hx Hy]. simpl in H1. apply andb_prop in H1. destruct H1.
-        apply andb_prop in H. destruct H as [Ha Hb]. simpl in Hx, Hy.
-        apply Hx in Ha. apply Hy in Hb. apply IHForall in H1.
+  * intros v2 Heq. destruct v2; try discriminate. reflexivity.
+  * intros l v2 Heq. destruct v2; try discriminate. apply Lit_eqb_eq in Heq. subst. reflexivity.
+  * intros p v2 Heq. destruct v2; try discriminate. apply Nat.eqb_eq in Heq. subst. reflexivity.
+  * intros hd IHhd tl IHtl v2 Heq. destruct v2; try discriminate.
+    apply andb_prop in Heq as [Hhd Htl].
+    apply IHhd in Hhd. apply IHtl in Htl. subst. reflexivity.
+  * intros l IHl v2 Heq. destruct v2; try discriminate.
+    f_equal. eapply list_eqb_eq_Forall; eassumption.
+  * intros l IHl v2 Heq. destruct v2 as [| | | | | l' | | | |]; try discriminate.
+    assert (l = l') as Hleq.
+    { revert l' Heq. induction IHl as [|[v1 v2] l [Hv1 Hv2] HF IH]; intros [|[v1' v2'] l'] Heq;
+        try discriminate.
+      - reflexivity.
+      - simpl in Heq, Hv1, Hv2. apply andb_prop in Heq as [Hhd Htl].
+        apply andb_prop in Hhd as [Hkey Hval].
+        apply Hv1 in Hkey. apply Hv2 in Hval. apply IH in Htl.
         subst. reflexivity. }
     subst. reflexivity.
-  * destruct v2; try discriminate. apply Nat.eqb_eq in H. subst. reflexivity.
-  * destruct v2; try discriminate. unfold funid_eqb in H. destruct n, n0.
-    apply andb_prop in H. destruct H. apply Nat.eqb_eq in H, H0. subst. reflexivity.
-  * destruct v2; try discriminate.
-    apply andb_prop in H1. destruct H1. apply andb_prop in H1. destruct H1.
-    apply andb_prop in H1. destruct H1. apply Nat.eqb_eq in H1, H4.
-    apply H0 in H3. subst id vl e.
-    assert (ext = ext0).
-    { revert H2. revert ext0. induction H; intros.
-      - destruct ext0; try discriminate. reflexivity.
-      - destruct ext0; try discriminate. destruct x, p, p0, p.
-        simpl in H2. apply andb_prop in H2. destruct H2. apply andb_prop in H2. destruct H2.
-        apply andb_prop in H2. destruct H2. apply Nat.eqb_eq in H2, H5.
-        apply H in H4. apply IHForall in H3.
+  * intros n v2 Heq. destruct v2; try discriminate. apply Nat.eqb_eq in Heq. subst. reflexivity.
+  * intros [n a] v2 Heq. destruct v2 as [| | | | | | | [n' a'] | |]; try discriminate.
+    unfold funid_eqb in Heq.
+    apply andb_prop in Heq as [Hn Ha]. apply Nat.eqb_eq in Hn, Ha. subst. reflexivity.
+  * intros ext IHext id vl e IHe v2 Heq. destruct v2 as [| | | | | | | | ext' id' vl' e' |];
+      try discriminate.
+    apply andb_prop in Heq as [Heq Hext]. apply andb_prop in Heq as [Heq He].
+    apply andb_prop in Heq as [Hid Hvl]. apply Nat.eqb_eq in Hid, Hvl.
+    apply IHe in He. subst id vl e.
+    assert (ext = ext') as Hexteq.
+    { revert ext' Hext. induction IHext as [|[[i ls] x] ext Hx HF IH];
+        intros [|[[i' ls'] x'] ext'] Heq; try discriminate.
+      - reflexivity.
+      - simpl in Heq, Hx. apply andb_prop in Heq as [Hhd Htl].
+        apply andb_prop in Hhd as [Hils Hx']. apply andb_prop in Hils as [Hi Hls].
+        apply Nat.eqb_eq in Hi, Hls.
+        apply Hx in Hx'. apply IH in Htl.
         subst. reflexivity. }
     subst. reflexivity.
-  * destruct v2; try discriminate. apply bvn_eqb_eq in H. by subst.
+  * intros b v2 Heq. destruct v2; try discriminate. apply bvn_eqb_eq in Heq. by subst.
   (* NonVal *)
-  * destruct e2; try discriminate. apply andb_prop in H0. destruct H0.
-    apply Nat.eqb_eq in H0. apply H in H1. subst. reflexivity.
-  * destruct e2; try discriminate.
-    assert (el = el0).
-    { revert H0. revert el0. induction H; intros.
-      - destruct el0; try discriminate. reflexivity.
-      - destruct el0; try discriminate. simpl in H1. apply andb_prop in H1. destruct H1.
-        apply H in H1. f_equal; auto. }
-    subst. reflexivity.
-  * destruct e2; try discriminate. apply andb_prop in H1. destruct H1.
-    apply H in H1. apply H0 in H2. subst. reflexivity.
-  * destruct e2; try discriminate.
-    assert (l = l0).
-    { revert H0. revert l0. induction H; intros.
-      - destruct l0; try discriminate. reflexivity.
-      - destruct l0; try discriminate. simpl in H1. apply andb_prop in H1. destruct H1.
-        apply H in H1. f_equal; auto. }
-    subst. reflexivity.
-  * destruct e2; try discriminate.
-    assert (l = l0).
-    { revert H0. revert l0. induction H; intros.
-      - destruct l0; try discriminate. reflexivity.
-      - destruct l0; try discriminate. destruct x, p.
-        destruct H as [Hx Hy]. simpl in Hx, Hy. simpl in H1.
-        apply andb_prop in H1. destruct H1. apply andb_prop in H. destruct H as [Ha Hb].
-        apply Hx in Ha. apply Hy in Hb. apply IHForall in H1.
+  * intros vl e IHe e2 Heq. destruct e2; try discriminate. apply andb_prop in Heq as [Hvl He].
+    apply Nat.eqb_eq in Hvl. apply IHe in He. subst. reflexivity.
+  * intros el IHel e2 Heq. destruct e2; try discriminate.
+    f_equal. eapply list_eqb_eq_Forall; eassumption.
+  * intros hd IHhd tl IHtl e2 Heq. destruct e2; try discriminate.
+    apply andb_prop in Heq as [Hhd Htl].
+    apply IHhd in Hhd. apply IHtl in Htl. subst. reflexivity.
+  * intros l IHl e2 Heq. destruct e2; try discriminate.
+    f_equal. eapply list_eqb_eq_Forall; eassumption.
+  * intros l IHl e2 Heq. destruct e2 as [| | | | l' | | | | | | | | | |]; try discriminate.
+    assert (l = l') as Hleq.
+    { revert l' Heq. induction IHl as [|[e1 e2] l [He1 He2] HF IH]; intros [|[e1' e2'] l'] Heq;
+        try discriminate.
+      - reflexivity.
+      - simpl in Heq, He1, He2. apply andb_prop in Heq as [Hhd Htl].
+        apply andb_prop in Hhd as [Hkey Hval].
+        apply He1 in Hkey. apply He2 in Hval. apply IH in Htl.
         subst. reflexivity. }
     subst. reflexivity.
-  * destruct e2; try discriminate.
-    apply andb_prop in H2. destruct H2. apply andb_prop in H2. destruct H2.
-    apply H0 in H2. apply H in H4. subst f m.
-    assert (l = l0).
-    { clear -H1 H3. revert H3. revert l0. induction H1; intros.
-      - destruct l0; try discriminate. reflexivity.
-      - destruct l0; try discriminate. simpl in H3. apply andb_prop in H3. destruct H3.
-        apply H in H0. f_equal; auto. }
-    subst. reflexivity.
-  * destruct e2; try discriminate. apply andb_prop in H0. destruct H0.
-    apply String.eqb_eq in H0. subst f0.
-    assert (l = l0).
-    { clear -H H1. revert H1. revert l0. induction H; intros.
-      - destruct l0; try discriminate. reflexivity.
-      - destruct l0; try discriminate. simpl in H1. apply andb_prop in H1. destruct H1.
-        apply H in H1. f_equal; auto. }
-    subst. reflexivity.
-  * destruct e2; try discriminate. apply andb_prop in H1. destruct H1.
-    apply H in H1. subst e.
-    assert (l = l0).
-    { clear -H0 H2. revert H2. revert l0. induction H0; intros.
-      - destruct l0; try discriminate. reflexivity.
-      - destruct l0; try discriminate. simpl in H2. apply andb_prop in H2. destruct H2.
-        apply H in H1. apply IHForall in H2.
+  * intros m f l IHm IHf IHl e2 Heq. destruct e2; try discriminate.
+    apply andb_prop in Heq as [Heq Hl]. apply andb_prop in Heq as [Hf Hm].
+    apply IHf in Hf. apply IHm in Hm. subst f m.
+    f_equal. eapply list_eqb_eq_Forall; eassumption.
+  * intros f l IHl e2 Heq. destruct e2 as [| | | | | | f' l' | | | | | | | |]; try discriminate.
+    apply andb_prop in Heq as [Hf Hl].
+    apply String.eqb_eq in Hf. subst f'.
+    f_equal. eapply list_eqb_eq_Forall; eassumption.
+  * intros e IHe l IHl e2 Heq. destruct e2; try discriminate. apply andb_prop in Heq as [He Hl].
+    apply IHe in He. subst e.
+    f_equal. eapply list_eqb_eq_Forall; eassumption.
+  * intros e IHe l IHl e2 Heq. destruct e2 as [| | | | | | | | e' l' | | | | | |]; try discriminate.
+    apply andb_prop in Heq as [He Hl].
+    apply IHe in He. subst e.
+    assert (l = l') as Hleq.
+    { clear -IHl Hl. revert l' Hl.
+      induction IHl as [|[[lp e1] e1'] l [Hlp [He1 He1']] HF IH];
+        intros [|[[lp' ea] eb] l'] Heq; try discriminate.
+      - reflexivity.
+      - simpl in Heq. apply andb_prop in Heq as [Hhd Htl].
+        apply andb_prop in Hhd as [Hhd Heb]. apply andb_prop in Hhd as [Hlp' Hea].
+        apply He1 in Hea. apply He1' in Heb. apply IH in Htl.
+        assert (lp = lp') as Hlpeq by (eapply list_eqb_eq_Forall; eassumption).
         subst. reflexivity. }
     subst. reflexivity.
-  * destruct e2; try discriminate.
-    apply andb_prop in H1. destruct H1.
-    apply H in H1. subst e.
-    assert (l = l0).
-    { clear -H0 H2. revert H2. revert l0. induction H0; intros.
-      - destruct l0; try discriminate. reflexivity.
-      - destruct l0; try discriminate. destruct x as [[lp e1] e1']. destruct p as [[lp' ea] eb].
-        destruct H as [Hlp [He1 He1']]. simpl in H2. apply andb_prop in H2. destruct H2.
-        apply andb_prop in H. destruct H. apply andb_prop in H. destruct H.
-        apply He1 in H3. apply He1' in H2. apply IHForall in H1.
-        assert (lp = lp').
-        { clear -Hlp H. revert H. revert lp'. induction Hlp; intros.
-          - destruct lp'; try discriminate. reflexivity.
-          - destruct lp'; try discriminate. simpl in H0. apply andb_prop in H0. destruct H0.
-            apply H in H0. f_equal; auto. }
+  * intros l e1 IHe1 e2 IHe2 e' Heq. destruct e'; try discriminate.
+    apply andb_prop in Heq as [Heq He2]. apply andb_prop in Heq as [Hl He1].
+    apply Nat.eqb_eq in Hl. apply IHe1 in He1. apply IHe2 in He2. subst. reflexivity.
+  * intros e1 IHe1 e2 IHe2 e' Heq. destruct e'; try discriminate.
+    apply andb_prop in Heq as [He1 He2].
+    apply IHe1 in He1. apply IHe2 in He2. subst. reflexivity.
+  * intros l e IHe IHl e2 Heq. destruct e2 as [| | | | | | | | | | | l' e' | | |];
+      try discriminate.
+    apply andb_prop in Heq as [Hl He].
+    apply IHe in He. subst e.
+    assert (l = l') as Hleq.
+    { clear -IHl Hl. revert l' Hl. induction IHl as [|[n x] l Hx HF IH];
+        intros [|[n' x'] l'] Heq; try discriminate.
+      - reflexivity.
+      - simpl in Heq, Hx. apply andb_prop in Heq as [Hhd Htl].
+        apply andb_prop in Hhd as [Hn Hx']. apply Nat.eqb_eq in Hn.
+        apply Hx in Hx'. apply IH in Htl.
         subst. reflexivity. }
     subst. reflexivity.
-  * destruct e0; try discriminate.
-    apply andb_prop in H1. destruct H1. apply andb_prop in H1. destruct H1.
-    apply Nat.eqb_eq in H1. apply H in H3. apply H0 in H2. subst. reflexivity.
-  * destruct e0; try discriminate. apply andb_prop in H1. destruct H1.
-    apply H in H1. apply H0 in H2. subst. reflexivity.
-  * destruct e2; try discriminate. apply andb_prop in H1. destruct H1.
-    apply H in H2. subst e.
-    assert (l = l0).
-    { clear -H0 H1. revert H1. revert l0. induction H0; intros.
-      - destruct l0; try discriminate. reflexivity.
-      - destruct l0; try discriminate. destruct x, p.
-        simpl in H1. apply andb_prop in H1. destruct H1. apply andb_prop in H1. destruct H1.
-        apply Nat.eqb_eq in H1. apply H in H3. apply IHForall in H2.
-        subst. reflexivity. }
+  * intros e1 IHe1 vl1 e2 IHe2 vl2 e3 IHe3 e' Heq. destruct e'; try discriminate.
+    apply andb_prop in Heq as [Heq He3]. apply andb_prop in Heq as [Heq He2].
+    apply andb_prop in Heq as [Heq He1]. apply andb_prop in Heq as [Hvl1 Hvl2].
+    apply Nat.eqb_eq in Hvl1, Hvl2. apply IHe1 in He1. apply IHe2 in He2. apply IHe3 in He3.
     subst. reflexivity.
-  * destruct e0; try discriminate.
-    apply andb_prop in H2. destruct H2. apply andb_prop in H2. destruct H2.
-    apply andb_prop in H2. destruct H2. apply andb_prop in H2. destruct H2.
-    apply Nat.eqb_eq in H2, H6. apply H in H5. apply H0 in H4. apply H1 in H3.
-    subst. reflexivity.
-  * destruct e2; try discriminate.
-    assert (l = l0).
-    { clear -H H0. revert H0. revert l0. induction H; intros.
-      - destruct l0; try discriminate. reflexivity.
-      - destruct l0; try discriminate. simpl in H1. apply andb_prop in H1. destruct H1.
-        apply H in H1. f_equal; auto. }
-    subst. reflexivity.
-  * destruct e2; try discriminate. destruct seg, seg0. simpl in *.
-    repeat (apply andb_prop in H1; destruct H1).
-    apply H in H1. apply H0 in H6. apply Nat.eqb_eq in H5.
-    apply BinType_eqb_eq in H4. apply BinSign_eqb_eq in H3. apply BinEnd_eqb_eq in H2.
+  * intros l IHl e2 Heq. destruct e2; try discriminate.
+    f_equal. eapply list_eqb_eq_Forall; eassumption.
+  * intros seg IHval IHsize e2 Heq.
+    destruct e2 as [| | | | | | | | | | | | | | seg']; try discriminate.
+    destruct seg, seg'. simpl in *.
+    apply andb_prop in Heq as [Heq Hend]. apply andb_prop in Heq as [Heq Hsign].
+    apply andb_prop in Heq as [Heq Htype]. apply andb_prop in Heq as [Heq Hunit].
+    apply andb_prop in Heq as [Hval Hsize].
+    apply IHval in Hval. apply IHsize in Hsize. apply Nat.eqb_eq in Hunit.
+    apply BinType_eqb_eq in Htype. apply BinSign_eqb_eq in Hsign. apply BinEnd_eqb_eq in Hend.
     subst. reflexivity.
   (* Pattern *)
-  * destruct p2; try discriminate. reflexivity.
-  * destruct p2; try discriminate. apply Lit_eqb_eq in H. subst. reflexivity.
-  * destruct p2; try discriminate. reflexivity.
-  * destruct p2; try discriminate. apply andb_prop in H1. destruct H1.
-    apply H in H1. apply H0 in H2. subst. reflexivity.
-  * destruct p2; try discriminate.
-    assert (l = l0).
-    { clear -H H0. revert H0. revert l0. induction H; intros.
-      - destruct l0; try discriminate. reflexivity.
-      - destruct l0; try discriminate. simpl in H1. apply andb_prop in H1. destruct H1.
-        apply H in H1. f_equal; auto. }
-    subst. reflexivity.
-  * destruct p2; try discriminate.
-    assert (l = l0).
-    { clear -H H0. revert H0. revert l0. induction H; intros.
-      - destruct l0; try discriminate. reflexivity.
-      - destruct l0; try discriminate. destruct x, p.
-        destruct H as [Hx Hy]. simpl in Hx, Hy. simpl in H1.
-        apply andb_prop in H1. destruct H1. apply andb_prop in H. destruct H as [Ha Hb].
-        apply Hx in Ha. apply Hy in Hb. apply IHForall in H1.
+  * intros p2 Heq. destruct p2; try discriminate. reflexivity.
+  * intros l p2 Heq. destruct p2; try discriminate. apply Lit_eqb_eq in Heq. subst. reflexivity.
+  * intros p2 Heq. destruct p2; try discriminate. reflexivity.
+  * intros hd IHhd tl IHtl p2 Heq. destruct p2; try discriminate.
+    apply andb_prop in Heq as [Hhd Htl].
+    apply IHhd in Hhd. apply IHtl in Htl. subst. reflexivity.
+  * intros l IHl p2 Heq. destruct p2; try discriminate.
+    f_equal. eapply list_eqb_eq_Forall; eassumption.
+  * intros l IHl p2 Heq. destruct p2 as [| | | | l' | |]; try discriminate.
+    assert (l = l') as Hleq.
+    { clear -IHl Heq. revert l' Heq. induction IHl as [|[p1 p2] l [Hp1 Hp2] HF IH];
+        intros [|[p1' p2'] l'] Heq; try discriminate.
+      - reflexivity.
+      - simpl in Heq, Hp1, Hp2. apply andb_prop in Heq as [Hhd Htl].
+        apply andb_prop in Hhd as [Hkey Hval].
+        apply Hp1 in Hkey. apply Hp2 in Hval. apply IH in Htl.
         subst. reflexivity. }
     subst. reflexivity.
-  * destruct p2; try discriminate.
-    assert (l = segments).
-    { clear -H H0. revert H0. revert segments. induction H; intros.
-      - destruct segments; try discriminate. reflexivity.
-      - destruct segments; try discriminate. destruct x, H as [Hv Hs]. destruct s. simpl in *.
-        repeat (apply andb_prop in H0; destruct H0).
-        repeat (apply andb_prop in H1; destruct H1).
-        repeat (apply andb_prop in H; destruct H).
-        apply Hv in H. apply Hs in H6. apply Nat.eqb_eq in H5.
-        apply BinType_eqb_eq in H4. apply BinSign_eqb_eq in H3. apply BinEnd_eqb_eq in H2.
-        apply IHForall in H1.
+  * intros l IHl p2 Heq. destruct p2 as [| | | | | | l']; try discriminate.
+    assert (l = l') as Hleq.
+    { clear -IHl Heq. revert l' Heq.
+      induction IHl as [|s l [Hv Hs] HF IH]; intros [|s' l'] Heq; try discriminate.
+      - reflexivity.
+      - destruct s, s'. simpl in *.
+        apply andb_prop in Heq as [Hhd Htl].
+        apply andb_prop in Hhd as [Hhd Hend]. apply andb_prop in Hhd as [Hhd Hsign].
+        apply andb_prop in Hhd as [Hhd Htype]. apply andb_prop in Hhd as [Hhd Hunit].
+        apply andb_prop in Hhd as [Hval Hsize].
+        apply Hv in Hval. apply Hs in Hsize. apply Nat.eqb_eq in Hunit.
+        apply BinType_eqb_eq in Htype. apply BinSign_eqb_eq in Hsign. apply BinEnd_eqb_eq in Hend.
+        apply IH in Htl.
         subst. reflexivity. }
     subst. reflexivity.
 Qed.

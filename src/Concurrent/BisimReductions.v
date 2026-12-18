@@ -35,80 +35,121 @@ Qed.
 
 (** * Silent steps *)
 
-(** A τ step results in a bisimilar node (the result is even expanded by the
-    original node). *)
-Theorem normalisation_τ_bisim :
+(** If the process `ι` can take a τ or `self` step `s`, and also a step `a`,
+    then either `a = s` (and the results are equal), or `a` is a signal
+    arrival, and the two steps can be joined (if the arrival terminates the
+    process, then the joining `s` step is not needed). *)
+Lemma silent_det :
+  forall O n n' n'' ι s a, s = τ \/ s = ASelf ι ->
+    n -[s | ι]ₙ-> n' with O -> n -[a | ι]ₙ-> n'' with O ->
+    (a = s /\ n'' = n') \/
+    (exists t ι', a = AArrive ι' ι t /\
+      exists n''', n' -[AArrive ι' ι t | ι]ₙ-> n''' with O /\
+        (n'' -[s | ι]ₙ-> n''' with O \/ n'' = n''')).
+Proof.
+  intros O [eth Π] [eth1 Π1] [eth2 Π2] ι s a Hs H1 H2.
+  apply step_lookup in H1 as (p & p1 & Hp & H1 & _ & He1 & HΠ1),
+    H2 as (p' & p2 & Hp' & H2 & Hι & He2 & HΠ2).
+  assert (eth1 = eth /\ Π1 = ι ↦ p1 ∥ Π /\ isChainable s /\ spawnPIDOf s = None)
+    as (-> & -> & Hch & Hsp) by (destruct Hs as [-> | ->]; simpl in *; by subst).
+  simplify_eq. destruct p as [p|]; [|by destruct Hs as [-> | ->]; inv H1].
+  assert ((exists ιs t, a = AArrive ιs ι t) \/ forall ιs ιd t, a <> AArrive ιs ιd t)
+    as [(ιs & t & ->) | Ha].
+  { destruct a; try (right; congruence). simpl in Hι. subst. eauto. }
+  * simpl in He2, HΠ2. subst Π2. right. exists t, ιs. split; [done|].
+    destruct (arrive_later_local _ _ _ _ _ _ _ H1 H2 Hch ltac:(by rewrite Hsp))
+      as (p3 & H3 & Hcase).
+    exists (eth2, ι ↦ p3 ∥ Π). split.
+    - apply step_lookup. exists p1, p3.
+      by rewrite lookup_insert_pool, decide_True, insert_pool_insert.
+    - destruct Hcase as [H4 | (links & reas & b & -> & -> & ->)].
+      + left. apply step_lookup. exists p2, p3.
+        rewrite lookup_insert_pool, decide_True, insert_pool_insert by done.
+        by destruct Hs as [-> | ->].
+      + right. by destruct Hs as [-> | ->].
+  * pose proof (living_step_det _ _ _ _ _ H1 H2 ltac:(by destruct Hs as [-> | ->]) Ha) as Hdet.
+    left. destruct Hs as [-> | ->]; destruct a; simpl in *; destruct_and?; subst; try congruence.
+    all: split; [done|]; by rewrite (process_local_determinism _ _ _ H2 _ H1).
+Qed.
+
+(** A τ or `self` step results in a bisimilar node (the result is even
+    expanded by the original node). *)
+Theorem silent_step_bisim :
+  forall O (n n' : Node) s ι, s = τ \/ s = ASelf ι ->
+    n -[s | ι]ₙ-> n' with O ->
+    n ~ᵇ n' observing O.
+Proof.
+  intros O n n' s ι Hs H. apply barbedExpansion_implies_bisim.
+  assert (forall a, compatiblePIDOf s a) as Hcomp by (by destruct Hs as [-> | ->]).
+  assert (forall A C, A -[s | ι]ₙ-> C with O -> A.1 = C.1) as Heth. {
+    intros [] [] HAC. apply step_lookup in HAC as (_ & _ & _ & _ & _ & He & _).
+    by destruct Hs as [-> | ->].
+  }
+  revert n n' H. cofix IH. intros A C HAC.
+  constructor.
+  * intros B a ι0 HAB. destruct (decide (ι = ι0)) as [<- | Hne].
+    - destruct (silent_det _ _ _ _ _ _ _ Hs HAC HAB)
+        as [[-> ->] | (t & ιs & -> & D & HCD & [HBD | <-])].
+      + exists C, []. split_and!; [slia | constructor | apply barbedExpansion_refl].
+      + exists D, [(AArrive ιs ι t, ι)].
+        split_and!; [slia | by eapply n_trans, n_refl | by apply IH].
+      + exists B, [(AArrive ιs ι t, ι)].
+        split_and!; [slia | by eapply n_trans, n_refl | apply barbedExpansion_refl].
+    - destruct (confluence _ _ _ _ _ HAC _ _ _ (Hcomp a) HAB Hne) as (D & HCD & HBD).
+      exists D, [(a, ι0)]. split_and!; [slia | by eapply n_trans, n_refl | by eapply IH].
+  * intros source dest _. exists source. rewrite (Heth _ _ HAC). apply Signal_list_eq_refl.
+  * intros C' a ι0 HCC'. exists C', [(s, ι); (a, ι0)].
+    split_and!; [slia | by eapply n_trans, n_trans, n_refl | apply barbedExpansion_refl].
+  * intros source dest _. exists source, [], A. split; [constructor|].
+    rewrite (Heth _ _ HAC). apply Signal_list_eq_refl.
+Qed.
+
+(** A τ step results in a bisimilar node. *)
+Corollary normalisation_τ_bisim :
   forall O (n n' : Node) ι,
     n -[τ | ι]ₙ-> n' with O ->
     n ~ᵇ n' observing O.
 Proof.
-  intros. apply barbedExpansion_implies_bisim.
-  generalize dependent n. generalize dependent n'. revert ι. cofix IH. intros.
-  constructor; auto.
-  * intros.
-    rename n into A, A' into B, n' into C.
-    destruct (decide (ι = ι0)).
-    {
-      subst. eapply internal_det in H0 as H0'. 2: exact H.
-      destruct H0'; destruct_hyps.
-      * subst. exists C, []. split_and!.
-        - slia.
-        - constructor.
-        - apply barbedExpansion_refl.
-      * subst. destruct H3.
-        { (* confluence *)
-          do 2 eexists. split_and!.
-          2: {
-            eapply n_trans. exact H2. apply n_refl.
-          }
-          slia.
-          eapply IH. exact H1.
-        }
-        { (* termination *)
-          subst. exists x1. eexists.
-          split_and!.
-          2: {
-            eapply n_trans. exact H2. apply n_refl.
-          }
-          slia.
-          apply barbedExpansion_refl.
-        }
+  intros * H. eapply silent_step_bisim; [by left | exact H].
+Qed.
+
+(** A `self` step results in a bisimilar node. *)
+Corollary normalisation_self_bisim :
+  forall O (n n' : Node) ι,
+    n -[ASelf ι | ι]ₙ-> n' with O ->
+    n ~ᵇ n' observing O.
+Proof.
+  intros * H. eapply silent_step_bisim; [by right | exact H].
+Qed.
+
+(** A sequence of τ and `self` steps results in a bisimilar node. *)
+Theorem silent_steps_bisim :
+  forall l O (n n' : Node),
+    Forall (fun x => x.1 = τ \/ exists ι, x.1 = ASelf ι) l ->
+    n -[l]ₙ->* n' with O ->
+    n ~ᵇ n' observing O.
+Proof.
+  intros l O n n' Hl H. revert Hl.
+  induction H as [|n n1 n2 l a ι Hstep _ IH]; intros Hl; [apply barbedBisim_refl|].
+  inversion Hl as [|? ? Ha Hl']; subst.
+  eapply barbedBisim_trans; [|by apply IH].
+  destruct Ha as [Ha | [ι' Ha]]; simpl in Ha; subst.
+  * by eapply normalisation_τ_bisim.
+  * assert (ι' = ι) as ->. {
+      destruct n, n1. by apply step_lookup in Hstep as (_ & _ & _ & _ & Hι & _).
     }
-    { (* ι ≠ ι0 *)
-      epose proof confluence _ _ _ _ _ H _ _ _ _ H0 n.
-      Unshelve. 2: by simpl.
-      destruct_hyps.
-      exists x, [(a, ι0)]. split_and!.
-      - slia.
-      - econstructor. eassumption. constructor.
-      - eapply IH. exact H2.
-    }
-  * clear IH. intros. exists source.
-    eapply n_trans in H as HD. 2: eapply n_refl.
-    inv HD. inv H6. inv H7. apply option_biforall_refl. intros. apply Signal_eq_refl.
-  * clear IH. intros. exists B', [(τ, ι); (a, ι0)].
-    split. 2: split. all: simpl.
-    - slia.
-    - econstructor. eassumption. econstructor. eassumption. constructor.
-    - apply barbedExpansion_refl.
-  * clear IH. intros. exists source, [(τ, ι)], n'. split; auto.
-    econstructor. eassumption. constructor.
-    apply option_biforall_refl. intros. by apply Signal_eq_refl.
+    by eapply normalisation_self_bisim.
 Qed.
 
 (** A sequence of τ steps results in a bisimilar node. *)
-Theorem normalisation_τ_many_bisim :
+Corollary normalisation_τ_many_bisim :
   forall l O (n n' : Node),
     Forall (fun x => x.1 = τ) l ->
     n -[l]ₙ->* n' with O ->
     n ~ᵇ n' observing O.
 Proof.
-  induction l; intros.
-  * inv H0. apply barbedBisim_refl.
-  * inv H0. inv H. simpl in *. subst.
-    eapply barbedBisim_trans.
-    eapply normalisation_τ_bisim; eauto.
-    apply IHl; try assumption.
+  intros * Hl H. eapply silent_steps_bisim; [|exact H].
+  eapply Forall_impl; [|exact Hl]. intros x Hx. by left.
 Qed.
 
 (** * Terminated processes *)
@@ -120,32 +161,58 @@ Proof.
   intros a p' H. inv H.
 Qed.
 
-(** If two pools with an insertion at the same PID are equal, then the
-    inserted processes are equal. *)
-Lemma pool_insert_same :
-  forall (Π Π' : ProcessPool) ι p p', ι ↦ p ∥ Π = ι ↦ p' ∥ Π' -> p = p'.
+(** A step of a node can also be taken after adding a process to the pool at
+    a PID `ι` without a process, if the spawned PID (if any) is fresh in the
+    extended pool. *)
+Lemma pool_ext_step :
+  forall O eth Π eth' Π' a ι0 ι q,
+    Π !! ι = None ->
+    (eth, Π) -[a | ι0]ₙ-> (eth', Π') with O ->
+    (forall p, spawnPIDOf a = Some p -> ¬isUsedPool p (ι ↦ q ∥ Π) /\ ¬appearsEther p eth) ->
+    (eth, ι ↦ q ∥ Π) -[a | ι0]ₙ-> (eth', ι ↦ q ∥ Π') with O /\ Π' !! ι = None.
 Proof.
-  intros Π Π' ι p p' H.
-  put (lookup ι : ProcessPool -> _) on H as HL.
-  setoid_rewrite lookup_insert_eq in HL. by inv HL.
+  intros O eth Π eth' Π' a ι0 ι q Hι D Hfresh.
+  apply step_lookup in D as (p & p' & Hp & Hpp' & Ha & He & HΠ').
+  assert (ι0 ≠ ι) as Hneq by (intros ->; congruence).
+  rewrite step_lookup. setoid_rewrite lookup_insert_pool. rewrite decide_False by done.
+  destruct (spawnPIDOf a) as [ι'|] eqn:Hsp.
+  * destruct HΠ' as (HO & _ & _ & p0 & Hp0 & ->).
+    destruct (Hfresh ι' eq_refl) as [Hu Hae].
+    assert (ι' ≠ ι) as Hι'. { intros ->. apply Hu, isUsedPool_insert. by right; left. }
+    split.
+    - exists p, p'. split_and!; try done. exists p0. split; [done|].
+      by rewrite (insert_pool_comm ι ι'), (insert_pool_comm ι ι0).
+    - rewrite !lookup_insert_pool, !decide_False by done. done.
+  * subst Π'. split.
+    - exists p, p'. split_and!; try done. by rewrite insert_pool_comm.
+    - rewrite lookup_insert_pool, decide_False by done. done.
 Qed.
 
-(** If two pools with insertions at different PIDs are equal, the process
-    inserted at `ι0` is in the other pool, and the equality is preserved by
-    replacing this process. *)
-Lemma pool_insert_split :
-  forall (Π prs : ProcessPool) ι ι0 q x, ι0 ≠ ι ->
-    ι0 ↦ q ∥ prs = ι ↦ x ∥ Π ->
-    Π !! ι0 = Some q /\ (forall q', ι0 ↦ q' ∥ prs = ι ↦ x ∥ ι0 ↦ q' ∥ Π).
+(** The converse of `pool_ext_step`: a step of a process other than `ι` in
+    the extended pool can also be taken in the original pool, if the spawned
+    PID (if any) is fresh in the original node. *)
+Lemma pool_ext_step_rev :
+  forall O eth Π B' a ι0 ι q, ι0 ≠ ι -> Π !! ι = None ->
+    (eth, ι ↦ q ∥ Π) -[a | ι0]ₙ-> B' with O ->
+    (forall p, spawnPIDOf a = Some p -> ¬isUsedPool p Π /\ ¬appearsEther p eth) ->
+    exists A', (eth, Π) -[a | ι0]ₙ-> A' with O /\
+      A'.2 !! ι = None /\ B' = (A'.1, ι ↦ q ∥ A'.2).
 Proof.
-  intros Π prs ι ι0 q x Hneq H. split.
-  * put (lookup ι0 : ProcessPool -> _) on H as HL.
-    setoid_rewrite lookup_insert_eq in HL.
-    setoid_rewrite lookup_insert_ne in HL; [|congruence]. by symmetry.
-  * intros q'. transitivity (ι0 ↦ q' ∥ ι0 ↦ q ∥ prs).
-    1: by setoid_rewrite insert_insert_eq.
-    setoid_rewrite H.
-    setoid_rewrite (insert_insert_ne _ ι0 ι); [|congruence]. reflexivity.
+  intros O eth Π [eth' Π'] a ι0 ι q Hneq Hι D Hfresh.
+  apply step_lookup in D as (p & p' & Hp & Hpp' & Ha & He & HΠ').
+  rewrite lookup_insert_pool, decide_False in Hp by done.
+  destruct (spawnPIDOf a) as [ι'|] eqn:Hsp.
+  * destruct HΠ' as (HO & Hu & _ & p0 & Hp0 & ->).
+    destruct (Hfresh ι' eq_refl) as [Hu' Hae].
+    assert (ι' ≠ ι) as Hι'. { intros ->. apply Hu, isUsedPool_insert. by right; left. }
+    exists (eth', ι' ↦ p0 ∥ ι0 ↦ p' ∥ Π). split_and!.
+    - apply step_lookup. exists p, p'. rewrite Hsp. split_and!; try done. eauto.
+    - simpl. by rewrite !lookup_insert_pool, !decide_False.
+    - simpl. by rewrite (insert_pool_comm ι ι'), (insert_pool_comm ι ι0).
+  * subst Π'. exists (eth', ι0 ↦ p' ∥ Π). split_and!.
+    - apply step_lookup. exists p, p'. by rewrite Hsp.
+    - simpl. by rewrite lookup_insert_pool, decide_False.
+    - simpl. by rewrite insert_pool_comm.
 Qed.
 
 (** `B` is `A` extended with a terminated process without links at `ι`. *)
@@ -157,37 +224,9 @@ Definition DeadExt (ι : PID) (A B : Node) : Prop :=
 Lemma DeadExt_StepSim :
   forall O ι, StepSim O (DeadExt ι).
 Proof.
-  intros O ι [eth Π] B [eth' Π'] a ι0 [Hι HB] D Hfresh. subst B. simpl in *.
-  assert (ι0 ≠ ι) as Hneq.
-  { intro. subst. inv D; setoid_rewrite lookup_insert_eq in Hι; congruence. }
-  inv D; simpl in *.
-  all: setoid_rewrite lookup_insert_ne in Hι; [|congruence].
-  all: setoid_rewrite (insert_insert_ne _ ι ι0); [|congruence].
-  * eexists. split. 1: by apply n_send.
-    split; simpl.
-    - setoid_rewrite lookup_insert_ne; [|congruence]. assumption.
-    - f_equal. setoid_rewrite (insert_insert_ne _ ι ι0); [|congruence]. reflexivity.
-  * eexists. split. 1: by eapply n_arrive.
-    split; simpl.
-    - setoid_rewrite lookup_insert_ne; [|congruence]. assumption.
-    - f_equal. setoid_rewrite (insert_insert_ne _ ι ι0); [|congruence]. reflexivity.
-  * eexists. split. 1: by eapply n_other.
-    split; simpl.
-    - setoid_rewrite lookup_insert_ne; [|congruence]. assumption.
-    - f_equal. setoid_rewrite (insert_insert_ne _ ι ι0); [|congruence]. reflexivity.
-  * destruct (Hfresh ι' eq_refl) as [Hu Ha].
-    setoid_rewrite (insert_insert_ne _ ι ι0) in Hu; [|congruence].
-    assert (ι' ≠ ι) as Hι'. {
-      intro. subst. apply Hu. left.
-      setoid_rewrite lookup_insert_ne; [|congruence].
-      by setoid_rewrite lookup_insert_eq.
-    }
-    eexists. split. 1: by eapply n_spawn.
-    split; simpl.
-    - setoid_rewrite lookup_insert_ne; [|congruence].
-      setoid_rewrite lookup_insert_ne; [|congruence]. assumption.
-    - f_equal. setoid_rewrite (insert_insert_ne _ ι0 ι); [|congruence].
-      setoid_rewrite (insert_insert_ne _ ι' ι); [|congruence]. reflexivity.
+  intros O ι [eth Π] B [eth' Π'] a ι0 [Hι ->] D Hfresh.
+  destruct (pool_ext_step _ _ _ _ _ _ _ _ _ Hι D Hfresh) as [D' HΠ'].
+  by eexists; split; [exact D'|].
 Qed.
 
 (** Steps of a node extended with a terminated process without links are
@@ -195,62 +234,32 @@ Qed.
 Lemma DeadExt_StepSim_rev :
   forall O ι, StepSim O (fun B A => DeadExt ι A B).
 Proof.
-  intros O ι B [eth Π] B' a ι0 [Hι HB] D Hfresh. subst B. simpl in *.
-  remember (ι ↦ inr ∅ ∥ Π) as BΠ eqn:HBΠ.
-  revert HBΠ. inv D; intro HBΠ.
-  all: destruct (decide (ι0 = ι)) as [Heq | Hneq];
-    [subst; apply pool_insert_same in HBΠ; subst; exfalso;
-     eapply no_step_dead_empty; eassumption|].
-  all: destruct (pool_insert_split _ _ _ _ _ _ Hneq HBΠ) as [HΠ Hprs].
-  all: pose proof (insert_id Π ι0 _ HΠ) as HidΠ.
-  all: rewrite <- HidΠ.
-  * eexists. split. 1: by apply n_send.
-    split; simpl.
-    - setoid_rewrite lookup_insert_ne; [|congruence]. assumption.
-    - by rewrite Hprs.
-  * eexists. split. 1: by eapply n_arrive.
-    split; simpl.
-    - setoid_rewrite lookup_insert_ne; [|congruence]. assumption.
-    - by rewrite Hprs.
-  * eexists. split. 1: by eapply n_other.
-    split; simpl.
-    - setoid_rewrite lookup_insert_ne; [|congruence]. assumption.
-    - by rewrite Hprs.
-  * destruct (Hfresh ι' eq_refl) as [Hu Ha].
-    assert (ι' ≠ ι) as Hι'. {
-      intro. subst.
-      assert (isUsedPool ι (ι0 ↦ p ∥ Π0)) as Hc. {
-        setoid_rewrite HBΠ. left. by setoid_rewrite lookup_insert_eq.
-      }
-      contradiction.
-    }
-    eexists. split.
-    1: { eapply n_spawn; try eassumption. by setoid_rewrite HidΠ. }
-    split; simpl.
-    - setoid_rewrite lookup_insert_ne; [|congruence].
-      setoid_rewrite lookup_insert_ne; [|congruence]. assumption.
-    - f_equal. rewrite Hprs.
-      setoid_rewrite (insert_insert_ne _ ι' ι); [|congruence]. reflexivity.
+  intros O ι B [eth Π] B' a ι0 [Hι ->] D Hfresh.
+  destruct (decide (ι0 = ι)) as [-> | Hneq].
+  * destruct B' as [eth' Π']. apply step_lookup in D as (p & p' & Hp & Hpp' & _).
+    rewrite lookup_insert_pool, decide_True in Hp by done. simplify_eq.
+    by apply no_step_dead_empty in Hpp'.
+  * destruct (pool_ext_step_rev _ _ _ _ _ _ _ _ Hneq Hι D Hfresh) as (A' & D' & HA' & ->).
+    by exists A'.
 Qed.
 
 (** `DeadExt` preserves the signals in transit. *)
 Lemma DeadExt_BarbSim :
   forall O ι, BarbSim O (DeadExt ι).
 Proof.
-  intros O ι A B [_ ->] s d _. exists s. simpl.
-  apply option_biforall_refl. intros. apply Signal_eq_refl.
+  intros O ι A B [_ ->] s d _. exists s. apply Signal_list_eq_refl.
 Qed.
 
 (** `DeadExt` preserves the signals in transit (in the other direction). *)
 Lemma DeadExt_BarbSim_rev :
   forall O ι, BarbSim O (fun B A => DeadExt ι A B).
 Proof.
-  intros O ι B A [_ ->] s d _. exists s. simpl.
-  apply option_biforall_refl. intros. apply Signal_eq_refl.
+  intros O ι B A [_ ->] s d _. exists s. apply Signal_list_eq_refl.
 Qed.
 
 (** Adding a terminated process without links to the pool with an unobserved
-    PID not associated with a process results in a bisimilar node. *)
+    PID not associated with a process results in a bisimilar node. The
+    hypothesis `ι ∉ O` is not used in the proof. *)
 Theorem terminated_process_bisim :
   forall O A ι,
     (ι ∉ O) ->
@@ -362,7 +371,6 @@ Proof.
       intro. subst. setoid_rewrite lookup_insert in Hdead. destruct_decide_eq.
       inv Hdead. inv H10.
     }
-    (* tricky, spawnPID freshness assumption is probably needed *)
     simpl. rewrite app_nil_r.
     split.
     - eapply n_spawn; try eassumption.
@@ -433,23 +441,6 @@ match l with
 | Some l' => <[(ιs, ιd) := l']>e
 end.
 
-(** The signals in transit from `s` to `d` after adding a signal. *)
-Lemma lookup_etherAdd_eq :
-  forall s d m (E : Ether),
-    etherAdd s d m E !! (s, d) = Some (default [] (E !! (s, d)) ++ [m]).
-Proof.
-  intros. unfold etherAdd. destruct (E !! (s, d)); by setoid_rewrite lookup_insert_eq.
-Qed.
-
-(** Adding a signal does not change the signals in transit between other
-    PIDs. *)
-Lemma lookup_etherAdd_ne :
-  forall s d m (E : Ether) k, k ≠ (s, d) -> etherAdd s d m E !! k = E !! k.
-Proof.
-  intros s d m E k Hk. unfold etherAdd.
-  destruct (E !! (s, d)); apply lookup_insert_ne; congruence.
-Qed.
-
 (** `offKey k0 E1 E2`: the ethers `E1` and `E2` agree, except possibly at the
     key `k0`. *)
 Definition offKey (k0 : PID * PID) (E1 E2 : Ether) : Prop :=
@@ -467,10 +458,7 @@ Lemma offKey_etherAdd :
   forall k0 E1 E2, offKey k0 E1 E2 ->
     forall s d m, offKey k0 (etherAdd s d m E1) (etherAdd s d m E2).
 Proof.
-  intros k0 E1 E2 H s d m k Hk.
-  destruct (decide (k = (s, d))) as [-> | Hne].
-  * rewrite !lookup_etherAdd_eq. by rewrite (H _ Hk).
-  * rewrite !lookup_etherAdd_ne; try assumption. by apply H.
+  intros k0 E1 E2 H s d m k Hk. by rewrite !lookup_etherAdd, (H k Hk).
 Qed.
 
 (** Popping a signal from an entry other than `k0` preserves `offKey`, and
@@ -481,20 +469,12 @@ Lemma offKey_etherPop :
     exists E2', etherPop s d E2 = Some (t, E2') /\ offKey k0 E1' E2' /\
       E1' !! k0 = E1 !! k0 /\ E2' !! k0 = E2 !! k0.
 Proof.
-  intros k0 E1 E2 E1' s d t H Hk Hpop. unfold etherPop in *.
-  pose proof (H (s, d) Hk) as Hsd. setoid_rewrite <- Hsd.
-  destruct (E1 !! (s, d)) as [[|x xs]|]; inv Hpop.
-  eexists. split. 1: reflexivity.
-  split_and!.
-  * intros k Hk'. destruct (decide (k = (s, d))) as [-> | Hne].
-    - transitivity (Some xs).
-      1: apply lookup_insert_eq.
-      symmetry. apply lookup_insert_eq.
-    - transitivity (E1 !! k). 1: apply lookup_insert_ne; congruence.
-      transitivity (E2 !! k). 1: by apply H.
-      symmetry. apply lookup_insert_ne; congruence.
-  * apply lookup_insert_ne; congruence.
-  * apply lookup_insert_ne; congruence.
+  intros k0 E1 E2 E1' s d t H Hk (l & Hl & ->)%etherPop_Some.
+  exists (<[(s, d):=l]> E2). split_and!.
+  * apply etherPop_Some. exists l. by rewrite <- (H _ Hk).
+  * intros k Hk'. rewrite !lookup_insert_ether. case_decide; [done|]. by apply H.
+  * by rewrite lookup_insert_ether, decide_False.
+  * by rewrite lookup_insert_ether, decide_False.
 Qed.
 
 (** A dead process cannot receive signals. *)
@@ -567,7 +547,7 @@ Lemma EthUpd_BarbSim :
 Proof.
   intros O ιs ιd Hd A B [_ [_ Hoff]] s d HdO. exists s.
   rewrite (Hoff (s, d)). 2: { intro Heq. inv Heq. contradiction. }
-  apply option_biforall_refl. intros. apply Signal_eq_refl.
+  apply Signal_list_eq_refl.
 Qed.
 
 (** `EthUpd` preserves the signals in transit to observed PIDs (in the other
@@ -619,212 +599,7 @@ Theorem normalisation_2 :
     A -[a |ι]ₙ-> B with O ->
     A ~ᵇ B observing O. *)
 
-(** * Self steps *)
-
-(** A `self` step results in a bisimilar node (the result is even expanded by
-    the original node). *)
-Theorem normalisation_self_bisim :
-  forall O (n n' : Node) ι,
-    n -[ASelf ι | ι]ₙ-> n' with O ->
-    n ~ᵇ n' observing O.
-Proof.
-  intros. apply barbedExpansion_implies_bisim.
-  generalize dependent n. generalize dependent n'. revert ι. cofix IH. intros.
-  constructor; auto.
-  * intros.
-    rename n into A, A' into B, n' into C.
-    destruct (decide (ι = ι0)).
-    {
-      subst.
-      inv H. clear H2. inv H1. simpl in *. inv H0.
-      * put (lookup ι0 : ProcessPool -> _) on H2 as D.
-        setoid_rewrite lookup_insert in D. destruct_decide_eq. inv D. inv H5.
-      * put (lookup ι0 : ProcessPool -> _) on H1 as D.
-        setoid_rewrite lookup_insert in D. destruct_decide_eq. inv D. inv H6.
-        (* TODO: boiler plate, there is minimal difference in 5 of the
-          following 6 cases (the case for terminated exit is different!) *)
-        { (* message *)
-          do 2 eexists. split_and!. 2: {
-            eapply n_trans. apply n_arrive. eassumption.
-            constructor. apply n_refl.
-          }
-          1: slia.
-          apply IH with (ι := ι0); clear IH.
-          * replace (ι0 ↦ inl (fs, RValSeq [VPid ι0], mailboxPush mb v, links, flag) ∥ Π) with
-              (ι0 ↦ inl (fs, RValSeq [VPid ι0], mailboxPush mb v, links, flag) ∥ prs).
-            2: {
-              apply map_eq. intros. put (lookup i : ProcessPool -> _) on H1 as D.
-              destruct (decide (i = ι0)).
-              * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-              * setoid_rewrite lookup_insert_ne in D; auto.
-                by setoid_rewrite lookup_insert_ne.
-            }
-            apply n_other. constructor. set_solver.
-        }
-        { (* dropped exit *)
-          do 2 eexists. split_and!. 2: {
-            eapply n_trans. apply n_arrive. eassumption.
-            constructor. assumption. apply n_refl.
-          }
-          1: slia.
-          apply IH with (ι := ι0); clear IH.
-          * replace (ι0 ↦ inl (fs, RValSeq [VPid ι0], mb, links, flag) ∥ Π) with
-              (ι0 ↦ inl (fs, RValSeq [VPid ι0], mb, links, flag) ∥ prs).
-            2: {
-              apply map_eq. intros. put (lookup i : ProcessPool -> _) on H1 as D.
-              destruct (decide (i = ι0)).
-              * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-              * setoid_rewrite lookup_insert_ne in D; auto.
-                by setoid_rewrite lookup_insert_ne.
-            }
-            apply n_other. constructor. set_solver.
-        }
-        { (* terminated exit *)
-          do 2 eexists. split_and!. 2: {
-            eapply n_trans. apply n_arrive. eassumption.
-            apply p_exit_terminate. eassumption. apply n_refl.
-          }
-          1: slia.
-          replace (ι0 ↦ inr (gset_to_gmap reason' links) ∥ Π) with
-              (ι0 ↦ inr (gset_to_gmap reason' links) ∥ prs).
-          2: {
-            apply map_eq. intros. put (lookup i : ProcessPool -> _) on H1 as D.
-            destruct (decide (i = ι0)).
-            * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-            * setoid_rewrite lookup_insert_ne in D; auto.
-              by setoid_rewrite lookup_insert_ne.
-          }
-          apply barbedExpansion_refl.
-        }
-        { (* converted exit *)
-          do 2 eexists. split_and!. 2: {
-            eapply n_trans. apply n_arrive. eassumption.
-            apply p_exit_convert. assumption. apply n_refl.
-          }
-          1: slia.
-          apply IH with (ι := ι0); clear IH.
-          * replace (ι0 ↦ inl (fs, RValSeq [VPid ι0], mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ι1; reason]), links, true) ∥ Π) with
-              (ι0 ↦ inl (fs, RValSeq [VPid ι0], mailboxPush mb (VTuple [VLit "EXIT"%string; VPid ι1; reason]), links, true) ∥ prs).
-            2: {
-              apply map_eq. intros. put (lookup i : ProcessPool -> _) on H1 as D.
-              destruct (decide (i = ι0)).
-              * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-              * setoid_rewrite lookup_insert_ne in D; auto.
-                by setoid_rewrite lookup_insert_ne.
-            }
-            apply n_other. constructor. set_solver.
-        }
-        { (* link *)
-          do 2 eexists. split_and!. 2: {
-            eapply n_trans. apply n_arrive. eassumption.
-            constructor. apply n_refl.
-          }
-          1: slia.
-          apply IH with (ι := ι0); clear IH.
-          * replace (ι0 ↦ inl (fs, RValSeq [VPid ι0], mb, {[ι1]} ∪ links, flag) ∥ Π) with
-              (ι0 ↦ inl (fs, RValSeq [VPid ι0], mb, {[ι1]} ∪ links, flag) ∥ prs).
-            2: {
-              apply map_eq. intros. put (lookup i : ProcessPool -> _) on H1 as D.
-              destruct (decide (i = ι0)).
-              * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-              * setoid_rewrite lookup_insert_ne in D; auto.
-                by setoid_rewrite lookup_insert_ne.
-            }
-            apply n_other. constructor. set_solver.
-        }
-        { (* unlink *)
-          do 2 eexists. split_and!. 2: {
-            eapply n_trans. apply n_arrive. eassumption.
-            constructor. apply n_refl.
-          }
-          1: slia.
-          apply IH with (ι := ι0); clear IH.
-          * replace (ι0 ↦ inl (fs, RValSeq [VPid ι0], mb, links ∖ {[ι1]}, flag) ∥ Π) with
-              (ι0 ↦ inl (fs, RValSeq [VPid ι0], mb, links ∖ {[ι1]}, flag) ∥ prs).
-            2: {
-              apply map_eq. intros. put (lookup i : ProcessPool -> _) on H1 as D.
-              destruct (decide (i = ι0)).
-              * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-              * setoid_rewrite lookup_insert_ne in D; auto.
-                by setoid_rewrite lookup_insert_ne.
-            }
-            apply n_other. constructor. set_solver.
-        }
-      * put (lookup ι0 : ProcessPool -> _) on H1 as D.
-        setoid_rewrite lookup_insert in D. destruct_decide_eq. inv D. destruct_or! H6.
-        - subst. inv H2. inv H7.
-        - subst. inv H2.
-          eexists. exists []. split. slia. split. apply n_refl.
-          replace (ι0 ↦ inl (fs, RValSeq [VPid ι0], mb, links, flag) ∥ Π0) with
-             (ι0 ↦ inl (fs, RValSeq [VPid ι0], mb, links, flag) ∥ Π).
-          2: {
-            apply map_eq. intros. put (lookup i : ProcessPool -> _) on H1 as D.
-            destruct (decide (i = ι0)).
-            * subst. by setoid_rewrite lookup_insert; destruct_decide_eq.
-            * setoid_rewrite lookup_insert_ne in D; auto.
-              by setoid_rewrite lookup_insert_ne.
-          }
-          apply barbedExpansion_refl.
-        - subst. inv H2.
-      * put (lookup ι0 : ProcessPool -> _) on H1 as D.
-        setoid_rewrite lookup_insert in D. destruct_decide_eq. inv D. inv H10.
-    }
-    { (* ι ≠ ι0 *)
-      epose proof confluence _ _ _ _ _ H _ _ _ _ H0 n.
-      Unshelve. 2: by simpl.
-      destruct_hyps.
-      exists x, [(a, ι0)]. split_and!.
-      - slia.
-      - econstructor. eassumption. constructor.
-      - eapply IH. exact H2.
-    }
-  * clear IH. intros. exists source.
-    eapply n_trans in H as HD. 2: eapply n_refl.
-    inv HD. inv H6. inv H7.
-    apply option_biforall_refl. intros. by apply Signal_eq_refl.
-  * clear IH. intros. exists B', [(ASelf ι, ι); (a, ι0)].
-    split. 2: split. all: simpl.
-    - slia.
-    - econstructor. eassumption. econstructor. eassumption. constructor.
-    - apply barbedExpansion_refl.
-  * clear IH. intros. exists source, [(ASelf ι, ι)], n'. split; auto.
-    econstructor. eassumption. constructor.
-    apply option_biforall_refl. intros. by apply Signal_eq_refl.
-Qed.
-
-(** A sequence of τ and `self` steps results in a bisimilar node. *)
-Theorem silent_steps_bisim :
-  forall l O (n n' : Node),
-    Forall (fun x => x.1 = τ \/ exists ι, x.1 = ASelf ι) l ->
-    n -[l]ₙ->* n' with O ->
-    n ~ᵇ n' observing O.
-Proof.
-  induction l; intros.
-  * inv H0. apply barbedBisim_refl.
-  * inv H0. inv H. simpl in *. destruct H2; subst.
-    - eapply barbedBisim_trans.
-      eapply normalisation_τ_bisim; eauto.
-      apply IHl; try assumption.
-    - destruct H. subst. eapply barbedBisim_trans.
-      assert (ι = x). {
-        inv H4. destruct_or! H0; try congruence.
-      }
-      subst.
-      eapply normalisation_self_bisim; eauto.
-      eapply IHl; try eassumption.
-Qed.
-
 (** * Empty ether entries *)
-
-(** Popping a signal from the ether removes the first signal in transit
-    between the given PIDs. *)
-Lemma etherPop_some_inv :
-  forall s d (E E' : Ether) t, etherPop s d E = Some (t, E') ->
-    exists xs, E !! (s, d) = Some (t :: xs) /\ E' = <[(s, d):=xs]> E.
-Proof.
-  intros s d E E' t H. unfold etherPop in H.
-  destruct (E !! (s, d)) as [[|x xs]|]; inv H. by exists xs.
-Qed.
 
 (** An entry of the ether is empty, if it is missing or the empty list. *)
 Definition emptyEntry (o : option (list Signal)) : Prop :=
@@ -865,30 +640,20 @@ Proof.
   inv D; simpl in *.
   * eexists. split. 1: by apply n_send.
     split_and!. 1: reflexivity. 1: by apply offKey_etherAdd.
-    destruct (decide ((ιs, ιd) = (ι0, ι'))) as [Heq | Hne].
-    - injection Heq as Heq1 Heq2. subst ιs ιd.
-      left. simpl. rewrite !lookup_etherAdd_eq.
-      destruct Hk0 as [-> | [H1 H2]]. 1: reflexivity.
-      by rewrite (emptyEntry_default _ H1), (emptyEntry_default _ H2).
-    - simpl. rewrite !lookup_etherAdd_ne; try assumption.
-  * edestruct etherPop_some_inv as [xs [Hxs HE']]; [eassumption|].
-    subst ether'.
-    destruct (decide ((ι1, ι0) = (ιs, ιd))) as [Heq | Hne].
-    - injection Heq as Heq1 Heq2. subst ι1 ι0.
+    simpl. rewrite !lookup_etherAdd. case_decide; [left|done].
+    destruct Hk0 as [-> | [H1 H2]]; [done|].
+    by rewrite (emptyEntry_default _ H1), (emptyEntry_default _ H2).
+  * destruct (decide ((ι1, ι0) = (ιs, ιd))) as [Heq | Hne].
+    - injection Heq as -> ->.
+      edestruct (proj1 (etherPop_Some ιs ιd eth t ether')) as (xs & Hxs & ->); [eassumption|].
       assert (eth2 !! (ιs, ιd) = Some (t :: xs)) as Hxs2. {
-        destruct Hk0 as [Hk0 | [[Hk0 | Hk0] _]].
-        1: by rewrite <- Hk0.
-        all: rewrite Hxs in Hk0; congruence.
+        destruct Hk0 as [Hk0 | [[Hk0 | Hk0] _]]; rewrite Hxs in Hk0; congruence.
       }
       eexists. split.
-      1: { eapply n_arrive. 2: eassumption. unfold etherPop. by rewrite Hxs2. }
-      split_and!. 1: reflexivity.
-      + intros k Hk.
-        transitivity (eth !! k). 1: apply lookup_insert_ne; congruence.
-        transitivity (eth2 !! k). 1: by apply Hoff.
-        symmetry. apply lookup_insert_ne; congruence.
-      + left. transitivity (Some xs). 1: apply lookup_insert_eq.
-        symmetry. apply lookup_insert_eq.
+      1: { eapply n_arrive; [|eassumption]. apply etherPop_Some. by exists xs. }
+      split_and!; [done| |left].
+      + intros k Hk. simpl. rewrite !lookup_insert_ether. case_decide; [done|]. by apply Hoff.
+      + simpl. rewrite !lookup_insert_ether. by case_decide.
     - edestruct offKey_etherPop as [E2' [Hpop2 [Hoff' [HE1 HE2]]]];
         [exact Hoff | exact Hne | eassumption |].
       eexists. split. 1: by eapply n_arrive.
@@ -919,7 +684,7 @@ Lemma EthEmpty_BarbSim :
 Proof.
   intros O ιs ιd Hd A B [_ [Hoff _]] s d HdO. exists s.
   rewrite (Hoff (s, d)). 2: { intro Heq. inv Heq. contradiction. }
-  apply option_biforall_refl. intros. apply Signal_eq_refl.
+  apply Signal_list_eq_refl.
 Qed.
 
 (** `EthEmpty` preserves the signals in transit to observed PIDs (in the
@@ -1087,122 +852,6 @@ Proof.
     set_solver.
 Qed.
 
-(** If two pools with an insertion at the same PID are equal, then they are
-    also equal after replacing the inserted process. *)
-Lemma pool_insert_same_replace :
-  forall (Π Π' : ProcessPool) ι p p', ι ↦ p ∥ Π = ι ↦ p' ∥ Π' ->
-    forall q, ι ↦ q ∥ Π = ι ↦ q ∥ Π'.
-Proof.
-  intros Π Π' ι p p' H q.
-  transitivity (ι ↦ q ∥ ι ↦ p ∥ Π). 1: by setoid_rewrite insert_insert_eq.
-  setoid_rewrite H. by setoid_rewrite insert_insert_eq.
-Qed.
-
-(** A PID that is not used in a pool is not associated with a process. *)
-Lemma not_isUsedPool_lookup :
-  forall ι Π, ¬isUsedPool ι Π -> Π !! ι = None.
-Proof.
-  intros ι Π HU. destruct (Π !! ι) eqn:E. 2: reflexivity.
-  exfalso. apply HU. left. intro Hc. congruence.
-Qed.
-
-(** The PID spawned by a step is not used in the pool before the step. *)
-Lemma spawned_not_used :
-  forall O eth Π B' a ι ι', (eth, Π) -[a | ι]ₙ-> B' with O ->
-    spawnPIDOf a = Some ι' -> ¬isUsedPool ι' Π.
-Proof.
-  intros O eth Π B' a ι ι' D Hsp. inv D; simpl in Hsp; try congruence.
-  destruct_or!; subst; simpl in Hsp; congruence.
-Qed.
-
-(** A step of a node can also be taken after adding a process to the pool at
-    a PID `ι` without a process, if the spawned PID (if any) is fresh in the
-    extended pool. *)
-Lemma pool_ext_step :
-  forall O eth Π eth' Π' a ι0 ι q,
-    Π !! ι = None ->
-    (eth, Π) -[a | ι0]ₙ-> (eth', Π') with O ->
-    (forall p, spawnPIDOf a = Some p -> ¬isUsedPool p (ι ↦ q ∥ Π) /\ ¬appearsEther p eth) ->
-    (eth, ι ↦ q ∥ Π) -[a | ι0]ₙ-> (eth', ι ↦ q ∥ Π') with O /\ Π' !! ι = None.
-Proof.
-  intros O eth Π eth' Π' a ι0 ι q Hι D Hfresh.
-  enough (exists Π'', (eth, ι ↦ q ∥ Π) -[a | ι0]ₙ-> (eth', Π'') with O /\
-            Π'' = ι ↦ q ∥ Π' /\ Π' !! ι = None) as [Π'' [D' [<- HΠ']]].
-  1: by split.
-  assert (ι0 ≠ ι) as Hneq.
-  { intro. subst. inv D; setoid_rewrite lookup_insert_eq in Hι; congruence. }
-  inv D; simpl in *.
-  all: apply lookup_insert_None in Hι as [Hι _].
-  all: setoid_rewrite (insert_insert_ne _ ι ι0); [|congruence..].
-  * eexists. split. 1: by apply n_send.
-    split. 1: reflexivity.
-    apply lookup_insert_None. split; [assumption|congruence].
-  * eexists. split. 1: by eapply n_arrive.
-    split. 1: reflexivity.
-    apply lookup_insert_None. split; [assumption|congruence].
-  * eexists. split. 1: by eapply n_other.
-    split. 1: reflexivity.
-    apply lookup_insert_None. split; [assumption|congruence].
-  * destruct (Hfresh ι' eq_refl) as [Hu Ha].
-    setoid_rewrite (insert_insert_ne _ ι ι0) in Hu; [|congruence].
-    assert (ι' ≠ ι) as Hι'. {
-      intro. subst. apply Hu. left.
-      setoid_rewrite lookup_insert_ne; [|congruence].
-      by setoid_rewrite lookup_insert_eq.
-    }
-    eexists. split. 1: by eapply n_spawn.
-    split.
-    - setoid_rewrite (insert_insert_ne _ ι0 ι); [|congruence..].
-      setoid_rewrite (insert_insert_ne _ ι' ι); [|congruence..]. reflexivity.
-    - apply lookup_insert_None. split; [|congruence].
-      apply lookup_insert_None. split; [assumption|congruence].
-Qed.
-
-(** The converse of `pool_ext_step`: a step of a process other than `ι` in
-    the extended pool can also be taken in the original pool, if the spawned
-    PID (if any) is fresh in the original node. *)
-Lemma pool_ext_step_rev :
-  forall O eth Π B' a ι0 ι q, ι0 ≠ ι -> Π !! ι = None ->
-    (eth, ι ↦ q ∥ Π) -[a | ι0]ₙ-> B' with O ->
-    (forall p, spawnPIDOf a = Some p -> ¬isUsedPool p Π /\ ¬appearsEther p eth) ->
-    exists A', (eth, Π) -[a | ι0]ₙ-> A' with O /\
-      A'.2 !! ι = None /\ B' = (A'.1, ι ↦ q ∥ A'.2).
-Proof.
-  intros O eth Π B' a ι0 ι q Hneq Hι D Hfresh.
-  remember (ι ↦ q ∥ Π) as BΠ eqn:HBΠ.
-  revert HBΠ. inv D; intro HBΠ.
-  all: destruct (pool_insert_split _ _ _ _ _ _ Hneq HBΠ) as [HΠ Hprs].
-  all: pose proof (insert_id Π ι0 _ HΠ) as HidΠ.
-  all: rewrite <- HidΠ.
-  * eexists. split. 1: by apply n_send.
-    split; simpl.
-    - setoid_rewrite lookup_insert_ne; [|congruence]. assumption.
-    - by rewrite Hprs.
-  * eexists. split. 1: by eapply n_arrive.
-    split; simpl.
-    - setoid_rewrite lookup_insert_ne; [|congruence]. assumption.
-    - by rewrite Hprs.
-  * eexists. split. 1: by eapply n_other.
-    split; simpl.
-    - setoid_rewrite lookup_insert_ne; [|congruence]. assumption.
-    - by rewrite Hprs.
-  * destruct (Hfresh ι' eq_refl) as [Hu Ha].
-    assert (ι' ≠ ι) as Hι'. {
-      intro. subst.
-      assert (isUsedPool ι (ι0 ↦ p ∥ Π0)) as Hc. {
-        setoid_rewrite HBΠ. left. by setoid_rewrite lookup_insert_eq.
-      }
-      contradiction.
-    }
-    eexists. split.
-    1: { eapply n_spawn; try eassumption. by setoid_rewrite HidΠ. }
-    split; simpl.
-    - setoid_rewrite lookup_insert_ne; [|congruence].
-      setoid_rewrite lookup_insert_ne; [|congruence]. assumption.
-    - f_equal. rewrite Hprs.
-      setoid_rewrite (insert_insert_ne _ ι' ι); [|congruence]. reflexivity.
-Qed.
-
 (** A process that has finished its evaluation can only receive signals, or
     terminate. *)
 Lemma finished_process_step :
@@ -1237,8 +886,8 @@ Lemma AlmostExt_StepSim :
 Proof.
   intros O ι vs mb flag [eth Π] B [eth' Π'] a ι0 [[Haoas [HU HB]] | HD] D Hfresh.
   * subst B. simpl in *.
-    destruct (pool_ext_step O eth Π eth' Π' a ι0 ι _ (not_isUsedPool_lookup _ _ HU) D Hfresh)
-      as [D' _].
+    pose proof HU as [Hι _]%not_isUsedPool_lookup.
+    destruct (pool_ext_step O eth Π eth' Π' a ι0 ι _ Hι D Hfresh) as [D' _].
     assert (Some ι ≠ spawnPIDOf a) as Hsp. {
       intro Hsp. symmetry in Hsp. destruct (Hfresh ι Hsp) as [Hu _].
       apply Hu. left. by setoid_rewrite lookup_insert_eq.
@@ -1258,30 +907,26 @@ Lemma AlmostExt_StepSim_rev :
 Proof.
   intros O ι vs mb flag B [eth Π] B' a ι0 [[Haoas [HU HB]] | HD] D Hfresh.
   * subst B. simpl in *.
-    pose proof (not_isUsedPool_lookup _ _ HU) as Hι.
+    pose proof HU as [Hι _]%not_isUsedPool_lookup.
     destruct (decide (ι0 = ι)) as [-> | Hneq].
     - (* the finished process can only terminate *)
-      remember (ι ↦ inl ([], RValSeq vs, mb, ∅, flag) ∥ Π) as BΠ eqn:HBΠ.
-      revert HBΠ. inv D; intro HBΠ.
-      all: pose proof (pool_insert_same _ _ _ _ _ HBΠ) as Hp; subst p.
-      all: pose proof (pool_insert_same_replace _ _ _ _ _ HBΠ) as Hrepl.
-      all: edestruct finished_process_step as [[s0 [d0 [t0 Ha]]] | [Ha Hp']];
-        [eassumption| |]; try congruence.
+      destruct B' as [eth' Π'].
+      apply step_lookup in D as (p & p' & Hp & Hpp' & Ha & He & HΠ').
+      rewrite lookup_insert_pool, decide_True in Hp by done. simplify_eq.
+      destruct (finished_process_step _ _ _ _ _ _ Hpp') as [(s & d & t & ->) | [-> ->]].
       + (* arrivals: no signals are sent to ι *)
-        exfalso. destruct Haoas as [HT _]. apply HT.
-        edestruct etherPop_some_inv as [xs [Hxs _]]; [eassumption|].
-        by exists ι1, (t :: xs).
-      + destruct_or!; congruence.
+        exfalso. destruct Haoas as [HT _]. simpl in Ha, He. subst d.
+        apply etherPop_Some in He as (xs & Hxs & _). apply HT. by exists s, (t :: xs).
       + (* termination: the other node does not take a step *)
-        subst p'. exists (eth, Π). split. 1: by right.
-        right. split. 1: assumption.
-        simpl. setoid_rewrite gset_to_gmap_empty. by rewrite Hrepl.
+        simpl in He, HΠ'. subst. exists (eth, Π). split; [by right|].
+        right. split; [done|]. simpl. setoid_rewrite gset_to_gmap_empty.
+        by rewrite insert_pool_insert.
     - destruct (pool_ext_step_rev O eth Π B' a ι0 ι _ Hneq Hι D Hfresh)
         as [A' [D' [_ ->]]].
       assert (Some ι ≠ spawnPIDOf a) as Hsp. {
         intro Hsp. symmetry in Hsp.
-        apply (spawned_not_used _ _ _ _ _ _ _ D) in Hsp. apply Hsp.
-        left. by setoid_rewrite lookup_insert_eq.
+        apply (step_spawn_fresh _ _ _ _ _ D) in Hsp as (_ & Hsp & _).
+        apply Hsp, isUsedPool_insert. by right; left.
       }
       pose proof (appearsOnlyAsSource_preserved _ _ _ _ _ D' ι Haoas HU Hsp) as [Ha' Hu'].
       exists A'. split. 1: by left.
@@ -1295,7 +940,7 @@ Lemma AlmostExt_BarbSim :
   forall O ι vs mb flag, BarbSim O (AlmostExt ι vs mb flag).
 Proof.
   intros O ι vs mb flag A B [[_ [_ ->]] | [_ ->]] s d _.
-  all: exists s; simpl; apply option_biforall_refl; intros; apply Signal_eq_refl.
+  all: exists s; apply Signal_list_eq_refl.
 Qed.
 
 (** `AlmostExt` preserves the signals in transit (in the other direction). *)
@@ -1303,7 +948,7 @@ Lemma AlmostExt_BarbSim_rev :
   forall O ι vs mb flag, BarbSim O (fun B A => AlmostExt ι vs mb flag A B).
 Proof.
   intros O ι vs mb flag B A [[_ [_ ->]] | [_ ->]] s d _.
-  all: exists s; simpl; apply option_biforall_refl; intros; apply Signal_eq_refl.
+  all: exists s; apply Signal_list_eq_refl.
 Qed.
 
 (** Adding a finished process without links at a PID `ι`, which is not used

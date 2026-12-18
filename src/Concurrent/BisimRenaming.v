@@ -68,12 +68,9 @@ Theorem renamePIDs_is_preserved :
     -[renamePIDs renamePIDAct l a | renamePIDs renamePIDPID_sym l ι]ₙ->
       (renamePIDs renamePIDEther l eth', renamePIDs renamePIDPool l Π') with O.
 Proof.
-  induction l; intros. by assumption.
-  destruct a. simpl in *. inv H0. inv H1. destruct_hyps. simpl in *.
-  eapply IHl; auto.
-  {
-    apply renamePID_is_preserved; try assumption.
-  }
+  induction l as [|[from to] l IH]; intros * D Ha Hn; [done|].
+  destruct Ha as [Hto Ha], Hn as [(_ & HO & Hp & He) Hn].
+  eapply IH; [by apply renamePID_is_preserved | exact Ha | exact Hn].
 Qed.
 
 (** PID renaming lists respecting a node and the action of a step from the
@@ -85,15 +82,12 @@ Lemma PIDsRespectNode_preserved :
     n -[a | ι]ₙ-> n' with O ->
     PIDsRespectNode O n' l.
 Proof.
-  induction l; intros. constructor. destruct n', n.
-  inv H. inv H0. destruct a. simpl in *. destruct_hyps. eapply IHl in H3; eauto.
-  2: { eapply renamePID_is_preserved. exact H1.
-       all: try assumption.
-     }
+  induction l as [|[from to] l IH]; intros * Hn Ha D; [done|].
+  destruct n as [eth Π], n' as [eth' Π'].
+  destruct Hn as [(Hfrom & HO & Hp & He) Hn], Ha as [Hto Ha].
   split.
-  * split_and!; auto. eapply not_isUsedPool_step; eauto.
-    eapply appearsEther_step in H1; eauto.
-  * exact H3.
+  * split_and!; [done | done | by eapply not_isUsedPool_step | by eapply not_isUsedEther_step].
+  * eapply IH; [exact Hn | exact Ha |]. by apply renamePID_is_preserved.
 Qed.
 
 (** `does_not_respect l a` collects the targets of the PID renaming list `l`
@@ -115,55 +109,81 @@ Lemma does_not_respect_PIDsRespectAction :
     does_not_respect l a = ∅ ->
     PIDsRespectAction a l.
 Proof.
-  induction l; intros. by constructor.
-    simpl in *. destruct a. inv H. destruct_hyps.
-    case_match.
-    - exfalso. set_solver.
-    - split. assumption.
-      by eapply IHl.
+  induction l as [|[from to] l IH]; intros a H; [done|].
+  simpl in *. case_decide; [set_solver|]. split; [done | by apply IH].
+Qed.
+
+(** The PID spawned by a renamed action is the renamed spawned PID. *)
+Lemma spawnPIDOf_renamePIDAct :
+  forall from to a,
+    spawnPIDOf (renamePIDAct from to a) = option_map (renamePIDPID from to) (spawnPIDOf a).
+Proof.
+  by destruct a.
+Qed.
+
+(** The version of `spawnPIDOf_renamePIDAct` for PID renaming lists. *)
+Lemma spawnPIDOf_renamePIDs :
+  forall l a,
+    spawnPIDOf (renamePIDs renamePIDAct l a) =
+    option_map (renamePIDs renamePIDPID l) (spawnPIDOf a).
+Proof.
+  induction l as [|[from to] l IH]; intros a.
+  * simpl. by destruct (spawnPIDOf a).
+  * change (renamePIDs renamePIDAct ((from, to) :: l) a) with
+      (renamePIDs renamePIDAct l (renamePIDAct from to a)).
+    change (renamePIDs renamePIDPID ((from, to) :: l)) with
+      (fun x => renamePIDs renamePIDPID l (renamePIDPID from to x)).
+    rewrite IH, spawnPIDOf_renamePIDAct. by destruct (spawnPIDOf a).
+Qed.
+
+(** A PID which is not renamed by a renaming list is not changed by it. *)
+Lemma renamePIDs_PID_fresh :
+  forall l x, x ∉ map fst l -> renamePIDs renamePIDPID l x = x.
+Proof.
+  induction l as [|[from to] l IH]; intros x Hx.
+  * reflexivity.
+  * simpl in Hx. apply not_elem_of_cons in Hx as [Hx1 Hx2].
+    change (renamePIDs renamePIDPID ((from, to) :: l) x) with
+      (renamePIDs renamePIDPID l (renamePIDPID from to x)).
+    replace (renamePIDPID from to x) with x.
+    2: { unfold renamePIDPID. replace (x =? from) with false. 1: reflexivity.
+         symmetry. by apply Nat.eqb_neq. }
+    by apply IH.
+Qed.
+
+(** A PID renaming list respecting the node of a step respects the action of
+    the step too, if the spawned PID (if any) is neither renamed nor a target
+    of the list. *)
+Lemma PIDsRespectAction_step :
+  forall l O eth Π eth' Π' a ι,
+  (eth, Π) -[a | ι]ₙ-> (eth', Π') with O ->
+  PIDsRespectNode O (eth, Π) l ->
+  (forall p, spawnPIDOf a = Some p -> (p ∉ map fst l) /\ (p ∉ map snd l)) ->
+  PIDsRespectAction a l.
+Proof.
+  induction l as [|[from to] l IH]; intros * D Hn Hsp; [done|].
+  destruct Hn as [(Hfrom & HO & Hp & He) Hn]. simpl in Hsp.
+  assert (to ∉ usedPIDsAct a) as Hto.
+  { destruct (fresh_pid_is_not_in_step _ _ _ _ _ D to) as [|(v1 & v2 & f & -> & _)]; [done..|].
+    exfalso. specialize (Hsp to eq_refl). set_solver. }
+  split; [done|].
+  eapply IH; [by apply renamePID_is_preserved | exact Hn |].
+  intros p' Hp'. rewrite spawnPIDOf_renamePIDAct in Hp'.
+  destruct (spawnPIDOf a) as [p|]; simplify_eq/=.
+  destruct (Hsp p eq_refl) as [Hf%not_elem_of_cons Hs%not_elem_of_cons].
+  unfold renamePIDPID. rewrite (proj2 (Nat.eqb_neq p from)) by set_solver. set_solver.
 Qed.
 
 (** If a step does not spawn a process, every PID renaming list respecting
-    the node respects the action too (no target of the list violates
-    `PIDsRespectAction`). *)
-Lemma step_not_spawn_respects :
+    the node respects the action too. *)
+Corollary step_not_spawn_respects :
   forall l a eth Π eth' Π' O ι,
   (eth, Π) -[ a | ι ]ₙ-> (eth', Π') with O ->
   PIDsRespectNode O (eth, Π) l ->
-  spawnPIDOf a = None -> does_not_respect l a = ∅.
+  spawnPIDOf a = None -> PIDsRespectAction a l.
 Proof.
-  induction l; intros.
-  * constructor.
-  * simpl in *. destruct a. inv H0. destruct_hyps.
-    case_match.
-    - simpl in *.
-      exfalso. inv H; simpl in *; try congruence.
-      + clear H6. destruct (decide (p0 = ι)).
-        ** apply H4. left. subst. setoid_rewrite lookup_insert. by destruct_decide_eq.
-        ** apply H4. right.
-           exists ι, p1. split. by setoid_rewrite lookup_insert; destruct_decide_eq.
-           clear -e n H11. inv H11; simpl in *. 1-4: set_solver.
-           apply elem_of_union_list. simpl in *.
-           exists ({[ι']} ∪ usedPIDsVal reason). split. 2: set_solver.
-           apply elem_of_elements, elem_of_map_to_set. exists ι', reason. by split.
-      + destruct (decide (p0 = ι)).
-        ** apply H4. left. subst. setoid_rewrite lookup_insert. by destruct_decide_eq.
-        ** apply H5. unfold etherPop in H12.
-           do 2 (case_match; try congruence). inv H12.
-           right.
-           destruct (decide (p0 = ι1)).
-           -- subst. left. eexists. rewrite H. congruence.
-           -- right. do 3 eexists. split. exact H. simpl.
-              apply elem_of_union_l. clear -e n n0. set_solver.
-      + destruct_or!; subst; simpl in *.
-        ** set_solver.
-        ** apply H4. assert (p0 = ι) by (clear-e;set_solver).
-           subst. left. by setoid_rewrite lookup_insert; destruct_decide_eq.
-        ** clear-e. set_solver.
-    - eapply IHl. 2: exact H3.
-      simpl. apply renamePID_is_preserved. exact H.
-      all: try assumption.
-      + clear -H1. destruct a0; auto. simpl in H1. congruence.
+  intros * D Hn Hsp. eapply PIDsRespectAction_step; [exact D | exact Hn |].
+  by setoid_rewrite Hsp.
 Qed.
 
 (** If a step spawns a process with the PID `p`, a PID renaming list
@@ -178,94 +198,78 @@ Lemma step_spawn_respects_avoid :
   PIDsRespectNode O (eth, Π) l ->
   forall p, spawnPIDOf a = Some p ->
     exists new, (new ∉ K) /\ (new ∉ map fst l) /\
-    (new ∉ usedPIDsAct a) /\ (new ∉ O) /\ ¬isUsedPool new Π /\ ¬appearsEther new eth /\ (new ∉ map snd l) /\
     PIDsRespectNode O (eth, Π) ((p, new)::l) /\
     PIDsRespectAction a ((p, new) :: l).
 Proof.
-  intros.
-  assert (exists new, (new ∉ K) /\ (new ∉ usedPIDsAct a) /\ (new ∉ O) /\ ¬isUsedPool new Π /\ ¬appearsEther new eth /\ (new ∉ map snd l) /\ (new ∉ map fst l)). {
-    (* freshness *)
-    pose proof (infinite_is_fresh (elements K ++ elements (usedPIDsAct a) ++ elements O ++ elements (allPIDsPool Π) ++ elements (allPIDsEther eth) ++ map snd l ++ map fst l)).
-    remember (fresh _) as y in H2. clear-H2. exists y.
-    repeat apply not_elem_of_app in H2 as [? H2].
-    split_and!; try assumption.
-    1-3: set_solver.
-    * apply allPIDsPool_isNotUsed_1. set_solver.
-    * apply allPIDsEther_does_not_appear_1. set_solver.
-  }
-  destruct H2 as [new [HK H2]].
-  destruct_hyps. exists new. split_and!; try assumption.
-  * cbn. split_and!; try assumption.
-    1: {
-      destruct a; inv H1. inv H. destruct_or!; congruence.
-      assumption.
-    }
-    destruct a; inv H1. inv H. destruct_or!; congruence.
-    rewrite does_not_appear_renamePID_ether. 2-3: assumption.
-    rewrite isNotUsed_renamePID_pool. 2-3: assumption.
-    assumption.
-  * cbn. split; auto.
-    destruct a; inv H1. inv H. destruct_or!; congruence.
-    simpl.
-    assert (Ht1 : p ∉ usedPIDsVal t1). 2: assert (Ht2 : p ∉ usedPIDsVal t2).
-    1-2: intro; apply H18; right; exists ι, p0; setoid_rewrite lookup_insert; destruct_decide_eq; split; [reflexivity|].
-    1-2: inv H21; simpl; set_solver.
-    rewrite isNotUsed_renamePID_val. rewrite isNotUsed_renamePID_val.
-    2-3: assumption.
-    clear H20 H16.
-    renamePIDPID_case_match.
-    (* TODO: separate *)
-    {
-      clear -H6 H7 H0 H21.
-      assert (usedPIDsVal t1 ∪ usedPIDsVal t2 ⊆ usedPIDsProc p0). {
-        inv H21; set_solver.
-      }
-      clear H21.
-      generalize dependent l. intro l.
-      revert t1 t2 eth' ι p0 Π0 H. induction l; intros; cbn. trivial.
-      destruct a. simpl in *. inv H0. destruct_hyps.
-      split.
-      * intro. apply H3. right. exists ι, p0.
-        setoid_rewrite lookup_insert. destruct_decide_eq. split. reflexivity.
-        set_solver.
-      * renamePIDPID_case_match. 1: set_solver.
-        apply IHl with (p0 := renamePIDProc p1 p2 p0)
-                       (eth' := renamePIDEther p1 p2 eth')
-                       (Π0 := renamePIDPool p1 p2 Π0)
-                       (ι := renamePIDPID_sym p1 p2 ι).
-        + do 2 rewrite usedPIDsVal_rename.
-          destruct p0.
-          ** rewrite usedPIDsLiveProc_rename.
-             repeat destruct decide; set_solver.
-          ** clear H2.
-             epose proof (usedPIDsDeadProc_rename d p1 p2 _).
-             repeat destruct decide; set_solver.
-             Unshelve.
-               intro.
-               apply H3. right. exists ι, (inr d). split.
-               by setoid_rewrite lookup_insert; destruct_decide_eq. assumption.
-        + unfold PIDsRespectNode. cbn in H2.
-          setoid_rewrite <- kmap_insert; auto.
-          setoid_rewrite <- fmap_insert. exact H2.
-        + set_solver.
-        + set_solver.
-    }
+  intros K l a eth Π eth' Π' O ι D Hn p Hsp.
+  destruct (step_spawn_fresh _ _ _ _ _ D _ Hsp) as (HpO & Hpp & Hpe).
+  pose proof (infinite_is_fresh (elements K ++ elements (usedPIDsAct a) ++ elements O ++
+    elements (allPIDsPool Π) ++ elements (allPIDsEther eth) ++ map snd l ++ map fst l)) as Hnew.
+  remember (fresh _) as new eqn:Hfresh in Hnew. clear Hfresh.
+  repeat apply not_elem_of_app in Hnew as [? Hnew].
+  assert (¬isUsedPool new Π) as Hnp by (apply allPIDsPool_not_isUsedPool; set_solver).
+  assert (¬appearsEther new eth) as Hne by (apply allPIDsEther_not_appearsEther; set_solver).
+  assert (new ∉ O) as HnO by set_solver.
+  assert (renamePIDEther p new eth = eth) as Heth by by apply does_not_appear_renamePID_ether.
+  assert (renamePIDPool p new Π = Π) as HΠ by by apply isNotUsed_renamePID_pool.
+  exists new. split_and!; [set_solver | set_solver | |].
+  * split; [done|].
+    change (PIDsRespectNode O (renamePIDEther p new eth, renamePIDPool p new Π) l).
+    by rewrite Heth, HΠ.
+  * split; [set_solver|].
+    opose proof* (renamePID_is_preserved _ _ _ _ _ _ _ D p new) as D'; [set_solver | done..|].
+    rewrite Heth, HΠ in D'.
+    eapply PIDsRespectAction_step; [exact D' | exact Hn |].
+    intros p' Hp'. rewrite spawnPIDOf_renamePIDAct, Hsp in Hp'.
+    simplify_eq/=. rewrite renamePIDPID_1. set_solver.
 Qed.
 
-(** `step_spawn_respects_avoid` without the additional set to avoid. *)
-Corollary step_spawn_respects :
-  forall l a eth Π eth' Π' O ι,
-  (eth, Π) -[ a | ι ]ₙ-> (eth', Π') with O ->
+(** For every step, a PID renaming list respecting the node can be replaced by
+    a list which renames the node in the same way, and also respects the
+    action of the step. Moreover, the PID spawned by the renamed action (if
+    any) is outside of a given set `K`. *)
+Lemma step_respects_avoid :
+  forall (K : gset PID) l O eth Π eth' Π' a ι,
+  (eth, Π) -[a | ι]ₙ-> (eth', Π') with O ->
   PIDsRespectNode O (eth, Π) l ->
-  forall p, spawnPIDOf a = Some p ->
-    exists new, (new ∉ usedPIDsAct a) /\ (new ∉ O) /\ ¬isUsedPool new Π /\ ¬appearsEther new eth /\ (new ∉ map snd l) /\
-    PIDsRespectNode O (eth, Π) ((p, new)::l) /\
-    PIDsRespectAction a ((p, new) :: l).
+  exists l', PIDsRespectNode O (eth, Π) l' /\ PIDsRespectAction a l' /\
+    renamePIDs renamePIDEther l' eth = renamePIDs renamePIDEther l eth /\
+    renamePIDs renamePIDPool l' Π = renamePIDs renamePIDPool l Π /\
+    (forall p, spawnPIDOf (renamePIDs renamePIDAct l' a) = Some p -> p ∉ K).
 Proof.
-  intros.
-  destruct (step_spawn_respects_avoid ∅ l a eth Π eth' Π' O ι H H0 p H1)
-    as [new [_ [_ Hnew]]].
-  by exists new.
+  intros * D Hn. destruct (spawnPIDOf a) as [p|] eqn:Hsp.
+  * destruct (step_spawn_fresh _ _ _ _ _ D _ Hsp) as (_ & Hpp & Hpe).
+    destruct (step_spawn_respects_avoid K l a _ _ _ _ _ _ D Hn _ Hsp)
+      as (new & HK & Hfst & Hn' & Ha').
+    pose proof Hn' as [(_ & _ & Hnp & Hne) _].
+    exists ((p, new) :: l). split_and!; [done | done | | |].
+    - change (renamePIDs renamePIDEther l (renamePIDEther p new eth) =
+        renamePIDs renamePIDEther l eth).
+      by rewrite does_not_appear_renamePID_ether.
+    - change (renamePIDs renamePIDPool l (renamePIDPool p new Π) =
+        renamePIDs renamePIDPool l Π).
+      by rewrite isNotUsed_renamePID_pool.
+    - intros q. rewrite spawnPIDOf_renamePIDs, Hsp. intros [= <-].
+      change (renamePIDs renamePIDPID l (renamePIDPID p new p) ∉ K).
+      by rewrite renamePIDPID_1, renamePIDs_PID_fresh.
+  * exists l. split_and!; [done | by eapply step_not_spawn_respects | done | done |].
+    intros q. by rewrite spawnPIDOf_renamePIDs, Hsp.
+Qed.
+
+(** Steps of a node are matched by the node renamed with a respecting PID
+    renaming list, and the results are related by renaming too. *)
+Lemma renamePIDs_forward :
+  forall l O eth Π, PIDsRespectNode O (eth, Π) l ->
+    forall eth' Π' a ι, (eth, Π) -[a | ι]ₙ-> (eth', Π') with O ->
+      exists B' l',
+        (renamePIDs renamePIDEther l eth, renamePIDs renamePIDPool l Π) -[l']ₙ->* B' with O /\
+        exists l2, PIDsRespectNode O (eth', Π') l2 /\
+          B' = (renamePIDs renamePIDEther l2 eth', renamePIDs renamePIDPool l2 Π').
+Proof.
+  intros l O eth Π Hn eth' Π' a ι D.
+  destruct (step_respects_avoid ∅ l O eth Π eth' Π' a ι D Hn) as (l' & Hn' & Ha & <- & <- & _).
+  eexists _, [_]. split; [eapply n_trans, n_refl; by apply renamePIDs_is_preserved|].
+  exists l'. split; [by eapply PIDsRespectNode_preserved | done].
 Qed.
 
 (** * Cancelling PID renaming lists *)
@@ -353,41 +357,14 @@ Lemma renamePIDs_barbs :
       option_list_biforall Signal_eq (eth !! (source, dest))
         (renamePIDs renamePIDEther l eth !! (renamePIDs renamePIDPID_sym l source, dest)).
 Proof.
-  intros l O eth Π Hresp source dest H.
-  assert ((renamePIDs renamePIDPID_sym l source, dest) =
-       ((prod_map (renamePIDs renamePIDPID_sym l) (renamePIDs renamePIDPID_sym l)) (source, dest))) as HX. {
-    cbn. f_equal. clear -H Hresp.
-    generalize dependent dest. revert eth Π Hresp.
-    induction l; intros. reflexivity.
-    inv H. destruct a. simpl. destruct Hresp as [Hresp1 Hresp].
-    intros. erewrite <- IHl; auto.
-    * unfold renamePIDPID_sym. cbn in Hresp.
-      destruct_hyps. repeat case_match;eqb_to_eq; subst; try congruence.
-    * exact Hresp.
-    * unfold renamePIDPID_sym.
-      destruct_hyps. repeat case_match;eqb_to_eq; subst; try congruence.
-  }
-  setoid_rewrite HX.
-  clear. revert eth source dest.
-  induction l; intros; simpl.
-  * apply option_biforall_refl. intros. apply Signal_eq_refl.
-  * destruct a. eapply option_biforall_trans. 3: apply IHl.
-    - apply Signal_eq_trans.
-    - unfold renamePIDEther. replace (if source =? _ then _ else _, _) with
-        (prod_map (renamePIDPID_sym p p0) (renamePIDPID_sym p p0) (source, dest)) by reflexivity.
-      setoid_rewrite lookup_kmap; auto.
-      setoid_rewrite lookup_fmap.
-      simpl. destruct (eth !! _) eqn:P.
-      {
-        setoid_rewrite P. simpl.
-        eapply forall_biforall with (d1 := SUnlink) (d2 := SUnlink).
-        1: by rewrite length_map.
-        intros. rewrite map_nth with (d:= SUnlink).
-        by apply Signal_eq_renamePID.
-      }
-      {
-        setoid_rewrite P. simpl. trivial.
-      }
+  intros l O eth Π Hn source dest Hdest. revert eth Π Hn source.
+  induction l as [|[from to] l IH]; intros eth Π Hn source; [apply Signal_list_eq_refl|].
+  destruct Hn as [(Hfrom & HO & _) Hn].
+  eapply Signal_list_eq_trans; [|exact (IH _ _ Hn (renamePIDPID_sym from to source))].
+  rewrite lookup_renamePIDEther, renamePIDPID_sym_invol, (renamePIDPID_sym_other _ _ dest)
+    by set_solver.
+  simpl. destruct (eth !! _) as [sigs|]; simpl; [|done].
+  induction sigs; constructor; auto using Signal_eq_renamePID.
 Qed.
 
 (** * PID renaming is a bisimulation *)
@@ -407,111 +384,30 @@ Theorem rename_bisim_alt :
           renamePIDs renamePIDPool l Π = Π'
     ) O.
 Proof.
-  intros. repeat split; destruct A as [ethA ΠA], B as [ethB ΠB];
-  destruct H as [l [Hresp [Heq1 Heq2]]]; subst.
+  intros O [ethA ΠA] [ethB ΠB] (l & Hn & <- & <-). split_and!.
   * intros [ethA' ΠA'] a ι D.
-    destruct (spawnPIDOf a) eqn:P.
-    { (* renaming needed *)
-      epose proof step_spawn_respects l a _ _ _ _ _ _ D Hresp _ P as Hspawn.
-      destruct Hspawn as [new H1]. destruct_hyps.
-      apply renamePIDs_is_preserved with (l := (p, new)::l) in D as D'.
-      2-3: assumption.
-
-      replace (renamePIDs renamePIDEther l ethA) with
-         (renamePIDs renamePIDEther ((p, new) :: l) ethA). 2: {
-         simpl.
-         rewrite does_not_appear_renamePID_ether; auto.
-         destruct a; inv P. inv D. 1: destruct_or!; congruence.
-         by simpl.
-      }
-      replace (renamePIDs renamePIDPool l ΠA) with
-         (renamePIDs renamePIDPool ((p, new) :: l) ΠA). 2: {
-         simpl.
-         rewrite isNotUsed_renamePID_pool; auto.
-         destruct a; inv P. inv D. 1: destruct_or!; congruence.
-         by simpl.
-      }
-      do 2 eexists. split. eapply n_trans. exact D'. apply n_refl.
-      simpl. eexists. split.
-      * epose proof PIDsRespectNode_preserved _ _ _ _ _ _ H4 H5 D.
-        exact H6.
-      * by simpl.
-    }
-    { (* renaming is not needed *)
-      eapply step_not_spawn_respects in D as R. 2: exact Hresp. 2: assumption.
-      apply does_not_respect_PIDsRespectAction in R as R'.
-      apply renamePIDs_is_preserved with (l := l) in D as D'.
-      2-3: assumption.
-      do 2 eexists. split. eapply n_trans. exact D'. apply n_refl.
-      simpl. eexists. split.
-      * epose proof PIDsRespectNode_preserved _ _ _ _ _ _ Hresp R' D.
-        exact H.
-      * by simpl.
-    }
+    destruct (renamePIDs_forward _ _ _ _ Hn _ _ _ _ D) as (B' & l' & HB & l2 & Hl2 & ->).
+    eexists _, l'. split; [exact HB|]. by exists l2.
   * intros source dest Hdest.
-    exists (renamePIDs renamePIDPID_sym l source), [].
-    eexists. split. 1: apply n_refl.
+    eexists (renamePIDs renamePIDPID_sym l source), [], _. split; [apply n_refl|].
     by eapply renamePIDs_barbs.
-  (* The renamed node is the original node renamed back with l', thus the
-     previous cases can be repeated with l'. *)
-  * intros [ethB ΠB] a ι D.
-    rewrite <- (cancel_renamePIDs_pool l O ethA ΠA). 2: assumption.
-    rewrite <- (cancel_renamePIDs_ether l O ethA ΠA). 2: assumption.
-
-    remember (map prod_swap (reverse l)) as l'.
-    apply cancel_PIDsRespectNode in Hresp as Hcancel.
-    rewrite <- Heql' in Hcancel.
-    destruct (spawnPIDOf a) eqn:P.
-    { (* renaming needed *)
-      pose proof step_spawn_respects l' a _ _ _ _ _ _ D Hcancel _ P as X.
-      destruct X as [new X]. destruct_hyps.
-      apply renamePIDs_is_preserved with (l := (p, new)::l') in D as D'.
-      2-3: assumption.
-
-      replace (renamePIDs renamePIDEther l' (renamePIDs renamePIDEther l ethA)) with
-         (renamePIDs renamePIDEther ((p, new)::l') (renamePIDs renamePIDEther l ethA)). 2: {
-         simpl.
-         rewrite does_not_appear_renamePID_ether; auto.
-         destruct a; inv P. inv D. 1: destruct_or!; congruence.
-         by simpl.
-      }
-      replace (renamePIDs renamePIDPool l' (renamePIDs renamePIDPool l ΠA)) with
-         (renamePIDs renamePIDPool ((p, new) :: l') (renamePIDs renamePIDPool l ΠA)). 2: {
-         simpl.
-         rewrite isNotUsed_renamePID_pool; auto.
-         destruct a; inv P. inv D. 1: destruct_or!; congruence.
-         by simpl.
-      }
-      simpl.
-      do 2 eexists. split. eapply n_trans. exact D'. apply n_refl.
-      cbv beta iota.
-      assert (PIDsRespectNode O (ethB, ΠB) ((p, new) :: l')) as HB.
-      { eapply PIDsRespectNode_preserved; eassumption. }
-      exists (map prod_swap (reverse ((p, new) :: l'))). split_and!.
-      - by apply cancel_PIDsRespectNode.
-      - by eapply cancel_renamePIDs_ether.
-      - by eapply cancel_renamePIDs_pool.
-    }
-    { (* renaming is not needed *)
-      eapply step_not_spawn_respects in D as R. 3: exact P. 2: exact Hcancel.
-      apply does_not_respect_PIDsRespectAction in R as R'.
-      apply renamePIDs_is_preserved with (l := l') in D as D'.
-      2-3: assumption.
-      do 2 eexists. split. eapply n_trans. exact D'. apply n_refl.
-      cbv beta iota.
-      assert (PIDsRespectNode O (ethB, ΠB) l') as HB.
-      { eapply PIDsRespectNode_preserved; eassumption. }
-      exists (map prod_swap (reverse l')). split_and!.
-      - by apply cancel_PIDsRespectNode.
-      - by eapply cancel_renamePIDs_ether.
-      - by eapply cancel_renamePIDs_pool.
-    }
+  (* The renamed node is the original node renamed back with the reversed
+     list of inverse renamings, thus the previous case can be repeated. *)
+  * intros [ethB' ΠB'] a ι D.
+    apply cancel_PIDsRespectNode in Hn as Hc.
+    destruct (renamePIDs_forward _ _ _ _ Hc _ _ _ _ D) as (A' & l' & HA & l2 & Hl2 & ->).
+    rewrite (cancel_renamePIDs_ether l O ethA ΠA Hn),
+            (cancel_renamePIDs_pool l O ethA ΠA Hn) in HA.
+    eexists _, l'. split; [exact HA|].
+    exists (map prod_swap (reverse l2)). split_and!.
+    - by apply cancel_PIDsRespectNode.
+    - by eapply cancel_renamePIDs_ether.
+    - by eapply cancel_renamePIDs_pool.
   * intros source dest Hdest.
-    apply cancel_PIDsRespectNode in Hresp as Hcancel.
-    pose proof (renamePIDs_barbs _ _ _ _ Hcancel source dest Hdest) as Hb.
-    erewrite cancel_renamePIDs_ether in Hb. 2: exact Hresp.
-    eexists. exists [], (ethA, ΠA). split. 1: apply n_refl.
-    exact Hb.
+    apply cancel_PIDsRespectNode in Hn as Hc.
+    pose proof (renamePIDs_barbs _ _ _ _ Hc source dest Hdest) as Hb.
+    rewrite (cancel_renamePIDs_ether l O ethA ΠA Hn) in Hb.
+    eexists _, [], (ethA, ΠA). split; [apply n_refl | exact Hb].
 Qed.
 
 (** Renaming a node with a respecting PID renaming list results in a

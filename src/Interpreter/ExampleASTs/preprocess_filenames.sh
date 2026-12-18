@@ -9,7 +9,7 @@
 # the file (without directories and .v).
 #
 # The script is here, because many of the .v files contain long
-# lines which can make CoqIDE crash, thus making these manual 
+# lines which can make RocqIDE crash, thus making these manual 
 # renamings a bit cumbersome.
 #
 # Note that files containing other data would get replaced

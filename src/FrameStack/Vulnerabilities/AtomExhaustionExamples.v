@@ -36,10 +36,14 @@ Definition call_of_list_to_atom: Exp :=
     [˝VCons (VLit 104%Z) (VCons (VLit 101%Z) (VCons (VLit 108%Z) (VCons (VLit 108%Z) (VCons (VLit 111%Z) (VNil)))))].
 
 (** Takes one step of a GALNUA derivation: finishes it with
-    `generates_terminal`, or takes a step creating a new atom, or takes
-    any other step. *)
+    `generates_terminal`, or skips a non-matching `case` clause, or takes a
+    step creating a new atom, or takes any other step. The non-matching
+    clause is tried explicitly first, because `econstructor` would pick the
+    matching rule. *)
 Ltac apply_proper_constr :=
   eapply generates_terminal || (
+  (eapply generates_step_false;
+    [eapply SubstSemanticsLabeled.eval_step_case_not_match; reflexivity|]) ||
   (eapply generates_step_true_unique; simpl;
     [econstructor; reflexivity
     |set_solver 
@@ -170,17 +174,6 @@ Theorem sum_atom_g : exists e,
 Proof.
   exists (˝VLit (Integer 3)).
   unfold sum_example.
-  do 9 apply_proper_constr.
-  (* Technical caveat of the tactic due to econstructor on match *)
-  eapply generates_step_false.
-  eapply SubstSemanticsLabeled.eval_step_case_not_match. reflexivity.
-  do 42 apply_proper_constr.
-  replace (3 - 1)%Z with 2%Z by lia.
-  eapply generates_step_false.
-  eapply SubstSemanticsLabeled.eval_step_case_not_match. reflexivity.
-  do 42 apply_proper_constr. replace (2 - 1)%Z with 1%Z by lia.
-  eapply generates_step_false.
-  eapply SubstSemanticsLabeled.eval_step_case_not_match. reflexivity.
   repeat apply_proper_constr.
 Qed.
 

@@ -13,13 +13,13 @@ Import ListNotations.
 Goal forall T : Type, forall R : relation T, Reflexive R -> Transitive R ->
   let R' := fun x y => R x y /\ R y x in Reflexive R' /\ Symmetric R' /\ Transitive R'.
 Proof.
-  intros. split. 2: split.
-  * intro. unfold R'. split; apply H.
-  * intro. intros. unfold R' in *. destruct H1.
+  intros T R Hrefl Htrans R'. split. 2: split.
+  * intro x. unfold R'. split; apply Hrefl.
+  * intros x y. unfold R' in *. intros [Hxy Hyx].
     split; auto.
-  * intro. intros. unfold R' in *. destruct H1, H2. split.
-    - eapply H0; eauto.
-    - eapply H0; eauto.
+  * intros x y z. unfold R' in *. intros [Hxy Hyx] [Hyz Hzy]. split.
+    - eapply Htrans; eauto.
+    - eapply Htrans; eauto.
 Qed.
 
 (**
@@ -163,7 +163,7 @@ Lemma Vrel_rec_pointwise {n : nat} :
     (forall (m : nat) (p : (m < n)%nat), f m p = g m p) ->
     Vrel_rec n f = Vrel_rec n g.
 Proof.
-  intros.
+  intros f g Hfg.
   extensionality v1.
   extensionality v2. generalize dependent v2.
   induction v1 using Val_ind_weakened with
@@ -180,26 +180,26 @@ Proof.
   * do 2 f_equal.
     generalize dependent l0. induction l; destruct l0; try reflexivity; cbn.
     destruct_foralls; unfold Vrel_rec in *; f_equal.
-    - now rewrite H2.
-    - clear H2. now apply IHl with (l0 := l0) in H3.
+    - now rewrite H1.
+    - clear H1. now apply IHl with (l0 := l0) in H2.
   * do 2 f_equal.
     generalize dependent l0. induction l; destruct l0; try reflexivity; cbn.
     destruct a, p.
     destruct_foralls; simpl. f_equal. 2: f_equal.
-    - fold Vrel_rec in *. now rewrite (proj1 H2).
-    - fold Vrel_rec in *. now rewrite (proj2 H2).
-    - clear H2. now apply IHl with (l0 := l0) in H3.
+    - fold Vrel_rec in *. now rewrite (proj1 H1).
+    - fold Vrel_rec in *. now rewrite (proj2 H1).
+    - clear H1. now apply IHl with (l0 := l0) in H2.
   * repeat f_equal.
     extensionality m.
     extensionality Hmn.
     extensionality v1'.
     extensionality v2'.
-    rewrite H.
+    rewrite Hfg.
     extensionality l1.
     extensionality bif.
     f_equal.
     extensionality m'.
-    extensionality H0.
+    extensionality Hm'.
     trivial.
   * auto.
   * auto.
@@ -288,11 +288,9 @@ Lemma Erel_downclosed :
     Erel n e1 e2 ->
     Erel m e1 e2.
 Proof.
-  intros.
-  unfold Erel, exp_rel.
-  unfold Erel, exp_rel in H.
-  destruct H, H0. split; auto. split; auto.
-  intros. eapply (H1 m0); eauto. lia.
+  intros n m Hmn e1 e2 [Hcl1 [Hcl2 Hrel]].
+  split. 2: split. 1-2: assumption.
+  intros k Hk F1 F2 HF Hterm. eapply (Hrel k); eauto. lia.
 Qed.
 
 Lemma Excrel_downclosed :
@@ -388,9 +386,9 @@ Lemma Vrel_downclosed_list_biforall : forall vals1 vals2 m n,
   list_biforall (Vrel n) vals1 vals2 ->
   list_biforall (Vrel m) vals1 vals2.
 Proof.
-  intros. induction H0.
+  intros vals1 vals2 m n Hle Hrel. induction Hrel.
   * constructor.
-  * constructor. 
+  * constructor.
     - eapply Vrel_downclosed. eauto.
     - assumption.
 Unshelve. auto.
@@ -401,9 +399,11 @@ Lemma Grel_downclosed :
     Grel n Γ ξ₁ ξ₂ ->
     Grel m Γ ξ₁ ξ₂ .
 Proof.
-  unfold Grel; intros.
-  unfold Grel; intros. intuition.
-  repeat break_match_goal; specialize (H2 x H1); try rewrite Heqs in H2; try rewrite Heqs0 in H2; [ intuition (eauto using Vrel_downclosed) | contradiction | contradiction ].
+  intros n m Hmn Γ ξ₁ ξ₂ [Hscope1 [Hscope2 Hrel]].
+  split. 2: split. 1-2: assumption.
+  intros x Hx. specialize (Hrel x Hx).
+  destruct (ξ₁ x), (ξ₂ x); try contradiction.
+  by apply (Vrel_downclosed (Hmn := Hmn)).
 Qed.
 
 
@@ -473,24 +473,23 @@ Lemma Erel_open_closed : forall {Γ e1 e2},
     forall ξ, SUBSCOPE Γ ⊢ ξ ∷ 0 ->
               EXPCLOSED (e1.[ξ]) /\ EXPCLOSED (e2.[ξ]).
 Proof.
-  intros.
-  apply @Erel_closed with (n:=0).
-  apply H; auto.
-  unfold Grel.
-  intuition idtac. break_match_goal.
-  specialize (H0 x H1) as P'. rewrite Heqs in P'. clear dependent ξ.
+  intros Γ e1 e2 Hrel ξ Hξ.
+  apply @Erel_closed with (n:=0), Hrel.
+  split. 2: split. 1-2: assumption.
+  intros x Hx. specialize (Hξ x Hx).
+  destruct (ξ x).
   * by apply Vrel_fundamental_0.
-  * specialize (H0 x H1). rewrite Heqs in H0. lia.
+  * lia.
 Qed.
 
 Lemma Erel_open_scope : forall {Γ e1 e2},
     Erel_open Γ e1 e2 ->
     EXP Γ ⊢ e1 /\ EXP Γ ⊢ e2.
 Proof.
-  intros.
-  pose proof (Erel_open_closed H).
+  intros Γ e1 e2 Hrel.
+  pose proof (Erel_open_closed Hrel) as Hcl.
   split;
-  eapply (subst_implies_scope_exp); intros; apply H0; auto.
+  eapply (subst_implies_scope_exp); intros; apply Hcl; auto.
 Qed.
 
 Lemma Erel_open_scope_l : forall {Γ e1 e2},
@@ -516,25 +515,23 @@ Lemma Vrel_open_closed : forall {Γ v1 v2},
     forall ξ, SUBSCOPE Γ ⊢ ξ ∷ 0 ->
               VALCLOSED (v1.[ξ]ᵥ) /\ VALCLOSED (v2.[ξ]ᵥ).
 Proof.
-  intros.
-  apply @Vrel_closed with (n:=0).
-  apply H; auto.
-  unfold Grel.
-  intuition idtac. break_match_goal. 2: {
-    epose proof (H0 x H1). rewrite Heqs in H2. lia.
-  }
-  specialize (H0 x H1) as P'. rewrite Heqs in P'.
-  now apply Vrel_fundamental_0.
+  intros Γ v1 v2 Hrel ξ Hξ.
+  apply @Vrel_closed with (n:=0), Hrel.
+  split. 2: split. 1-2: assumption.
+  intros x Hx. specialize (Hξ x Hx).
+  destruct (ξ x).
+  * by apply Vrel_fundamental_0.
+  * lia.
 Qed.
 
 Lemma Vrel_open_scope : forall {Γ e1 e2},
     Vrel_open Γ e1 e2 ->
     VAL Γ ⊢ e1 /\ VAL Γ ⊢ e2.
 Proof.
-  intros.
-  pose proof (Vrel_open_closed H).
+  intros Γ v1 v2 Hrel.
+  pose proof (Vrel_open_closed Hrel) as Hcl.
   split;
-  eapply (subst_implies_scope_val); intros; apply H0; auto.
+  eapply (subst_implies_scope_val); intros; apply Hcl; auto.
 Qed.
 
 Lemma Vrel_open_scope_l : forall {Γ e1 e2},
@@ -561,10 +558,12 @@ Lemma Frel_downclosed :
     Frel n F1 F2 ->
     Frel m F1 F2.
 Proof.
-  unfold Frel, frame_rel.
-  intuition. eapply H0 in H7. exact H7. lia. assumption.
-  eapply H3. 3: exact H7. lia. assumption.
-  eapply H6. 2: eassumption. lia.
+  intros n m Hmn F1 F2 [HF1 [HF2 [Hval [Hexc Hbox]]]].
+  split. 2: split. 1-2: assumption.
+  split. 2: split.
+  * intros k Hk vl1 vl2 Hvl Hterm. eapply Hval in Hterm. exact Hterm. lia. assumption.
+  * intros k Hk e1 e2 He Hterm. eapply Hexc. 3: exact Hterm. lia. assumption.
+  * intros k Hk Hterm. eapply Hbox. 2: exact Hterm. lia.
 Qed.
 
 Global Hint Resolve Frel_downclosed : core.
@@ -659,11 +658,11 @@ Qed.
 Lemma Grel_scons : forall n v1 v2 ξ₁ ξ₂ Γ,
   Grel n Γ ξ₁ ξ₂ -> Vrel n v1 v2 -> Grel n (S Γ) (v1.:ξ₁) (v2.:ξ₂).
 Proof.
-  intros. split. 2: split.
+  intros n v1 v2 ξ₁ ξ₂ Γ Hrel Hv. split. 2: split.
   1-2: apply cons_scope; auto.
-  2, 4: apply H. 1-2: now apply Vrel_closed in H0.
-  intros. destruct x; simpl; auto.
-  apply H. lia.
+  2, 4: apply Hrel. 1-2: now apply Vrel_closed in Hv.
+  intros x Hx. destruct x; simpl; auto.
+  apply Hrel. lia.
 Qed.
 
 Lemma Grel_idsubst n :
@@ -721,38 +720,39 @@ Lemma Grel_list_subst m vl' Γ ξ₁ ξ₂:
   Grel m (vl' + Γ) (list_subst vl1 idsubst >> upn vl' ξ₁)
   (list_subst vl2 idsubst >> upn vl' ξ₂).
 Proof.
+  intros vl1 vl2 Hvl Hrel Hlen.
   split. 2: split.
   1-2: eapply substcomp_scoped.
-  1,3: apply upn_scope; now apply H0.
+  1,3: apply upn_scope; now apply Hrel.
   1-2: apply scoped_list_subscoped_eq; auto.
-  all: apply biforall_length in H as HB.
+  all: apply biforall_length in Hvl as HB.
   2: lia.
   {
-    rewrite indexed_to_forall; intros.
-    eapply biforall_forall with (i := i) in H. 2: lia.
-    apply Vrel_closed_l in H. eassumption.
+    rewrite indexed_to_forall; intros i Hi.
+    eapply biforall_forall with (i := i) in Hvl. 2: lia.
+    apply Vrel_closed_l in Hvl. eassumption.
   }
   {
-    rewrite indexed_to_forall; intros.
-    eapply biforall_forall with (i := i) in H.
+    rewrite indexed_to_forall; intros i Hi.
+    eapply biforall_forall with (i := i) in Hvl.
     2: lia.
-    apply Vrel_closed_r in H. eassumption.
+    apply Vrel_closed_r in Hvl. eassumption.
   }
-  intros.
+  intros x Hx.
   assert (x < vl' \/ x >= vl') as [LT | LT] by lia.
   {
     rewrite substcomp_list_eq, substcomp_list_eq. 2-3: lia.
     do 2 rewrite substcomp_id_l.
     rewrite list_subst_lt, list_subst_lt. 2-3: lia.
-    eapply biforall_forall with (i := x) in H. eassumption.
+    eapply biforall_forall with (i := x) in Hvl. eassumption.
     lia.
   }
   {
     rewrite substcomp_list_eq, substcomp_list_eq. 2-3: lia.
     do 2 rewrite substcomp_id_l.
     rewrite list_subst_ge, list_subst_ge. 2-3: lia.
-    destruct H0 as [_ [_ H0]].
-    rewrite HB. apply H0. lia.
+    destruct Hrel as [_ [_ Hrel]].
+    rewrite HB. apply Hrel. lia.
   }
   Unshelve. all: exact VNil.
 Qed.
@@ -771,9 +771,9 @@ Definition Rrel_open (Γ : nat) (r1 r2 : Redex) :=
 Theorem Rrel_downclosed :
   forall n r1 r2, Rrel n r1 r2 -> forall m, m <= n -> Rrel m r1 r2.
 Proof.
-  intros. destruct H as [Hcl1 [Hcl2 H]]. split. 2: split.
+  intros n r1 r2 [Hcl1 [Hcl2 Hrel]] m Hmn. split. 2: split.
   1-2: auto.
-  intros. eapply H. 3: exact H2. lia. eapply Frel_downclosed. eassumption.
+  intros k Hk F1 F2 HF Hterm. eapply Hrel. 3: exact Hterm. lia. eapply Frel_downclosed. eassumption.
   Unshelve. lia.
 Qed.
 
@@ -944,24 +944,23 @@ Lemma Prel_open_closed :
   forall {Γ p1 p2}, Prel_open Γ p1 p2 ->
   forall ξ, SUBSCOPE Γ ⊢ ξ ∷ 0 -> PATCLOSED (p1.[ξ]ₚ) /\ PATCLOSED (p2.[ξ]ₚ).
 Proof.
-  intros. unfold Prel_open in H.
-  apply Prel_closed with (n := 0).
-  apply H; eauto.
-  unfold Grel.
-  intuition idtac. break_match_goal.
-  specialize (H0 x H1) as P'. rewrite Heqs in P'. clear dependent ξ.
+  intros Γ p1 p2 Hrel ξ Hξ.
+  apply Prel_closed with (n := 0), Hrel.
+  split. 2: split. 1-2: assumption.
+  intros x Hx. specialize (Hξ x Hx).
+  destruct (ξ x).
   * by apply Vrel_fundamental_0.
-  * specialize (H0 x H1). rewrite Heqs in H0. lia.
+  * lia.
 Qed.
 
 Corollary Prel_open_scope :
   forall {Γ p1 p2}, Prel_open Γ p1 p2 ->
     PAT Γ ⊢ p1 /\ PAT Γ ⊢ p2.
 Proof.
-  intros.
-  pose proof (Prel_open_closed H).
+  intros Γ p1 p2 Hrel.
+  pose proof (Prel_open_closed Hrel) as Hcl.
   split;
-  eapply (subst_implies_scope_pat); intros; apply H0; by auto.
+  eapply (subst_implies_scope_pat); intros; apply Hcl; by auto.
 Qed.
 
 Corollary Prel_open_scope_l :

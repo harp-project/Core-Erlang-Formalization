@@ -16,34 +16,34 @@ Lemma eval_convert_ac : forall m f vl r l0,
   eval_convert m f vl = (r, Some ((AtomCreation, l0) : SideEffect)) ->
   exists av, l0 = [VLit (Atom av)].
 Proof.
-  intros. unfold eval_convert in H.
-  repeat break_match_hyp; inv H; try (by eexists).
+  intros m f vl r l0 Heval. unfold eval_convert in Heval.
+  repeat break_match_hyp; inv Heval; try (by eexists).
 Qed.
 
 Lemma eval_conversion_ac : forall m f vl r l0,
   eval_conversion m f vl = (r, Some ((AtomCreation, l0) : SideEffect)) ->
   exists av, l0 = [VLit (Atom av)].
 Proof.
-  intros. unfold eval_conversion in H.
-  repeat break_match_hyp; inv H; try (by eexists).
+  intros m f vl r l0 Heval. unfold eval_conversion in Heval.
+  repeat break_match_hyp; inv Heval; try (by eexists).
 Qed.
 
 Lemma eval_ac : forall m f vl r l0,
   eval m f vl = Some (r, Some ((AtomCreation, l0) : SideEffect)) ->
   exists av, l0 = [VLit (Atom av)].
 Proof.
-  intros. unfold eval in H.
-  destruct (convert_string_to_code (m, f)); try (inv H; fail).
-  all: first [ (unfold eval_io in H; repeat break_match_hyp; inv H; fail)
-             | (inv H; eapply eval_convert_ac; eassumption)
-             | (inv H; eapply eval_conversion_ac; eassumption) ].
+  intros m f vl r l0 Heval. unfold eval in Heval.
+  destruct (convert_string_to_code (m, f)); try (inv Heval; fail).
+  all: first [ (unfold eval_io in Heval; repeat break_match_hyp; inv Heval; fail)
+             | (inv Heval; eapply eval_convert_ac; eassumption)
+             | (inv Heval; eapply eval_conversion_ac; eassumption) ].
 Qed.
 
 Lemma side_effect_ac_value : forall fs r fs' r' l0,
   ⟨ fs, r ⟩ -⌊ Some ((AtomCreation, l0):SideEffect) ⌋->ₗ ⟨ fs', r' ⟩ ->
   exists av, l0 = [VLit (Atom av)].
 Proof.
-  intros. inversion H;
+  intros fs r fs' r' l0 Hstep. inversion Hstep;
   unfold create_result in *; simpl in *; subst.
   - destruct ident; try discriminate.
     + case_match; congruence.
@@ -51,8 +51,8 @@ Proof.
       destruct l; try discriminate.
       destruct f; try discriminate.
       destruct l; try discriminate.
-      eapply eval_ac. symmetry. exact H1.
-    + unfold primop_eval in H1.
+      eapply eval_ac. symmetry. eassumption.
+    + unfold primop_eval in *.
       destruct (convert_primop_to_code f); try discriminate.
       all: destruct (eval_primop_error f vl); try discriminate.
     + destruct v; try discriminate.
@@ -63,8 +63,8 @@ Proof.
       destruct l; try discriminate.
       destruct f; try discriminate.
       destruct l; try discriminate.
-      eapply eval_ac. symmetry. exact H0.
-    + unfold primop_eval in H0.
+      eapply eval_ac. symmetry. eassumption.
+    + unfold primop_eval in *.
       destruct (convert_primop_to_code f); try discriminate.
       all: destruct (eval_primop_error f (vl ++ [v])); try discriminate.
     + destruct v0; try discriminate.
@@ -79,9 +79,10 @@ Theorem transitive_eval_labeled :
   ⟨ fs, e ⟩ -[ n + n', l ++ l' ]->ₗ ⟨ fs'', e'' ⟩.
 Proof.
   intros n Fs Fs' l e e' IH.
-  induction IH; intros; auto using app_nil_l.
-  simpl. econstructor. exact H. apply IHIH. exact H1.
-  destruct s; rewrite H0; auto.
+  induction IH as [fs e | fs e fs' e' fs'' e'' k l l' s Hstep Hrest IHrest Hl];
+    intros n' e''' l'' fs''' Hnext; auto using app_nil_l.
+  simpl. econstructor. exact Hstep. apply IHrest. exact Hnext.
+  destruct s; rewrite Hl; auto.
 Qed.
 
 (** Transitivity of the reflexive-transitive closure. *)
@@ -91,8 +92,8 @@ Corollary transitive_any_eval_labeled :
 ->
   ⟨ fs, e ⟩ -[ l ++ l' ]->ₗ* ⟨ fs'', e'' ⟩.
 Proof.
-  intros. destruct H, H0. pose proof (transitive_eval_labeled _ H _ H0).
-  unfold step_any_non_terminal. eexists. exact H1.
+  intros e e' l fs fs' [k1 Hsteps1] e'' l' fs'' [k2 Hsteps2].
+  exists (k1 + k2). exact (transitive_eval_labeled _ Hsteps1 _ Hsteps2).
 Qed.
 
 (** The labeled semantics is deterministic: the label and the next
@@ -102,10 +103,9 @@ Theorem step_determinism_labeled {e e' l fs fs'} :
   (forall {l' fs'' e''}, ⟨ fs, e ⟩ -⌊ l' ⌋->ₗ ⟨ fs'', e'' ⟩
   -> l = l' /\ fs'' = fs' /\ e'' = e').
 Proof.
-  intro H. inv H; intros; inv H; auto; try congruence.
-  - rewrite <- H1 in H9. now inv H9.
-  - rewrite <- H0 in H8. now inv H8.
-  - rewrite H0 in H10. now inv H10.
+  intro Hstep. inv Hstep; intros l' fs'' e'' Hstep'; inv Hstep'; auto; try congruence.
+  1-2: rename select (Some (e', _) = _) into Hres; rewrite <- Hres in *; invSome; auto.
+  rename select (match_pattern_list _ _ = Matches vs') into Hm. rewrite Hm in *. invMatch. auto.
 Qed.
 
 (** Results in the empty frame stack cannot be reduced further. *)
@@ -113,7 +113,7 @@ Lemma value_nostep_labeled v :
   is_result v ->
   forall fs' v' l, ⟨[], v⟩ -⌊l⌋->ₗ ⟨fs' , v'⟩ -> False.
 Proof.
-  intros H fs' v' l' HD. inversion H; subst; inversion HD.
+  intros Hres fs' v' l' HD. inversion Hres; subst; inversion HD.
 Qed.
 
 (** Determinism of the `k`-step relation (including the traces). *)
@@ -122,11 +122,14 @@ Theorem step_rt_determinism_labeled {r r' fs fs' l k} :
 ->
   (forall {fs'' r'' l''}, ⟨fs, r⟩ -[k, l'']->ₗ ⟨fs'', r''⟩ -> l = l'' /\ fs' = fs'' /\ r' = r'').
 Proof.
-  intro. induction H; intros.
-  * inv H. firstorder.
-  * inv H2.
-    pose proof (step_determinism_labeled H H4) as [? [? ?]]. subst.
-    specialize (IHstep_rt _ _ _ H5) as [? [? ?]]. subst.
+  intro Hsteps. induction Hsteps as [fs e | fs e fs' e' fs''' e''' k l l' s Hstep Hrest IHrest Hl];
+    intros fs'' r'' l'' Hsteps'.
+  * inv Hsteps'. firstorder.
+  * inv Hsteps'.
+    rename select (⟨ fs, e ⟩ -⌊ _ ⌋->ₗ ⟨ _, _ ⟩) into Hstep'.
+    pose proof (step_determinism_labeled Hstep Hstep') as [Hs [Hfs He]]. subst.
+    rename select (⟨ fs', e' ⟩ -[ k, _ ]->ₗ ⟨ _, _ ⟩) into Hrest'.
+    specialize (IHrest _ _ _ Hrest') as [Hl' [Hfs' He']]. subst.
     firstorder.
 Qed.
 
@@ -146,13 +149,13 @@ Proof.
   * apply deflatten_keeps_prop in Hall.
     apply make_val_map_keeps_prop in Hall.
     rewrite indexed_to_forall in Hall. Unshelve. 2: exact (VNil, VNil).
-    intros. specialize (Hall i H).
+    intros i Hi'. specialize (Hall i Hi').
     replace VNil with (fst (VNil, VNil)) by auto. rewrite map_nth.
     destruct nth. apply Hall.
   * apply deflatten_keeps_prop in Hall.
     apply make_val_map_keeps_prop in Hall.
     rewrite indexed_to_forall in Hall. Unshelve. 2: exact (VNil, VNil).
-    intros. specialize (Hall i H).
+    intros i Hi'. specialize (Hall i Hi').
     replace VNil with (snd (VNil, VNil)) by auto. rewrite map_nth.
     destruct nth. apply Hall.
   * case_match; inv Heq.
@@ -172,9 +175,10 @@ Proof.
   * inversion Hi; subst; clear Hi. destruct v; unfold badfun; try invSome.
     1-8, 10: scope_solver.
     break_match_hyp; invSome.
-    - constructor. destruct_scopes.
-      apply -> subst_preserves_scope_exp. exact H6.
-      apply Nat.eqb_eq in Heqb. rewrite Heqb.
+    - rename select ((_ =? _) = true) into Hlen.
+      constructor. destruct_scopes.
+      apply -> subst_preserves_scope_exp. eassumption.
+      apply Nat.eqb_eq in Hlen. rewrite Hlen.
       replace (Datatypes.length ext + Datatypes.length vl + 0) with
               (length (convert_to_closlist ext ++ vl)).
       2: { unfold convert_to_closlist.
@@ -194,7 +198,7 @@ Lemma segment_to_bitstring_scope Γ v vsize unit type endian r:
   segment_to_bitstring v vsize unit type endian = Some r ->
   RED Γ ⊢ r.
 Proof.
-  intros. unfold segment_to_bitstring in H1; repeat case_match; invSome.
+  intros Hv Hsize Hseg. unfold segment_to_bitstring in Hseg; repeat case_match; invSome.
   all: by scope_solver.
 Qed.
 
@@ -205,53 +209,64 @@ Theorem step_closedness_labeled : forall F e F' e' l,
 ->
   FSCLOSED F' /\ REDCLOSED e'.
 Proof.
-  intros F e F' e' l IH. induction IH; intros Hcl1 Hcl2;
+  intros F e F' e' l Hstep. induction Hstep; intros Hcl1 Hcl2;
   destruct_scopes; destruct_foralls; split; auto.
   all: cbn; try (repeat constructor; now auto).
-  all: try now (apply indexed_to_forall in H1; do 2 (constructor; auto)).
+  all: try now (foralls_to_Foralls; do 2 (constructor; auto)).
   * do 2 (constructor; auto).
     apply Forall_app; auto.
   * eapply create_result_closed; eauto.
   * eapply create_result_closed. 3: eassumption. apply Forall_app; auto. auto.
   * do 2 (constructor; auto).
-    epose proof (Forall_pair _ _ _ _ _ H0 H3).
-    destruct_foralls. inv H4. constructor; auto.
-    now apply flatten_keeps_prop.
-  * constructor. apply (H0 0). slia.
-  * do 2 (constructor; auto).
-    now apply indexed_to_forall in H4.
-  * do 2 (constructor; auto).
-    now apply indexed_to_forall in H4.
+    rename select (forall i, _ -> EXPCLOSED (nth i (map fst _) _)) into Hfst.
+    rename select (forall i, _ -> EXPCLOSED (nth i (map snd _) _)) into Hsnd.
+    epose proof (Forall_pair _ _ _ _ _ Hfst Hsnd) as Hpairs.
+    apply Forall_cons_iff in Hpairs as [[He1 He2] Hel].
+    constructor; auto. now apply flatten_keeps_prop.
+  * constructor.
+    rename select (forall i, _ -> EXPCLOSED (nth i (map fst _) _)) into Hfst.
+    apply (Hfst 0). slia.
   * constructor. apply -> subst_preserves_scope_exp.
     eassumption.
     now apply scoped_list_idsubst.
   * constructor; auto. constructor.
-    now rewrite Nat.add_0_r in H5.
-  * setoid_rewrite Nat.add_0_r in H3.
-    setoid_rewrite Nat.add_0_r in H5.
+    now rewrite Nat.add_0_r in *.
+  * rename select (forall i, _ -> EXP _ ⊢ nth i (map (snd ∘ fst) _) _) into Hguard.
+    rename select (forall i, _ -> EXP _ ⊢ nth i (map snd _) _) into Hbody.
+    setoid_rewrite Nat.add_0_r in Hguard.
+    setoid_rewrite Nat.add_0_r in Hbody.
     do 2 (constructor; auto).
     now apply clause_scope.
   * do 2 (constructor; auto).
-    apply -> subst_preserves_scope_exp. apply H5.
-    eapply match_pattern_list_scope in H as Hmatch. 2: eassumption.
-    apply match_pattern_list_length in H. rewrite H.
+    rename select (match_pattern_list _ _ = Matches _) into Hm.
+    rename select (_ /\ EXP _ ⊢ e1 /\ EXP _ ⊢ e2) into Hclause.
+    destruct Hclause as [_ [_ He2]].
+    apply -> subst_preserves_scope_exp. exact He2.
+    eapply match_pattern_list_scope in Hm as Hmatch. 2: eassumption.
+    apply match_pattern_list_length in Hm. rewrite Hm.
     now apply scoped_list_idsubst.
-  * constructor. apply -> subst_preserves_scope_exp. apply H5.
-    erewrite match_pattern_list_length. 2: exact H.
+  * constructor.
+    rename select (match_pattern_list _ _ = Matches _) into Hm.
+    rename select (_ /\ EXP _ ⊢ e1 /\ EXP _ ⊢ e2) into Hclause.
+    destruct Hclause as [_ [He1 _]].
+    apply -> subst_preserves_scope_exp. exact He1.
+    erewrite match_pattern_list_length. 2: exact Hm.
     apply scoped_list_idsubst.
     eapply match_pattern_list_scope; eassumption.
-  * by eapply segment_to_bitstring_scope in H.
+  * rename select (segment_to_bitstring _ _ _ _ _ = Some _) into Hseg.
+    by eapply segment_to_bitstring_scope in Hseg.
   * constructor. apply -> subst_preserves_scope_exp.
     eassumption.
     rewrite Nat.add_0_r.
+    rename select (forall i, _ -> EXP _ ⊢ nth i (map snd _) _) into Hl.
     replace (length l) with
             (length (convert_to_closlist (map (fun '(x, y) => (0, x, y)) l))).
     2: {
       unfold convert_to_closlist. now do 2 rewrite length_map.
     }
     apply scoped_list_idsubst.
-    apply closlist_scope. rewrite length_map. intros.
-    specialize (H3 i H). rewrite Nat.add_0_r in *.
+    apply closlist_scope. rewrite length_map. intros i Hi.
+    specialize (Hl i Hi). rewrite Nat.add_0_r in *.
     do 2 rewrite map_map.
     remember (fun x : nat * Exp => (snd ∘ fst) (let '(x0, y) := x in (0, x0, y)))
     as F.
@@ -260,9 +275,9 @@ Proof.
     replace 0 with (F (0, ˝VNil)) by (subst;auto).
     replace (˝VNil) with (G (0, ˝VNil)) by (subst;auto).
     do 2 rewrite map_nth.
-    replace 0 with (fst (0, ˝VNil)) in H3 by (subst;auto).
-    replace (˝VNil) with (snd (0, ˝VNil)) in H3 by (subst;auto).
-    do 2 rewrite map_nth in H3.
+    replace 0 with (fst (0, ˝VNil)) in Hl by (subst;auto).
+    replace (˝VNil) with (snd (0, ˝VNil)) in Hl by (subst;auto).
+    do 2 rewrite map_nth in Hl.
     subst; cbn in *. destruct (nth i l (0, ˝ VNil)). auto.
   * constructor. apply -> subst_preserves_scope_exp.
     eassumption.
@@ -279,8 +294,10 @@ Theorem step_any_closedness_labeled : forall Fs Fs' e v k l,
 ->
   REDCLOSED v /\ FSCLOSED Fs'.
 Proof.
-  intros. induction H; auto. apply step_closedness_labeled in H. destruct H.
-  apply (IHstep_rt ). all: auto.
+  intros Fs Fs' e v k l Hsteps.
+  induction Hsteps as [fs e | fs e fs' e' fs'' e'' k l l' s Hstep Hrest IHrest Hl];
+    intros Hfs He; auto.
+  apply step_closedness_labeled in Hstep as [Hfs' He']; auto.
 Qed.
 
 (** The same for the reflexive-transitive closure. *)
@@ -288,9 +305,8 @@ Corollary step_any_non_terminal_closedness : forall F e l F' e',
    ⟨ F, e ⟩ -[ l ]->ₗ* ⟨ F', e' ⟩ -> FSCLOSED F -> REDCLOSED e
 -> REDCLOSED e' /\ FSCLOSED F'.
 Proof.
-  intros F e l F' e' H. induction H; intros. destruct H. auto.
-  apply step_closedness_labeled in H. inv H.
-  apply (step_any_closedness_labeled _ _ _ _ _ _ H2 H4 H5). all: assumption.
+  intros F e l F' e' [k Hsteps] HF He.
+  eapply step_any_closedness_labeled; eassumption.
 Qed.
 
 (** Reverse transitivity: by determinism, the remaining part of a longer
@@ -302,12 +318,13 @@ Lemma transitive_eval_rev_labeled : forall Fs Fs' e e' k1 l1,
 ->
   ⟨ Fs', e' ⟩ -[k2 , l2]->ₗ ⟨ Fs'', e'' ⟩.
 Proof.
-  intros Fs Fs' e e' k1 l1 H. induction H.
-  - intros Fs'' e'' k2 l2 H. simpl in H. apply H.
-  - intros Fs'' e''' k2 l2 H2. rewrite Nat.add_succ_l in H2.
-    inversion H2 as [|? ? ? ? ? ? ? ? ? s' Hst Hrt Heq]; subst.
-    destruct (step_determinism_labeled H Hst) as [? [? ?]]. subst.
-    eapply IHstep_rt.
+  intros Fs Fs' e e' k1 l1 Hsteps.
+  induction Hsteps as [fs e | fs e fs' e' fs'' e'' k l l' s Hstep Hrest IHrest Hl].
+  - intros Fs'' e'' k2 l2 Hsteps'. simpl in Hsteps'. apply Hsteps'.
+  - intros Fs''' e''' k2 l2 Hsteps'. rewrite Nat.add_succ_l in Hsteps'.
+    inversion Hsteps' as [|? ? ? ? ? ? ? ? ? s' Hst Hrt Heq]; subst.
+    destruct (step_determinism_labeled Hstep Hst) as [Hs [Hfs He]]. subst.
+    eapply IHrest.
     destruct s'; simpl in Heq; [inv Heq|subst]; assumption.
 Qed.
 
@@ -318,13 +335,10 @@ Lemma frame_indep_step_labeled : forall e F F' Fs e' l,
 ->
   forall Fs', ⟨ F :: Fs', e ⟩ -⌊l⌋->ₗ ⟨ F' :: Fs', e' ⟩.
 Proof.
-  intros. revert Fs'. inv H; intros.
+  intros e F F' Fs e' l Hstep Fs'. inv Hstep.
   all: try constructor; auto; subst.
-  all: try (apply cons_neq in H4; contradiction).
-  all: try (symmetry in H1; apply cons_neq in H1; contradiction).
-  all: try (symmetry in H4; apply cons_neq in H4; contradiction).
-  all: try (symmetry in H5; apply cons_neq in H5; contradiction).
-  all: try (apply cons_neq in H5; contradiction).
+  all: try (exfalso; eapply cons_neq; eassumption).
+  all: try (exfalso; eapply cons_neq; symmetry; eassumption).
 Qed.
 
 Lemma frame_indep_red_labeled : forall e F Fs e' l,
@@ -332,11 +346,10 @@ Lemma frame_indep_red_labeled : forall e F Fs e' l,
 ->
   forall Fs', ⟨ F :: Fs', e ⟩ -⌊l⌋->ₗ ⟨ Fs', e' ⟩.
 Proof.
-  intros. revert Fs'. inv H; intros.
+  intros e F Fs e' l Hstep Fs'. inv Hstep.
   all: try constructor; auto.
-  all: try (apply cons_neq in H3; contradiction).
-  all: try (apply cons_neq in H4; contradiction).
-  all: put (@length Frame : FrameStack -> nat) on H3 as H3L; simpl in H3L; lia.
+  all: try (exfalso; eapply cons_neq; eassumption).
+  all: put (@length Frame : FrameStack -> nat) on H2 as H2L; simpl in H2L; lia.
 Qed.
 
 Theorem frame_indep_core_labeled : forall k e Fs Fs' v l,
@@ -344,15 +357,15 @@ Theorem frame_indep_core_labeled : forall k e Fs Fs' v l,
 ->
   forall Fs'', ⟨ Fs ++ Fs'', e ⟩ -[k , l]->ₗ ⟨ Fs' ++ Fs'', v ⟩.
 Proof.
-  induction k; intros.
-  * inversion H. subst. constructor.
-  * inv H; inv H1.
+  induction k as [|k IHk]; intros e Fs Fs' v l Hsteps Fs''.
+  * inv Hsteps. constructor.
+  * inv Hsteps; inv H0.
     all: try now (simpl; econstructor; try constructor; auto).
-    21: { eapply IHk in H2; simpl in *. econstructor.
+    21: { eapply IHk in H1; simpl in *. econstructor.
       apply eval_step_case_not_match. auto. eassumption. reflexivity. }
-    all: try (eapply IHk in H2; simpl in *; econstructor).
+    all: try (eapply IHk in H1; simpl in *; econstructor).
     all: try constructor.
-    all: try apply H2; auto.
+    all: try apply H1; auto.
 Qed.
 
 Corollary frame_indep_nil_labeled : forall k e Fs v l,
@@ -360,7 +373,7 @@ Corollary frame_indep_nil_labeled : forall k e Fs v l,
 ->
   forall Fs', ⟨ Fs ++ Fs', e ⟩ -[k , l]->ₗ ⟨ Fs', v ⟩.
 Proof.
-  intros. eapply frame_indep_core_labeled in H. exact H.
+  intros k e Fs v l Hsteps Fs'. eapply frame_indep_core_labeled in Hsteps. exact Hsteps.
 Qed.
 
 (** Evaluating the already evaluated (value) parameters of a parameter list
@@ -370,9 +383,9 @@ Lemma params_eval_labeled :
   ⟨ FParams ident vl ((map VVal vals) ++ e :: exps) :: Fs, RValSeq [v]⟩ -[1 + 2 * length vals , []]->ₗ
   ⟨ FParams ident (vl ++ v :: vals) exps :: Fs, e⟩.
 Proof.
-  induction vals; simpl; intros.
+  induction vals as [|v' vals IHvals]; simpl; intros ident vl exps e Fs v.
   * econstructor. econstructor. constructor. simpl. auto.
-  * specialize (IHvals ident (vl ++ [v]) exps e Fs a).
+  * specialize (IHvals ident (vl ++ [v]) exps e Fs v').
     econstructor. constructor.
     econstructor. constructor.
     rewrite <- app_assoc in IHvals.
@@ -383,16 +396,16 @@ Qed.
 
 (** After evaluating the last value parameters, the result of the frame is
     created (with its side effect). *)
-Lemma params_eval_create :
+Lemma params_eval_create_labeled :
   forall vals ident vl Fs (v : Val) r eff',
   Some (r, eff') = create_result ident (vl ++ v :: vals) ->
   ⟨ FParams ident vl (map VVal vals) :: Fs, RValSeq [v]⟩ -[1 + 2 * length vals, option_cons eff' [] ]->ₗ
   ⟨ Fs, r ⟩.
 Proof.
-  induction vals; simpl; intros.
-  * econstructor. econstructor. exact H. constructor.
+  induction vals as [|v' vals IHvals]; simpl; intros ident vl Fs v r eff' Hres.
+  * econstructor. econstructor. exact Hres. constructor.
     reflexivity.
-  * specialize (IHvals ident (vl ++ [v]) Fs a). inv H.
+  * specialize (IHvals ident (vl ++ [v]) Fs v'). inv Hres.
     econstructor. constructor.
     econstructor. constructor; auto.
     rewrite <- app_assoc in IHvals.
@@ -403,38 +416,37 @@ Qed.
 
 (** A step followed by termination in `k` steps is termination in `k + 1`
     steps (with the label of the step at the front of the trace). *)
-Lemma terminates_in_k_step :
+Lemma terminates_in_k_step_labeled :
   forall fs e fs' e' k sl l, ⟨ fs, e ⟩ -⌊ l ⌋->ₗ ⟨ fs', e' ⟩ ->
   ⟨ fs', e' ⟩ sl – k ↓ ->
   ⟨ fs, e ⟩ (option_cons l sl) – S k ↓.
 Proof.
-  intros fs e fs' e' k sl l H. induction H.
+  intros fs e fs' e' k sl l Hstep. induction Hstep.
   all: econstructor; eassumption.
 Qed.
 
 (** The inductive termination relation (`LabeledTermination.v`) is
     equivalent to termination expressed with the labeled semantics. *)
-Theorem semantic_iff_termination :
+Theorem semantic_iff_termination_labeled :
   forall k e fs l, terminates_in_k_sem_labeled fs e k l <-> ⟨ fs, e ⟩ l – k ↓.
 Proof.
   split.
   {
-    revert e fs l. induction k; intros e fs l H.
-    * destruct H as [res [Hres HD]].
+    revert e fs l. induction k as [|k IHk]; intros e fs l Hsem.
+    * destruct Hsem as [res [Hres HD]].
       inversion HD; subst. now constructor.
-    * destruct H as [res [Hres HD]].
+    * destruct Hsem as [res [Hres HD]].
       inversion HD; subst.
-      assert (terminates_in_k_sem_labeled fs' e' k l0). {
+      assert (terminates_in_k_sem_labeled fs' e' k l0) as Hsem'. {
         eexists. split; eassumption.
       }
-      unfold terminates_in_k_sem_labeled in H.
-      apply IHk in H.
-      eapply terminates_in_k_step.
-      apply H0. apply H.
+      apply IHk in Hsem'.
+      eapply terminates_in_k_step_labeled.
+      apply H0. apply Hsem'.
   }
   {
-    intros. induction H.
-    all: try destruct IHterminates_in_k as [res0 [Hres0 HD]].
+    intros Hterm. induction Hterm.
+    all: try destruct IHHterm as [res0 [Hres0 HD]].
     all: try (now eexists; split;
                   [eassumption | econstructor;
                       [now constructor | eassumption | reflexivity]]).
@@ -471,22 +483,18 @@ Qed.
 
 (** Termination is preserved by reduction steps: the step count decreases,
     and the label of the step is removed from the trace. *)
-Lemma terminates_step :
+Lemma terminates_step_labeled :
   forall n fs e l, ⟨ fs, e ⟩ l – n ↓ -> forall fs' e' l', ⟨fs, e⟩ -⌊l'⌋->ₗ ⟨fs', e'⟩
 ->
   ⟨ fs', e' ⟩ (option_tail l' l) – n - 1↓.
 Proof.
-  intros. apply semantic_iff_termination in H. destruct H. destruct n.
-  * destruct H. inv H.
-    - subst. inversion H1; subst. inversion H0.
-    - subst. inversion H1; subst. inversion H0.
-  * destruct H.
-    inv H1. apply (step_determinism_labeled H0) in H3.
-    inv H3. inv H2.
-    assert (exists y, is_result y /\ ⟨ fs', e' ⟩ -[ n , l0 ]->ₗ ⟨ [], y ⟩). { 
-      eexists. eauto. }
-    apply ex_intro in H4. apply semantic_iff_termination in H1.
-    destruct s; simpl; rewrite Nat.sub_0_r; assumption.
+  intros n fs e l Hterm fs' e' l' Hstep.
+  apply semantic_iff_termination_labeled in Hterm as [res [Hres Hsteps]]. destruct n.
+  * inv Hsteps. inversion Hres; subst; inversion Hstep.
+  * inv Hsteps.
+    pose proof (step_determinism_labeled Hstep H0) as [Hs [Hfs He]]. subst.
+    apply semantic_iff_termination_labeled.
+    destruct s; simpl; rewrite Nat.sub_0_r; eexists; eauto.
 Qed.
 
 (** The same for multiple steps (`term_step_term_labeled` states it with
@@ -497,15 +505,12 @@ Lemma term_step_term_no_skip :
 ->
   ⟨ fs', e' ⟩ l2 – n - k ↓.
 Proof.
-  induction k; intros; inversion H0; subst; auto.
+  induction k as [|k IHk]; intros n fs e l1 l2 Hterm fs' e' Hsteps;
+    inversion Hsteps; subst; auto.
   * rewrite Nat.sub_0_r. auto.
-  * replace (n - S k) with ((n - 1) - k) by lia. destruct s.
-    - eapply terminates_step with (n := n) (l' := Some s) in H2.
-      2: exact H.
-      eapply IHk in H3. exact H3. exact H2.
-    - eapply terminates_step with (n := n) (l' := None) in H2.
-      2: exact H.
-      eapply IHk in H3. exact H3. exact H2.
+  * replace (n - S k) with ((n - 1) - k) by lia.
+    eapply terminates_step_labeled in H0; [|exact Hterm].
+    eapply IHk; [|exact H1]. destruct s; exact H0.
 Qed.
 
 Lemma term_step_term_labeled :
@@ -514,17 +519,17 @@ Lemma term_step_term_labeled :
 ->
   ⟨ fs', e' ⟩ skipn (length l1) l – n - k ↓.
 Proof.
-  induction k; intros; inversion H0; subst; auto.
+  induction k as [|k IHk]; intros n fs e l l1 Hterm fs' e' Hsteps;
+    inversion Hsteps; subst; auto.
   * rewrite Nat.sub_0_r. auto.
-  * replace (n - S k) with ((n - 1) - k) by lia. destruct s.
-    - eapply terminates_step with (n := n) (l' := Some s) in H2.
-      2: exact H.
-      eapply IHk in H3. 2: exact H2. destruct l eqn:l'; simpl in *.
-      + rewrite drop_nil in H3. exact H3.
-      + exact H3.
-    - eapply terminates_step with (n := n) (l' := None) in H2.
-      2: exact H.
-      eapply IHk in H3. exact H3. exact H2.
+  * replace (n - S k) with ((n - 1) - k) by lia.
+    eapply terminates_step_labeled in H0; [|exact Hterm].
+    eapply IHk in H1; [|exact H0].
+    destruct s; simpl in *.
+    - destruct l; simpl in *.
+      + by rewrite drop_nil in H1.
+      + exact H1.
+    - exact H1.
 Qed.
 
 (** Conversely, an evaluation followed by termination is termination (with the
@@ -535,9 +540,10 @@ Lemma step_term_term_labeled :
 ->
   ⟨ fs, e ⟩ l1 ++ l2 – n ↓.
 Proof.
-  intros. apply semantic_iff_termination.
-  apply semantic_iff_termination in H0. destruct H0, H0.
-  pose proof (transitive_eval_labeled _ H _ H2). replace (k+(n-k)) with n in H3 by lia.
+  intros k n fs e fs' e' l1 l2 Hsteps Hterm Hle. apply semantic_iff_termination_labeled.
+  apply semantic_iff_termination_labeled in Hterm as [res [Hres Hsteps']].
+  pose proof (transitive_eval_labeled _ Hsteps _ Hsteps') as Hall.
+  replace (k + (n - k)) with n in Hall by lia.
   eexists. eauto.
 Qed.
 
@@ -547,9 +553,9 @@ Lemma step_term_term_plus_labeled :
 ->
   ⟨ fs, e ⟩ l1 ++ l2 – k + k2 ↓.
 Proof.
-  intros. apply semantic_iff_termination.
-  apply semantic_iff_termination in H0. destruct H0, H0.
-  pose proof (transitive_eval_labeled _ H _ H1).
+  intros k k2 fs e fs' e' l1 l2 Hsteps Hterm. apply semantic_iff_termination_labeled.
+  apply semantic_iff_termination_labeled in Hterm as [res [Hres Hsteps']].
+  pose proof (transitive_eval_labeled _ Hsteps _ Hsteps') as Hall.
   eexists. eauto.
 Qed.
 
@@ -561,14 +567,14 @@ Lemma create_result_is_not_box :
   is_result r \/
   (exists e, r = RExp e).
 Proof.
-  destruct ident; intros; simpl in *; try invSome; auto.
+  destruct ident; intros vl r eff' Hres; simpl in *; try invSome; auto.
   1: destruct construct_bitstring; invSome.
   3: destruct m, f; try destruct l; try destruct l0; try invSome.
   all: try now (do 2 constructor).
-  * symmetry in H; eapply eval_is_result in H; auto.
-  * symmetry in H. apply primop_eval_is_exception in H as [? ?].
-    subst. left. destruct x as [[? ?] ?]; auto.
-  * inv H. destruct v; try invSome; try now (do 2 constructor).
+  * symmetry in Hres; eapply eval_is_result in Hres; auto.
+  * symmetry in Hres. apply primop_eval_is_exception in Hres as [exc ->].
+    left. destruct exc as [[? ?] ?]; auto.
+  * inv Hres. destruct v; try invSome; try now (do 2 constructor).
     break_match_hyp; invSome.
     - right. eexists. reflexivity.
     - left. constructor.
@@ -591,13 +597,13 @@ Lemma Private_params_exp_eval :
   ⟨ FParams ident vl exps :: Fs, e⟩ -[k , l]->ₗ
   ⟨ Fs, res ⟩ /\ k <= n.
 Proof.
-  induction exps; intros.
-  * apply H0 in H as H'. 2: lia.
+  induction exps as [|e' exps IHexps]; intros ident vl Fs e n l Hterm IH.
+  * apply IH in Hterm as H'. 2: lia.
     destruct H' as [res [k [ll [Hres [Hd Hlt]]]]].
     eapply frame_indep_nil_labeled in Hd.
 (*    specialize (H1 _ _ _ _ _ Hd).
     eapply H1 in H. *)
-    eapply term_step_term_labeled in H. 2: exact Hd. simpl in *.
+    eapply term_step_term_labeled in Hterm. 2: exact Hd. simpl in *.
     inv Hres.
     - do 3 eexists. split. 2: split.
       2: {
@@ -606,9 +612,10 @@ Proof.
         reflexivity.
       }
       auto.
-      inv H. lia.
-    - destruct vs. 2: destruct vs. 1, 3: inv H. (* vs is a singleton *)
-      inv H. destruct (create_result_is_not_box ident (vl ++ [v]) res l0); auto.
+      inv Hterm. lia.
+    - destruct vs. 2: destruct vs. 1, 3: inv Hterm. (* vs is a singleton *)
+      inv Hterm.
+      destruct (create_result_is_not_box ident (vl ++ [v]) res l0) as [Hres' | [e'' ->]]; auto.
       + do 3 eexists. split. 2: split.
         2: {
           eapply transitive_eval_labeled. exact Hd.
@@ -618,10 +625,10 @@ Proof.
         auto.
         lia.
       (* if create_result was a function application: *)
-      + inv H. apply H0 in H8 as H8'.
-        destruct H8' as [res2 [k2 [l2 [Hres2 [Hd2 Hlt2]]]]]. 2: lia.
+      + apply IH in H6 as H6'.
+        destruct H6' as [res2 [k2 [l2 [Hres2 [Hd2 Hlt2]]]]]. 2: lia.
         eapply frame_indep_nil_labeled in Hd2.
-        eapply term_step_term_labeled in H8. 2: exact Hd2.
+        eapply term_step_term_labeled in H6. 2: exact Hd2.
         do 3 eexists. split. 2: split.
         2: {
           eapply transitive_eval_labeled. exact Hd.
@@ -631,10 +638,10 @@ Proof.
         auto.
         lia.
   * (* same as above *)
-    apply H0 in H as H'. 2: lia.
+    apply IH in Hterm as H'. 2: lia.
     destruct H' as [res [k [ll [Hres [Hd Hlt]]]]].
     eapply frame_indep_nil_labeled in Hd.
-    eapply term_step_term_labeled in H. 2: exact Hd. simpl in *.
+    eapply term_step_term_labeled in Hterm. 2: exact Hd. simpl in *.
     inv Hres.
     - do 3 eexists. split. 2: split.
       2: {
@@ -643,12 +650,12 @@ Proof.
         reflexivity.
       }
       auto.
-      inv H. lia.
+      inv Hterm. lia.
     (* up to this point*)
-    - destruct vs. 2: destruct vs. 1, 3: inv H.
-      inv H. apply IHexps in H8 as [res2 [k2 [l2 [Hres2 [Hd2 Hlt2]]]]].
+    - destruct vs. 2: destruct vs. 1, 3: inv Hterm.
+      inv Hterm. apply IHexps in H6 as [res2 [k2 [l2 [Hres2 [Hd2 Hlt2]]]]].
       2: {
-        intros. eapply H0. lia. eassumption.
+        intros m Hm Fs' e0 ll0 Hterm'. eapply IH. lia. eassumption.
       }
       do 3 eexists. split. 2: split.
       2: {
@@ -670,9 +677,9 @@ Proposition prefix_drop : forall {A} (l0 l1 : list A) ,
               l2 = drop (length l0) l1 ->
               l1 = l0 ++ l2 .
 Proof.
-  induction l0; intros; subst.
+  induction l0 as [|x l0 IHl0]; intros l1 Hpref l2 ->.
   - simpl. rewrite drop_0. reflexivity.
-  - inv H. simpl. rewrite drop_app_length.
+  - inv Hpref. simpl. rewrite drop_app_length.
     reflexivity.
 Qed.
 
@@ -689,12 +696,12 @@ Lemma Private_params_exp_eval_empty :
   ⟨ [FParams ident vl exps], e⟩ -[k , l']->ₗ
   ⟨ [], res ⟩ /\ k <= n /\ l' `prefix_of` l.
 Proof.
-  induction exps; intros.
-  * apply H0 in H as H'. 2: lia.
+  induction exps as [|e' exps IHexps]; intros ident vl Fs e n l Hterm IH.
+  * apply IH in Hterm as H'. 2: lia.
     destruct H' as [res [k [l' [Hres [Hd [Hlt Hpref]]]]]].
     eapply frame_indep_nil_labeled in Hd as Hlia.
     eapply frame_indep_nil_labeled in Hd.
-    eapply term_step_term_labeled in H as Hlia2. 2: exact Hlia. simpl in *.
+    eapply term_step_term_labeled in Hterm as Hlia2. 2: exact Hlia. simpl in *.
     inv Hres.
     - do 3 eexists. split. 2: split. 3: split.
       2: {
@@ -706,7 +713,8 @@ Proof.
       inv Hlia2. lia.
       rewrite app_nil_r. assumption.
     - destruct vs. 2: destruct vs. 1, 3: inv Hlia2. (* vs is a singleton *)
-      inv Hlia2. destruct (create_result_is_not_box ident (vl ++ [v]) res l0).
+      inv Hlia2.
+      destruct (create_result_is_not_box ident (vl ++ [v]) res l0) as [Hres' | [e'' ->]].
       + auto.
       + do 3 eexists. split. 2: split. 3: split.
         2: {
@@ -718,15 +726,15 @@ Proof.
         lia.
         unfold option_cons in *.
         destruct l0. 2: rewrite app_nil_r; assumption.
-        rewrite (prefix_drop _ _ Hpref _ H6).
+        rewrite (prefix_drop _ _ Hpref _ H4).
         rewrite (cons_middle s l' ls). rewrite app_assoc.
         apply prefix_app_r. auto.
       (* if create_result was a function application: *)
-      + inv H1. apply H0 in H8 as H8'. 2: lia.
-        destruct H8' as [res2 [k2 [l2 [Hres2 [Hd2 [Hlt2 Hpref2]]]]]].
+      + apply IH in H6 as H6'. 2: lia.
+        destruct H6' as [res2 [k2 [l2 [Hres2 [Hd2 [Hlt2 Hpref2]]]]]].
         eapply frame_indep_nil_labeled in Hd2 as Hlia3.
         eapply frame_indep_nil_labeled in Hd2.
-        eapply term_step_term_labeled in H8. 2: exact Hlia3.
+        eapply term_step_term_labeled in H6. 2: exact Hlia3.
         do 3 eexists. split. 2: split. 3: split.
         2: {
           eapply transitive_eval_labeled. exact Hd.
@@ -736,7 +744,7 @@ Proof.
         auto.
         lia. subst.
         unfold option_cons in *.
-        destruct l0; rewrite (prefix_drop _ _ Hpref _ H6).
+        destruct l0; rewrite (prefix_drop _ _ Hpref _ H4).
         ** do 2 rewrite cons_middle.
            apply prefix_app.
            apply prefix_app.
@@ -744,11 +752,11 @@ Proof.
         ** apply prefix_app.
            assumption.
   * (* same as above *)
-    apply H0 in H as H'. 2: lia.
+    apply IH in Hterm as H'. 2: lia.
     destruct H' as [res [k [l' [Hres [Hd Hlt]]]]].
     eapply frame_indep_nil_labeled in Hd as Hlia.
     eapply frame_indep_nil_labeled in Hd.
-    eapply term_step_term_labeled in H as Hlia2. 2: exact Hlia. simpl in *.
+    eapply term_step_term_labeled in Hterm as Hlia2. 2: exact Hlia. simpl in *.
     inv Hres.
     - do 3 eexists. split. 2: split. 3: split.
       2: {
@@ -764,9 +772,9 @@ Proof.
     (* up to this point*)
     - destruct vs. 2: destruct vs. 1, 3: inv Hlia2.
       inv Hlia2.
-      apply IHexps in H8 as [res2 [k2 [l2 [Hres2 [Hd2 Hlt2]]]]]; auto.
+      apply IHexps in H6 as [res2 [k2 [l2 [Hres2 [Hd2 Hlt2]]]]]; auto.
       2: {
-        intros. eapply H0. lia. eassumption.
+        intros m Hm Fs' e0 l0 Hterm'. eapply IH. lia. eassumption.
       }
       do 3 eexists. split. 2: split. 3: split.
       2: {
@@ -778,10 +786,10 @@ Proof.
       auto.
       lia.
       auto.
-      destruct Hlt2. destruct Hlt.
-      rewrite (prefix_drop _ _ H4 _ eq_refl).
+      destruct Hlt2 as [Hk2 Hpref2]. destruct Hlt as [Hk Hpref].
+      rewrite (prefix_drop _ _ Hpref _ eq_refl).
       apply prefix_app.
-      rewrite (prefix_drop _ _ H2 _ eq_refl).
+      rewrite (prefix_drop _ _ Hpref2 _ eq_refl).
       apply prefix_app_r.
       by auto.
 Qed.
@@ -808,7 +816,7 @@ Proof.
   * inv HD.
     - (* matching first pattern *)
       apply IH in H6 as HH. 2: lia. destruct HH as [i [li [Hdgr [Hlt Hprefi]]]].
-      apply semantic_iff_termination in Hdgr as [gr [Hgr Hdgr]]. (* guard result *)
+      apply semantic_iff_termination_labeled in Hdgr as [gr [Hgr Hdgr]]. (* guard result *)
       eapply frame_indep_nil_labeled in Hdgr as Hlia.
       eapply frame_indep_nil_labeled in Hdgr.
       eapply term_step_term_labeled in H6.
@@ -823,15 +831,15 @@ Proof.
         ** (* guard is true *)
            apply IH in H7 as HH. 2: lia.
            destruct HH as [j [lj [Hdcl [Hlt2 Hprefj]]]].
-           apply semantic_iff_termination in Hdcl as [clr [Hclr Hdcl]]. (* clause result *)
+           apply semantic_iff_termination_labeled in Hdcl as [clr [Hclr Hdcl]]. (* clause result *)
            eapply frame_indep_nil_labeled in Hdcl. simpl in *.
            assert (⟨ [FCase2 vs e2.[list_subst vs' idsubst] l], RValSeq [VLit "true"%string] ⟩ -[1 , []]->ₗ
-           ⟨ [], e2.[list_subst vs' idsubst] ⟩). {
+           ⟨ [], e2.[list_subst vs' idsubst] ⟩) as Htrue. {
              econstructor. constructor. constructor.
              reflexivity.
            }
-           epose proof (transitive_eval_labeled _ Hdgr _ H).
-           epose proof (transitive_eval_labeled _ H0 _ Hdcl).
+           epose proof (transitive_eval_labeled _ Hdgr _ Htrue) as Hguard.
+           epose proof (transitive_eval_labeled _ Hguard _ Hdcl) as Hclause.
            exists clr, (1 + (i + 1 + j)). eexists. split; auto.
            split. 2: split. 2: lia.
            econstructor. apply eval_step_case_match; eassumption.
@@ -850,7 +858,7 @@ Proof.
     - (* not matching first pattern *)
       apply IHl in H6 as [res [j [Hres [HD [Htl [Hlt Hpref]]]]]]; auto.
       2: {
-        intros. eapply IH. lia. exact H0.
+        intros m Hm Fs' e lss Hterm'. eapply IH. lia. exact Hterm'.
       }
       exists res, (1 + j). eexists. split. 2: split. auto. 2: split. 2: lia.
       econstructor. now apply eval_step_case_not_match. exact Htl.
@@ -864,117 +872,112 @@ Theorem term_empty_labeled : forall x Fs (e : Exp) (l : SideEffectList),
   ⟨ Fs, e ⟩ l – x ↓ ->
   exists k l', ⟨ [], e ⟩ l' – k ↓ /\ k <= x /\ l' `prefix_of` l.
 Proof.
-  induction x using Wf_nat.lt_wf_ind; intros; inv H0.
+  induction x as [x IH] using Wf_nat.lt_wf_ind; intros Fs e l Hterm.
+  (* the induction hypothesis in the form required by
+     Private_params_exp_eval_empty *)
+  assert (IHres : forall m, m < x -> forall Fs' (e' : Exp) l', ⟨ Fs', e' ⟩ l' – m ↓ ->
+    exists res k l'', is_result res /\ ⟨ [], e' ⟩ -[ k , l'' ]->ₗ ⟨ [], res ⟩ /\
+      k <= m /\ l'' `prefix_of` l'). {
+    intros m Hm Fs' e' l' Hterm'.
+    apply IH in Hterm' as [j [l'' [HD [Hj Hpref]]]]; auto.
+    apply semantic_iff_termination_labeled in HD as [res [Hres Hr]].
+    by do 3 eexists.
+  }
+  inv Hterm; try rename select (⟨ _, _ ⟩ _ – _ ↓) into Hrest.
   * do 2 eexists. split. constructor; auto. constructor. auto. split.
     lia. apply prefix_nil.
   * destruct el. (* tricks to avoid RBox *)
     - do 2 eexists. split. constructor.
-      epose proof (cool_params_0 [] IValues [] _ None []). simpl in H0.
-      eapply H0.
-      congruence. reflexivity. do 2 constructor. auto. inv H3. split. lia.
+      epose proof (cool_params_0 [] IValues [] _ None []) as Hcool. simpl in Hcool.
+      eapply Hcool.
+      congruence. reflexivity. do 2 constructor. auto. inv Hrest. split. lia.
       apply prefix_nil.
-    - inv H3. destruct_scopes.
-      eapply Private_params_exp_eval_empty in H9 as HH2; auto.
-      2: {
-        intros. epose proof (H m ltac:(slia) Fs0 e0 _ H1) as [j [l' [HD [Hj Hpref]]]].
-        apply semantic_iff_termination in HD as [res [Hres Hr]].
-        do 3 eexists. split. 2: split. 3: split. all: eassumption.
-      }
+    - inv Hrest. destruct_scopes.
+      eapply Private_params_exp_eval_empty in H7 as HH2; auto.
+      2: { intros m Hm. apply IHres. lia. }
       destruct HH2 as [res [k [l' [Hres [Hd [Hlt Hpref]]]]]].
       do 2 eexists. split. do 2 constructor. congruence.
-      eapply semantic_iff_termination. eexists.
+      eapply semantic_iff_termination_labeled. eexists.
       split. 2: exact Hd. auto. split. lia. assumption.
   * destruct el. (* proof is same as above, tricks to avoid RBox *)
     - do 2 eexists. split. constructor.
-      epose proof (cool_params_0 [] ITuple [] _ None []). simpl in H0.
-      eapply H0.
-      congruence. reflexivity. do 4 constructor; auto. intros. inv H3.
+      epose proof (cool_params_0 [] ITuple [] _ None []) as Hcool. simpl in Hcool.
+      eapply Hcool.
+      congruence. reflexivity. do 4 constructor; auto. intros. inv Hrest.
       split. lia. apply prefix_nil.
-    - inv H3. destruct_scopes.
-      eapply Private_params_exp_eval_empty in H9 as HH2; auto.
-      2: {
-        intros. epose proof (H m ltac:(slia) Fs0 e0 _ H1) as [j [l' [HD [Hj Hpref]]]].
-        apply semantic_iff_termination in HD as [res [Hres Hr]].
-        do 3 eexists. split. 2: split. 3: split. all: eassumption.
-      }
+    - inv Hrest. destruct_scopes.
+      eapply Private_params_exp_eval_empty in H7 as HH2; auto.
+      2: { intros m Hm. apply IHres. lia. }
       destruct HH2 as [res [k [l' [Hres [Hd [Hlt Hpref]]]]]].
       do 2 eexists. split. do 2 constructor. congruence.
-      eapply semantic_iff_termination. eexists.
+      eapply semantic_iff_termination_labeled. eexists.
       split. 2: exact Hd. auto. split. lia. assumption.
   * destruct el. (* proof is same as above, tricks to avoid RBox *)
     - do 2 eexists. split. constructor.
-      epose proof (cool_params_0 [] IBin [] _ None []). simpl in H0.
-      eapply H0.
-      congruence. reflexivity. do 4 constructor; auto. intros. inv H3.
+      epose proof (cool_params_0 [] IBin [] _ None []) as Hcool. simpl in Hcool.
+      eapply Hcool.
+      congruence. reflexivity. do 4 constructor; auto. intros. inv Hrest.
       split. lia. apply prefix_nil.
-    - inv H3. destruct_scopes.
-      eapply Private_params_exp_eval_empty in H9 as HH2; auto.
-      2: {
-        intros. epose proof (H m ltac:(slia) Fs0 e0 _ H1) as [j [l' [HD [Hj Hpref]]]].
-        apply semantic_iff_termination in HD as [res [Hres Hr]].
-        do 3 eexists. split. 2: split. 3: split. all: eassumption.
-      }
+    - inv Hrest. destruct_scopes.
+      eapply Private_params_exp_eval_empty in H7 as HH2; auto.
+      2: { intros m Hm. apply IHres. lia. }
       destruct HH2 as [res [k [l' [Hres [Hd [Hlt Hpref]]]]]].
       do 2 eexists. split. do 2 constructor. congruence.
-      eapply semantic_iff_termination. eexists.
+      eapply semantic_iff_termination_labeled. eexists.
       split. 2: exact Hd. auto. split. lia. assumption.
   * do 2 eexists. split. do 5 constructor; slia. split. lia. apply prefix_nil.
   * destruct_scopes.
-    eapply Private_params_exp_eval_empty in H3 as HH2; auto.
-    2: {
-      intros. epose proof (H m ltac:(slia) Fs0 e _ H1) as [j [l' [HD [Hj Hpref]]]].
-      apply semantic_iff_termination in HD as [res [Hres Hr]].
-      do 3 eexists. split. 2: split. 3: split. all: eassumption.
-    }
+    eapply Private_params_exp_eval_empty in Hrest as HH2; auto.
     destruct HH2 as [res [k0 [l' [Hres [Hd [Hlt Hpref]]]]]].
     do 2 eexists. split. constructor.
-    eapply semantic_iff_termination. eexists.
+    eapply semantic_iff_termination_labeled. eexists.
     split. 2: exact Hd. auto. split. lia. assumption.
   * (* Call is trickier, because first the module, then the function
        expression has to be evaluated *)
-    destruct_scopes. apply H in H3 as HD1; auto.
+    destruct_scopes. apply IH in Hrest as HD1; auto.
     destruct HD1 as [k1 [l1 [D1 [Hlia1 Hpref]]]].
-    apply semantic_iff_termination in D1 as [res1 [Hres1 Hr1]].
+    apply semantic_iff_termination_labeled in D1 as [res1 [Hres1 Hr1]].
     eapply frame_indep_nil_labeled in Hr1 as Hr1'.
     eapply frame_indep_nil_labeled in Hr1.
-    eapply term_step_term_labeled in H3.
+    eapply term_step_term_labeled in Hrest.
     2: exact Hr1. simpl in *.
     inv Hres1.
     (* moduleexp Exception *)
-    - inv H3. do 2 eexists. split. constructor.
+    - inv Hrest. do 2 eexists. split. constructor.
       eapply step_term_term_plus_labeled. exact Hr1'. constructor.
       congruence. constructor. constructor; auto. split. lia.
       rewrite app_nil_r. assumption.
     (* moduleexp Value *)
-    - inv H3.
-      apply H in H6 as HD2; auto. 2: lia.
+    - inv Hrest.
+      apply IH in H4 as HD2; auto. 2: lia.
       destruct HD2 as [k2 [l2 [D2 [Hlia2 Hpref2]]]].
-      apply semantic_iff_termination in D2 as [res2 [Hres2 Hr2]].
+      apply semantic_iff_termination_labeled in D2 as [res2 [Hres2 Hr2]].
       eapply frame_indep_nil_labeled in Hr2 as Hr2'.
       eapply frame_indep_nil_labeled in Hr2.
-      eapply term_step_term_labeled in H6.
+      eapply term_step_term_labeled in H4.
       2: exact Hr2. simpl in *.
       inv Hres2.
       (* funexp exception *)
-      + inv H6. do 2 eexists. split. constructor.
+      + inv H4. do 2 eexists. split. constructor.
         eapply step_term_term_plus_labeled. exact Hr1'. constructor.
         eapply step_term_term_plus_labeled. exact Hr2'. constructor.
         congruence. constructor. constructor; auto. split. lia.
-        rewrite app_nil_r. destruct Hpref2. symmetry in H0.
-        epose proof (prefix_drop l1 l Hpref (l2 ++ x) H0).
-        rewrite H1. apply prefix_app. rewrite <- app_nil_r at 1.
+        rewrite app_nil_r. destruct Hpref2 as [l3 Heq2]. symmetry in Heq2.
+        epose proof (prefix_drop l1 l Hpref (l2 ++ l3) Heq2) as Hl.
+        rewrite Hl. apply prefix_app. rewrite <- app_nil_r at 1.
         apply prefix_app. apply prefix_nil.
       (* moduleexp value *)
-      + inv H6. destruct el. (* tricks to avoid RBox *)
-        ** inv H5. do 2 eexists. split.
+      + inv H4. destruct el. (* tricks to avoid RBox *)
+        ** inv H6. rename H4 into Hcreate, H2 into Htrace.
+           do 2 eexists. split.
            constructor.
            eapply step_term_term_plus_labeled. exact Hr1'. constructor.
            eapply step_term_term_plus_labeled. exact Hr2'. constructor.
-           epose proof (cool_params_0 [] (ICall v f0) [] _ l0 []). simpl in H0.
-           apply H0.
-           congruence. exact H6.
+           epose proof (cool_params_0 [] (ICall v f0) [] _ l0 []) as Hcool. simpl in Hcool.
+           apply Hcool.
+           congruence. exact Hcreate.
            (* here is this different from the previous *)
-           simpl in H6.
+           simpl in Hcreate.
            destruct v, f0; try destruct l; try destruct l0; try destruct l3; try invSome; try constructor; auto.
            all: try (constructor; constructor; apply indexed_to_forall);
              try (constructor; [|constructor]; auto).
@@ -992,32 +995,28 @@ Proof.
               ++ eapply eval_is_result; eauto.
               ++ invSome.
                  eapply exception_is_result.
-           -- split. lia. destruct l0; simpl in H3; simpl.
-              ++ destruct Hpref2. rewrite H0 in H3.
-                 symmetry in H0.
-                 epose proof (prefix_drop _ _ Hpref _ H0). rewrite H1.
+           -- split. lia. destruct l0; simpl in Htrace; simpl.
+              ++ destruct Hpref2 as [l3 Heq2]. rewrite Heq2 in Htrace.
+                 symmetry in Heq2.
+                 epose proof (prefix_drop _ _ Hpref _ Heq2) as Hl. rewrite Hl.
                  apply prefix_app. apply prefix_app.
-                 rewrite drop_app_length in H3.
-                 rewrite <- H3.
+                 rewrite drop_app_length in Htrace.
+                 rewrite <- Htrace.
                  apply prefix_cons. apply prefix_nil.
-              ++ destruct Hpref2. rewrite H0 in H3.
-                 symmetry in H0.
-                 epose proof (prefix_drop _ _ Hpref _ H0). rewrite H1.
+              ++ destruct Hpref2 as [l3 Heq2]. rewrite Heq2 in Htrace.
+                 symmetry in Heq2.
+                 epose proof (prefix_drop _ _ Hpref _ Heq2) as Hl. rewrite Hl.
                  apply prefix_app. apply prefix_app. apply prefix_nil.
-        ** inv H5.
-           eapply Private_params_exp_eval_empty in H11 as HD3; auto.
-           2: {
-             intros. epose proof (H m0 ltac:(slia) Fs0 e0 _ H1) as [j [ls [HD [Hj Hpref3]]]].
-             apply semantic_iff_termination in HD as [res [Hres Hr]].
-             do 3 eexists. split. 2: split. 3: split. all: eassumption.
-           }
+        ** inv H6.
+           eapply Private_params_exp_eval_empty in H10 as HD3; auto.
+           2: { intros m' Hm. apply IHres. lia. }
            destruct HD3 as [res3 [k3 [l3 [Hres3 [Hd3 [Hlt3 Hpref3]]]]]].
            do 2 eexists. split. 2: split.
            constructor.
            eapply step_term_term_plus_labeled. exact Hr1'. constructor.
            eapply step_term_term_plus_labeled. exact Hr2'. constructor.
            constructor. congruence.
-           eapply semantic_iff_termination. eexists.
+           eapply semantic_iff_termination_labeled. eexists.
            split. 2: exact Hd3. auto. lia.
            destruct Hpref. subst.
            apply prefix_app. rewrite drop_app_length in *.
@@ -1027,39 +1026,35 @@ Proof.
            rewrite app_nil_end_deprecated at 1.
            apply prefix_app. apply prefix_nil.
   * destruct el. (* tricks to avoid RBox *)
-    - inv H3. do 2 eexists. split. constructor. eapply cool_params_0.
+    - inv Hrest. do 2 eexists. split. constructor. eapply cool_params_0.
       congruence. eassumption.
       (* here is this different from the previous *)
-      simpl. constructor. 2: split. 2: lia. cbn in H5.
+      simpl. constructor. 2: split. 2: lia. cbn in H3.
       destruct (primop_eval f []) eqn: pe. 2: invSome.
-      destruct p. inv H5. eapply primop_eval_is_exception with (f:=f) in pe as []. subst. destruct x as [[] ?]. eauto.
+      destruct p. inv H3. eapply primop_eval_is_exception with (f:=f) in pe as []. subst. destruct x as [[] ?]. eauto.
       destruct l0; simpl.
-      + assert (s :: ls = [s] ++ ls). {
+      + assert (s :: ls = [s] ++ ls) as Hcons. {
                 simpl. reflexivity.
                }
-        rewrite H0.
+        rewrite Hcons.
         rewrite app_nil_end_deprecated at 1.
         apply prefix_app. apply prefix_nil.
       + apply prefix_nil.
-    - inv H3. destruct_scopes.
-      eapply Private_params_exp_eval_empty in H9 as HH2; auto.
-      2: {
-        intros. epose proof (H m ltac:(slia) Fs0 e0 _ H1) as [j [l1 [HD [Hj Hpref]]]].
-        apply semantic_iff_termination in HD as [res [Hres Hr]].
-        do 3 eexists. split. 2: split. 3: split. all: eassumption.
-      }
+    - inv Hrest. destruct_scopes.
+      eapply Private_params_exp_eval_empty in H7 as HH2; auto.
+      2: { intros m Hm. apply IHres. lia. }
       destruct HH2 as [res [k [l1 [Hres [Hd [Hlt Hpref]]]]]].
       do 2 eexists. split. do 2 constructor. congruence.
-      eapply semantic_iff_termination. eexists.
+      eapply semantic_iff_termination_labeled. eexists.
       split. 2: exact Hd. auto. split. lia. assumption.
   (* application is harder, because first, the function parameter needs
      to be evaluated, then we do a case separation, whether l = [].
      Everytime an exception occurs, that needs to be propagated -> hence
      the number of case separations. *)
-  * apply H in H3 as H3'. destruct H3' as [j [l1 [Hj [Hlt1 Hpref]]]]. 2: lia.
-    apply semantic_iff_termination in Hj as [res [Hres Hr]].
+  * apply IH in Hrest as Hrest'. destruct Hrest' as [j [l1 [Hj [Hlt1 Hpref]]]]. 2: lia.
+    apply semantic_iff_termination_labeled in Hj as [res [Hres Hr]].
     eapply frame_indep_nil_labeled in Hr as Hlia1.
-    eapply frame_indep_nil_labeled in Hr. eapply term_step_term_labeled in H3.
+    eapply frame_indep_nil_labeled in Hr. eapply term_step_term_labeled in Hrest.
     2: exact Hlia1. simpl in *.
     destruct l0. (* tricks to avoid RBox *)
     - inv Hres. (* exception result? *)
@@ -1067,11 +1062,10 @@ Proof.
         eapply step_term_term_labeled. simpl. exact Hr. 2: lia.
         replace (S j - j) with 1 by lia.
         constructor. reflexivity. constructor. auto.
-        inv H3. split. lia.
+        inv Hrest. split. lia.
         rewrite app_nil_r. assumption.
-      + 
-        inv H3. inv H5.
-        destruct (create_result_is_not_box (IApp v) [] res l0).
+      + inv Hrest. inv H3. rename H2 into Htrace.
+        destruct (create_result_is_not_box (IApp v) [] res l0) as [Hres | [e' ->]].
         ** assumption.
         ** exists (3 + j). eexists. split. constructor.
            eapply step_term_term_labeled. exact Hr. 2: lia.
@@ -1080,78 +1074,72 @@ Proof.
            now constructor.
            split. lia.
            destruct Hpref. subst. apply prefix_app.
-           rewrite drop_app_length in H3. rewrite <- H3.
+           rewrite drop_app_length in Htrace. rewrite <- Htrace.
            destruct l0; simpl.
-           assert (s :: ls = [s] ++ ls). {
+           assert (s :: ls = [s] ++ ls) as Hcons. {
              simpl. reflexivity.
-           } rewrite H1. rewrite <- app_nil_r at 1.
+           } rewrite Hcons. rewrite <- app_nil_r at 1.
            apply prefix_app. apply prefix_nil.
            apply prefix_nil.
-        ** inv H0. apply H in H9 as H9'. 2: lia.
-           destruct H9' as [i [l2 [Hd2 [Hlt2 Hpref2]]]].
+        ** apply IH in H8 as H8'. 2: lia.
+           destruct H8' as [i [l2 [Hd2 [Hlt2 Hpref2]]]].
            exists (1 + (j + 2 + i)). eexists. split. constructor.
            eapply step_term_term_labeled. exact Hr. 2: lia.
            replace (j + 2 + i - j) with (2 + i) by lia.
            constructor. econstructor. congruence. eassumption. exact Hd2.
-           split. lia. destruct Hpref. subst. rewrite drop_app_length in H3.
-           apply prefix_app. destruct Hpref2. destruct l0; simpl in *.
-           assert (s :: l2 = [s] ++ l2). {
+           split. lia. destruct Hpref. subst. rewrite drop_app_length in Htrace.
+           apply prefix_app. destruct Hpref2 as [l3 Heq2]. destruct l0; simpl in *.
+           assert (s :: l2 = [s] ++ l2) as Hcons. {
              simpl. reflexivity.
-           } rewrite <- H3. rewrite H0. rewrite app_comm_cons. repeat rewrite H1.
+           } rewrite <- Htrace. rewrite Heq2. rewrite app_comm_cons. repeat rewrite Hcons.
            rewrite <- app_nil_r at 1. apply prefix_app. apply prefix_nil.
-           rewrite <- H3. rewrite H0.
+           rewrite <- Htrace. rewrite Heq2.
            rewrite <- app_nil_r at 1. apply prefix_app. apply prefix_nil.
     - inv Hres.
       + exists (2 + j). eexists. split. constructor.
         eapply step_term_term_labeled. exact Hr. 2: lia.
         replace (S j - j) with 1 by lia.
         constructor. reflexivity. constructor. auto.
-        inv H3. split. lia. rewrite app_nil_r. assumption.
-      + inv H3. inv H5. destruct_scopes.
-        eapply Private_params_exp_eval_empty in H10 as HH2; auto.
-        2: {
-          intros. epose proof (H m ltac:(slia) Fs0 e1 _ H1) 
-            as [i [l3 [Hd2 [Hi Hpref2]]]].
-          apply semantic_iff_termination in Hd2
-             as [res2 [Hres2 Hr2]].
-          do 3 eexists. split. 2: split. 3: split. all: eassumption.
-        }
+        inv Hrest. split. lia. rewrite app_nil_r. assumption.
+      + inv Hrest. inv H3. destruct_scopes.
+        eapply Private_params_exp_eval_empty in H9 as HH2; auto.
+        2: { intros m Hm. apply IHres. lia. }
         destruct HH2 as [res2 [i [l2 [Hres2 [Hd2 [Hlt2 Hpref2]]]]]].
-        assert (⟨ [FApp1 (e :: l0)], RValSeq [v]⟩ -[2 , []]->ₗ ⟨ [FParams (IApp v) [] l0], e ⟩). {
+        assert (⟨ [FApp1 (e :: l0)], RValSeq [v]⟩ -[2 , []]->ₗ ⟨ [FParams (IApp v) [] l0], e ⟩) as Hsteps. {
           repeat econstructor. congruence.
         }
-        eapply (transitive_eval_labeled _ Hr) in H0.
-        eapply (transitive_eval_labeled _ H0) in Hd2.
+        eapply (transitive_eval_labeled _ Hr) in Hsteps.
+        eapply (transitive_eval_labeled _ Hsteps) in Hd2.
         do 2 eexists. split.
-        constructor. apply semantic_iff_termination.
+        constructor. apply semantic_iff_termination_labeled.
         eexists. split. 2: exact Hd2. assumption. split. lia.
         rewrite app_nil_r in *.
         destruct Hpref. subst. apply prefix_app.
         rewrite drop_app_length in Hpref2. assumption.
-  * apply H in H3 as HH. 2: lia.
+  * apply IH in Hrest as HH. 2: lia.
     destruct HH as [i [li [Hi [Hlt Hprefi]]]].
-    apply semantic_iff_termination in Hi as [res [Hres Hr]].
+    apply semantic_iff_termination_labeled in Hi as [res [Hres Hr]].
     eapply frame_indep_nil_labeled in Hr as Hlia1.
     eapply frame_indep_nil_labeled in Hr.
-    eapply term_step_term_labeled in H3. 2: exact Hlia1.
+    eapply term_step_term_labeled in Hrest. 2: exact Hlia1.
     inv Hres. (* tail exception or not *)
     - exists (S i + 1). eexists.
-      split. 2: split. 2: inv H3; lia.
-      simpl. constructor. apply semantic_iff_termination.
+      split. 2: split. 2: inv Hrest; lia.
+      simpl. constructor. apply semantic_iff_termination_labeled.
       exists (RExc (cl, v1, v2)). split; auto. eapply transitive_eval_labeled.
       exact Hr. do 2 econstructor. reflexivity.
       rewrite app_nil_r. assumption.
-    - inv H3. apply H in H5 as HH. 2: lia.
+    - inv Hrest. rename H3 into Hhd. apply IH in Hhd as HH. 2: lia.
       destruct HH as [j [lj [Hj [Hltj Hprefj]]]].
-      simpl in *. apply semantic_iff_termination in Hj as [hdres [Hr2 Hd2]].
+      simpl in *. apply semantic_iff_termination_labeled in Hj as [hdres [Hr2 Hd2]].
       eapply frame_indep_nil_labeled in Hd2 as Hlia2.
       eapply frame_indep_nil_labeled in Hd2.
-      eapply term_step_term_labeled in H5. 2: exact Hlia2.
-      assert (⟨ [FCons1 hd], RValSeq [tl0] ⟩ -[1 , []]->ₗ ⟨[FCons2 tl0], hd⟩). {
+      eapply term_step_term_labeled in Hhd. 2: exact Hlia2.
+      assert (⟨ [FCons1 hd], RValSeq [tl0] ⟩ -[1 , []]->ₗ ⟨[FCons2 tl0], hd⟩) as Hstep. {
         repeat econstructor.
       }
-      eapply (transitive_eval_labeled _ Hr) in H0.
-      eapply (transitive_eval_labeled _ H0) in Hd2.
+      eapply (transitive_eval_labeled _ Hr) in Hstep.
+      eapply (transitive_eval_labeled _ Hstep) in Hd2.
       inv Hr2. (* head exception or not *)
       + exists (1 + (i + (1 + (j + 1) ))). eexists. split.
         simpl. constructor. eapply step_term_term_labeled.
@@ -1159,133 +1147,133 @@ Proof.
         replace (i + S (j + 1) - (i + 1 + j)) with 1 by lia.
         constructor. reflexivity. do 2 constructor; auto.
         lia. split.
-        inv H5. simpl. lia.
+        inv Hhd. simpl. lia.
         repeat (rewrite app_nil_r).
-        destruct Hprefi. rewrite H1 in *. apply prefix_app.
-        destruct Hprefj. rewrite drop_app_length in H2. rewrite H2.
+        destruct Hprefi as [l1 Heq1]. rewrite Heq1 in *. apply prefix_app.
+        destruct Hprefj as [l2 Heq2]. rewrite drop_app_length in Heq2. rewrite Heq2.
         rewrite <- app_nil_r at 1. apply prefix_app. apply prefix_nil.
       + exists (1 + (i + (1 + (j + 1) ))). eexists. split.
         simpl. constructor. eapply step_term_term_labeled.
-        exact Hd2. inv H5.
+        exact Hd2. inv Hhd.
         replace (i + S (j + 1) - (i + 1 + j)) with 1 by lia.
         destruct_foralls.
         constructor. do 4 constructor.
-        lia. split. inv H5. lia. do 2 rewrite app_nil_r.
+        lia. split. inv Hhd. lia. do 2 rewrite app_nil_r.
         destruct Hprefi. subst. apply prefix_app. rewrite drop_app_length in Hprefj.
         assumption.
-  * apply H in H3 as HH. 2: lia.
+  * apply IH in Hrest as HH. 2: lia.
     destruct HH as [i [li [Hi [Hlt Hprefi]]]].
-    apply semantic_iff_termination in Hi as [res [Hres Hr]].
+    apply semantic_iff_termination_labeled in Hi as [res [Hres Hr]].
     eapply frame_indep_nil_labeled in Hr as Hlia1.
     eapply frame_indep_nil_labeled in Hr.
-    eapply term_step_term_labeled in H3. 2: exact Hlia1.
+    eapply term_step_term_labeled in Hrest. 2: exact Hlia1.
     inv Hres. (* tail exception or not *)
     - exists (S i + 1). eexists.
-      split. 2: split. 2: inv H3; lia.
-      simpl. constructor. apply semantic_iff_termination.
+      split. 2: split. 2: inv Hrest; lia.
+      simpl. constructor. apply semantic_iff_termination_labeled.
       exists (RExc (cl, v1, v2)). split; auto. eapply transitive_eval_labeled.
       exact Hr. do 2 econstructor. reflexivity.
       rewrite app_nil_r. assumption.
-    - inv H3. apply H in H8 as HH. 2: lia.
+    - inv Hrest. apply IH in H6 as HH. 2: lia.
       destruct HH as [j [lj [Hj [Hltj Hprefj]]]].
-      simpl in *. apply semantic_iff_termination in Hj as [hdres [Hr2 Hd2]].
+      simpl in *. apply semantic_iff_termination_labeled in Hj as [hdres [Hr2 Hd2]].
       eapply frame_indep_nil_labeled in Hd2 as Hlia2.
-      eapply term_step_term_labeled in H8. 2: exact Hlia2.
-      assert (⟨ [FLet (Datatypes.length vs) e2], RValSeq vs ⟩ -[1, []]->ₗ 
-      ⟨ [], e2.[list_subst vs idsubst] ⟩). {
+      eapply term_step_term_labeled in H6. 2: exact Hlia2.
+      assert (⟨ [FLet (Datatypes.length vs) e2], RValSeq vs ⟩ -[1, []]->ₗ
+      ⟨ [], e2.[list_subst vs idsubst] ⟩) as Hstep. {
         repeat econstructor.
       }
-      eapply (transitive_eval_labeled _ Hr) in H0.
-      eapply (transitive_eval_labeled _ H0) in Hd2.
-      exists (1 + (i + (1 + j))). eexists. split. 2: split. 2: inv Hr2; inv H0; lia.
+      eapply (transitive_eval_labeled _ Hr) in Hstep.
+      eapply (transitive_eval_labeled _ Hstep) in Hd2.
+      exists (1 + (i + (1 + j))). eexists. split. 2: split. 2: inv Hr2; inv Hstep; lia.
       constructor. eapply step_term_term_labeled. exact Hd2.
       replace (i + (1 + j) - (i + 1 + j)) with 0 by lia.
       now constructor.
       lia.
       repeat (rewrite app_nil_r).
-      destruct Hprefi. rewrite H1 in *. apply prefix_app.
-      destruct Hprefj. rewrite drop_app_length in H2. rewrite H2.
+      destruct Hprefi as [l1 Heq1]. rewrite Heq1 in *. apply prefix_app.
+      destruct Hprefj as [l2 Heq2]. rewrite drop_app_length in Heq2. rewrite Heq2.
       rewrite <- app_nil_r at 1. apply prefix_app. apply prefix_nil.
   (* Sequencing is basically same as let *)
-  * apply H in H3 as HH. 2: lia.
+  * apply IH in Hrest as HH. 2: lia.
     destruct HH as [i [li [Hi [Hlt Hprefi]]]].
-    apply semantic_iff_termination in Hi as [res [Hres Hr]].
+    apply semantic_iff_termination_labeled in Hi as [res [Hres Hr]].
     eapply frame_indep_nil_labeled in Hr as Hlia1.
     eapply frame_indep_nil_labeled in Hr.
-    eapply term_step_term_labeled in H3. 2: exact Hlia1.
+    eapply term_step_term_labeled in Hrest. 2: exact Hlia1.
     inv Hres. (* tail exception or not *)
     - exists (S i + 1). eexists.
-      split. 2: split. 2: inv H3; lia.
-      simpl. constructor. apply semantic_iff_termination.
+      split. 2: split. 2: inv Hrest; lia.
+      simpl. constructor. apply semantic_iff_termination_labeled.
       exists (RExc (cl, v1, v2)). split; auto. eapply transitive_eval_labeled.
       exact Hr. do 2 econstructor. reflexivity.
       rewrite app_nil_r. assumption.
-    - inv H3. apply H in H5 as HH. 2: lia.
+    - inv Hrest. apply IH in H3 as HH. 2: lia.
       destruct HH as [j [lj [Hj [Hltj Hprefj]]]].
-      simpl in *. apply semantic_iff_termination in Hj as [hdres [Hr2 Hd2]].
+      simpl in *. apply semantic_iff_termination_labeled in Hj as [hdres [Hr2 Hd2]].
       eapply frame_indep_nil_labeled in Hd2 as Hlia2.
-      eapply term_step_term_labeled in H5. 2: exact Hlia2.
+      eapply term_step_term_labeled in H3. 2: exact Hlia2.
       assert (⟨ [FSeq e2], RValSeq [v] ⟩ -[1 , []]->ₗ
-      ⟨ [], e2 ⟩). {
+      ⟨ [], e2 ⟩) as Hstep. {
         repeat econstructor.
       }
-      eapply (transitive_eval_labeled _ Hr) in H0.
-      eapply (transitive_eval_labeled _ H0) in Hd2.
-      exists (1 + (i + (1 + j))). eexists. split. 2: split. 2: inv Hr2; inv H0; lia.
+      eapply (transitive_eval_labeled _ Hr) in Hstep.
+      eapply (transitive_eval_labeled _ Hstep) in Hd2.
+      exists (1 + (i + (1 + j))). eexists. split. 2: split. 2: inv Hr2; inv Hstep; lia.
       constructor. eapply step_term_term_labeled. exact Hd2.
       replace (i + (1 + j) - (i + 1 + j)) with 0 by lia.
       now constructor.
       lia.
       repeat (rewrite app_nil_r).
-      destruct Hprefi. rewrite H1 in *. apply prefix_app.
-      destruct Hprefj. rewrite drop_app_length in H2. rewrite H2.
+      destruct Hprefi as [l1 Heq1]. rewrite Heq1 in *. apply prefix_app.
+      destruct Hprefj as [l2 Heq2]. rewrite drop_app_length in Heq2. rewrite Heq2.
       rewrite <- app_nil_r at 1. apply prefix_app. apply prefix_nil.
   * do 2 eexists. split. constructor. do 3 constructor; auto.
     destruct_scopes. constructor; intros. lia.
     apply prefix_nil.
-  (* for case: list_length_ind on H3 (or structural could also be enough) *)
-  * apply H in H3 as HH. 2: lia. destruct HH as [k1 [l1 [Hd1 [Hlt1 Hpref1]]]].
-    apply semantic_iff_termination in Hd1 as [r1 [Hr Hd]].
+  (* for case: list_length_ind on Hrest (or structural could also be enough) *)
+  * apply IH in Hrest as HH. 2: lia. destruct HH as [k1 [l1 [Hd1 [Hlt1 Hpref1]]]].
+    apply semantic_iff_termination_labeled in Hd1 as [r1 [Hr Hd]].
     eapply frame_indep_nil_labeled in Hd as Hlia1.
     eapply frame_indep_nil_labeled in Hd.
-    eapply term_step_term_labeled in H3. 2: exact Hlia1.
+    eapply term_step_term_labeled in Hrest. 2: exact Hlia1.
     simpl in *.
     inv Hr. (* exception? *)
-    + exists (1 + k1 + 1). eexists. split. 2: split. 2: inv H3; lia.
+    + exists (1 + k1 + 1). eexists. split. 2: split. 2: inv Hrest; lia.
       simpl. constructor. eapply step_term_term_labeled. exact Hd.
       replace (k1 + 1 - k1) with 1 by lia.
       constructor. reflexivity. do 2 constructor; auto. lia.
       rewrite app_nil_r. assumption.
-    + epose proof (Private_term_empty_case _ _ _ _ _ _ H3) as
+    + epose proof (Private_term_empty_case _ _ _ _ _ _ Hrest) as
         [res [k2 [l2 [Hres [Hd2 [Hlt2 Hpref2]]]]]].
       Unshelve. 2: {
-        intros. eapply H. lia. eassumption.
+        intros. eapply IH. lia. eassumption.
       }
-      pose proof (transitive_eval_labeled _ Hd _ Hd2).
+      pose proof (transitive_eval_labeled _ Hd _ Hd2) as Hd'.
       exists (S (k1 + k2)). eexists. split. 2: split. 2: lia.
       constructor.
-      apply semantic_iff_termination. exists res. split. 2: exact H0.
+      apply semantic_iff_termination_labeled. exists res. split. 2: exact Hd'.
       all: auto.
       destruct Hpref1. subst. apply prefix_app. rewrite drop_app_length in *. assumption.
-  * apply H in H3 as HH. 2: lia.
+  * apply IH in Hrest as HH. 2: lia.
     destruct HH as [i [li [Hi [Hlt Hprefi]]]].
-    apply semantic_iff_termination in Hi as [res [Hres Hr]].
+    apply semantic_iff_termination_labeled in Hi as [res [Hres Hr]].
     eapply frame_indep_nil_labeled in Hr as Hlia1.
     eapply frame_indep_nil_labeled in Hr.
-    eapply term_step_term_labeled in H3. 2: exact Hlia1.
+    eapply term_step_term_labeled in Hrest. 2: exact Hlia1.
     inv Hres. (* tail exception or not *)
     - exists (S i + 1). eexists.
-      split. 2: split. 2: inv H3; lia.
-      simpl. constructor. apply semantic_iff_termination.
+      split. 2: split. 2: inv Hrest; lia.
+      simpl. constructor. apply semantic_iff_termination_labeled.
       exists (RExc (cl, v1, v2)). split; auto. eapply transitive_eval_labeled.
       exact Hr. do 2 econstructor. reflexivity.
       rewrite app_nil_r. assumption.
-    - inv H3. apply H in H9 as HH. 2: lia.
+    - inv Hrest. rename H7 into Hsize. apply IH in Hsize as HH. 2: lia.
       destruct HH as [j [lj [Hj [Hltj Hprefj]]]].
-      simpl in *. apply semantic_iff_termination in Hj as [sizeres [Hr2 Hd2]].
+      simpl in *. apply semantic_iff_termination_labeled in Hj as [sizeres [Hr2 Hd2]].
       eapply frame_indep_nil_labeled in Hd2 as Hlia2.
       eapply frame_indep_nil_labeled in Hd2.
-      eapply term_step_term_labeled in H9. 2: exact Hlia2.
+      eapply term_step_term_labeled in Hsize. 2: exact Hlia2.
       inv Hr2. (* head exception or not *)
       + exists (1 + (i + (1 + (j + 1) ))). eexists. split.
         simpl. constructor. eapply step_term_term_labeled.
@@ -1300,13 +1288,13 @@ Proof.
         lia.
         lia.
         split.
-        inv H9. simpl. lia.
+        inv Hsize. simpl. lia.
         repeat (rewrite app_nil_r).
-        destruct Hprefi. rewrite H0 in *. apply prefix_app.
-        destruct Hprefj. rewrite drop_app_length in H1. rewrite H1.
+        destruct Hprefi as [l1 Heq1]. rewrite Heq1 in *. apply prefix_app.
+        destruct Hprefj as [l2 Heq2]. rewrite drop_app_length in Heq2. rewrite Heq2.
         rewrite <- app_nil_r at 1. apply prefix_app. apply prefix_nil.
-      + inv H9. apply segment_to_bitstring_final in H8 as H8'.
-        destruct H8' as [[exc H8']|[bvn H8']]; subst.
+      + inv Hsize. rename H7 into Hseg. apply segment_to_bitstring_final in Hseg as Hfinal.
+        destruct Hfinal as [[exc Hr']|[bvn Hr']]; subst.
         ** exists (1 + (i + (1 + (j + 1)))). eexists. split.
            simpl. constructor. eapply step_term_term_labeled.
            exact Hr.
@@ -1315,7 +1303,7 @@ Proof.
            eapply step_term_term_labeled. exact Hd2.
            replace (j + 1 - j) with 1 by lia.
            econstructor.
-           { exact H8. }
+           { exact Hseg. }
            { constructor. by destruct exc as [[? ?] ?]. }
            { lia. }
            { lia. }
@@ -1333,7 +1321,7 @@ Proof.
            eapply step_term_term_labeled. exact Hd2.
            replace (j + 1 - j) with 1 by lia.
            econstructor.
-           { exact H8. }
+           { exact Hseg. }
            { by constructor. }
            { lia. }
            { lia. }
@@ -1343,18 +1331,18 @@ Proof.
              destruct Hprefi. subst. apply prefix_app. rewrite drop_app_length in Hprefj.
              assumption.
            }
-  * apply H in H4 as [i [li [Hd [Hlt Hpref]]]].
+  * apply IH in Hrest as [i [li [Hd [Hlt Hpref]]]].
     do 2 eexists. split. econstructor. reflexivity. exact Hd. split. lia. assumption. lia.
-  * apply H in H3 as HH. 2: lia.
+  * apply IH in Hrest as HH. 2: lia.
     destruct HH as [i [li [Hd [Hlt Hpref]]]].
-    apply semantic_iff_termination in Hd as [r [Hres Hd]].
+    apply semantic_iff_termination_labeled in Hd as [r [Hres Hd]].
     eapply frame_indep_nil_labeled in Hd as Hlia.
     eapply frame_indep_nil_labeled in Hd.
-    eapply term_step_term_labeled in H3. 2: exact Hlia.
+    eapply term_step_term_labeled in Hrest. 2: exact Hlia.
     simpl in *.
     inv Hres. (* exception or not *)
-    - inv H3. (* 2: { inv H7. } *)
-      apply H in H10 as [j [l2 [Hd2 [Hlt2 Hpref2]]]]. 2: lia.
+    - inv Hrest. (* 2: { inv H7. } *)
+      apply IH in H8 as [j [l2 [Hd2 [Hlt2 Hpref2]]]]. 2: lia.
       exists (1 + (i + (1 + j))). eexists. split. 2: split. 2: lia.
       constructor. eapply step_term_term_labeled. exact Hd. 2: lia.
       replace (i + (1 + j) - i) with (S j) by lia.
@@ -1362,8 +1350,8 @@ Proof.
            apply prefix_app. exact Hpref2.
       }
       now constructor.
-    - inv H3.
-      apply H in H10 as [j [l2 [Hd2 [Hlt2 Hpref2]]]]. 2: lia.
+    - inv Hrest.
+      apply IH in H8 as [j [l2 [Hd2 [Hlt2 Hpref2]]]]. 2: lia.
       exists (1 + (i + (1 + j))). eexists. split. 2: split. 2: lia.
       constructor. eapply step_term_term_labeled. exact Hd. 2: lia.
       replace (i + (1 + j) - i) with (S j) by lia.
@@ -1386,8 +1374,8 @@ Corollary term_eval_empty_labeled : forall x Fs (e : Exp) (ls : SideEffectList) 
     k <= x /\
     lss `prefix_of` ls.
 Proof.
-  intros. apply term_empty_labeled in H; auto. destruct H as [k [lss [H Hlt]]].
-  apply semantic_iff_termination in H as [r [Hr H]].
+  intros x Fs e ls Hterm. apply term_empty_labeled in Hterm as [k [lss [Hterm' Hlt]]].
+  apply semantic_iff_termination_labeled in Hterm' as [r [Hr Hsteps]].
   do 3 eexists; eauto.
 Qed.
 
@@ -1401,8 +1389,8 @@ Corollary term_eval_labeled : forall x Fs (e : Exp) (ls : SideEffectList) ,
     lss `prefix_of` ls
     .
 Proof.
-  intros.
-  apply term_eval_empty_labeled in H as [r [k [lss [Hr [Hd Hlt]]]]].
+  intros x Fs e ls Hterm.
+  apply term_eval_empty_labeled in Hterm as [r [k [lss [Hr [Hd Hlt]]]]].
   exists r, k, lss. intuition.
   eapply frame_indep_nil_labeled in Hd. exact Hd.
 Qed.
@@ -1417,7 +1405,8 @@ Corollary term_eval_both_labeled :
   k <= x /\
   ls `prefix_of` l.
 Proof.
-  intros. apply term_eval_empty_labeled in H as [r [k [ls [Hr [Hd [Hlt Hpref]]]]]].
+  intros x Fs e l Hterm.
+  apply term_eval_empty_labeled in Hterm as [r [k [ls [Hr [Hd [Hlt Hpref]]]]]].
   exists r, k, ls. intuition.
   eapply frame_indep_nil_labeled in Hd. exact Hd.
 Qed.
@@ -1548,7 +1537,7 @@ Proof.
   * simpl. econstructor. constructor.
     econstructor. constructor. congruence.
     econstructor. constructor.
-    pose proof params_eval_create vals IValues [] Fs v (RValSeq (v::vals)) None eq_refl.
+    pose proof params_eval_create_labeled vals IValues [] Fs v (RValSeq (v::vals)) None eq_refl.
     replace (length vals + S (length vals + 0)) with
             (1 + 2 * length vals) by lia.
     simpl in *.
@@ -1589,7 +1578,7 @@ Proof.
     assert (terminates_in_k_sem_labeled (FCase2 lv ex le :: Fs) e k l) as X. {
       exists r. split; eassumption.
     }
-    apply semantic_iff_termination in X.
+    apply semantic_iff_termination_labeled in X.
     apply term_empty_labeled in X as [k0 [newl [X [Hk0 Hpref]]]].
     eapply term_eval_empty_labeled in X as [res [i [newl2 [Hres [X [Hi Hpref2]]]]]].
     eapply frame_indep_nil_labeled in X as X'.
@@ -1668,12 +1657,10 @@ Qed.
 Corollary put_back_term_labeled : forall F (e : Exp) Fs l, FrameWf F ->
   ⟨ F :: Fs, e ⟩ₗ l ↓ -> ⟨ Fs, plug_f F e ⟩ₗ l ↓.
 Proof.
-  intros.
-  destruct H0. apply semantic_iff_termination in H0.
-  destruct H0 as [res [Hres H0]].
-  apply put_back_labeled in H0; try assumption.
-  destruct H0. exists x0.
-  apply semantic_iff_termination. eexists. split; eassumption.
+  intros F e Fs l Hwf [k Hterm]. apply semantic_iff_termination_labeled in Hterm.
+  destruct Hterm as [res [Hres Hsteps]].
+  apply put_back_labeled in Hsteps as [j Hsteps]; try assumption.
+  exists j. apply semantic_iff_termination_labeled. eexists. split; eassumption.
 Qed.
 
 (** Reverse transitivity for a shorter evaluation with a prefix trace. *)
@@ -1683,12 +1670,34 @@ Corollary transitive_eval_rev_lt_labeled :
       -> ⟨Fs, r⟩ -[k2, l2]->ₗ ⟨Fs'', r''⟩ ->
       ⟨Fs'', r''⟩ -[k1 - k2, drop (length l2) l1]->ₗ ⟨Fs', r'⟩.
 Proof.
-  intros.
-  replace k1 with (k2 + (k1 - k2)) in H by lia.
-  replace l1 with (l2 ++ drop (length l2) l1) in H. 2: {
-    eapply prefix_drop in H1. 2: reflexivity. by rewrite H1 at 2.
+  intros Fs r Fs' r' k1 l1 Hsteps Fs'' r'' k2 l2 Hle Hpref Hsteps'.
+  replace k1 with (k2 + (k1 - k2)) in Hsteps by lia.
+  replace l1 with (l2 ++ drop (length l2) l1) in Hsteps. 2: {
+    eapply prefix_drop in Hpref. 2: reflexivity. by rewrite Hpref at 2.
   }
-  eapply transitive_eval_rev_labeled in H. 2: eassumption. assumption.
+  eapply transitive_eval_rev_labeled in Hsteps. 2: eassumption. assumption.
+Qed.
+
+(** An evaluation of an expression to a final result can be split: first, the
+    expression is evaluated to a result on its own (in the empty frame stack),
+    then the evaluation continues with this result in the original frame
+    stack. *)
+Corollary step_rt_split_labeled :
+  forall {Fs k l res} {e : Exp}, is_result res ->
+    ⟨Fs, e⟩ -[k, l]->ₗ ⟨[], res⟩ ->
+    exists r k' l', is_result r /\
+      ⟨[], e⟩ -[k', l']->ₗ ⟨[], r⟩ /\
+      k' <= k /\
+      l' `prefix_of` l /\
+      ⟨Fs, r⟩ -[k - k', drop (length l') l]->ₗ ⟨[], res⟩.
+Proof.
+  intros Fs k l res e Hres Hsteps.
+  assert (⟨Fs, e⟩ l – k ↓) as Hterm. {
+    apply semantic_iff_termination_labeled. by exists res.
+  }
+  apply term_eval_both_labeled in Hterm as (r & k' & l' & Hr & Hempty & HFs & Hle & Hpref).
+  exists r, k', l'. split_and!; try assumption.
+  exact (transitive_eval_rev_lt_labeled _ Hsteps _ Hle Hpref HFs).
 Qed.
 
 (** An evaluation cannot be longer than the evaluation to a final result. *)
@@ -1699,14 +1708,14 @@ Lemma transitive_contradiction_labeled :
     k2 < k1 ->
     False.
 Proof.
-  induction k1; intros.
+  induction k1 as [|k1 IHk1]; intros fs r fs' r' k2 l1 l2 r'' Hres Hsteps1 Hsteps2 Hlt.
   * lia.
-  * inv H0. inv H1.
-    - by apply value_nostep_labeled in H4.
+  * inv Hsteps1. inv Hsteps2.
+    - by apply value_nostep_labeled in H0.
     - eapply IHk1.
       + eassumption.
       + eassumption.
-      + eapply step_determinism_labeled in H0. 2: exact H4.
+      + eapply step_determinism_labeled in H. 2: exact H0.
         destruct_and!. subst. eassumption.
       + lia.
 Qed.
@@ -1752,7 +1761,7 @@ Proof.
         ° ECase (° EValues (map VVal lv)) le)] :: Fs) e k l) as X. {
       exists r. split; eassumption.
     }
-    apply semantic_iff_termination in X.
+    apply semantic_iff_termination_labeled in X.
     eapply term_eval_empty_labeled in X as [res [i [newl [Hres [X [Hi Hpref]]]]]].
     (***)
     eapply frame_indep_nil_labeled in X as X'.
@@ -1818,10 +1827,8 @@ Qed.
 Theorem put_back_rev_term_labeled : forall F e Fs l, FrameWf F ->
   ⟨ Fs, plug_f F e ⟩ₗ l ↓ -> ⟨ F :: Fs, e ⟩ₗ l ↓.
 Proof.
-  intros.
-  destruct H0. apply semantic_iff_termination in H0.
-  destruct H0 as [res [Hres H0]].
-  apply put_back_rev_labeled in H0; try assumption.
-  destruct H0. exists x0.
-  apply semantic_iff_termination. eexists. split; eassumption.
+  intros F e Fs l Hwf [k Hterm]. apply semantic_iff_termination_labeled in Hterm.
+  destruct Hterm as [res [Hres Hsteps]].
+  apply put_back_rev_labeled in Hsteps as [j Hsteps]; try assumption.
+  exists j. apply semantic_iff_termination_labeled. eexists. split; eassumption.
 Qed.

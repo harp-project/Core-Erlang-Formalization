@@ -37,11 +37,9 @@ Section increment.
     intros. eexists.
     (* evaluation *)
     unfold inc.
-    do 4 do_step.
-    do_step.
+    do 5 do_step.
     econstructor. econstructor. reflexivity. simpl.
-    do 6 do_step.
-    do 3 do_step.
+    do 9 do_step.
     econstructor. econstructor. reflexivity. simpl.
     (* final result: *)
     unfold final. destruct v. 2: destruct l.
@@ -58,67 +56,44 @@ Local Lemma map_eval n :
 Proof.
   eexists. split.
   - constructor.
-  - do 2 do_step.
-    do 2 do_step.
-    do 3 do_step.
+  - do 7 do_step.
     econstructor. econstructor. reflexivity. simpl.
     (* 1st application of map *)
     do 2 do_step.
     econstructor. eapply eval_step_case_not_match. reflexivity.
     econstructor. eapply eval_step_case_match. reflexivity.
-    do 5 do_step.
-    do 2 do_step.
-    do_step.
-    do 2 do_step.
+    do 10 do_step.
     econstructor. econstructor. reflexivity. simpl.
     (* 2nd application of map *)
     do 2 do_step.
     econstructor. eapply eval_step_case_not_match. reflexivity.
     econstructor. eapply eval_step_case_match. reflexivity.
-    do 5 do_step.
-    do 2 do_step.
-    do_step.
-    do 2 do_step.
+    do 10 do_step.
     econstructor. econstructor. reflexivity. simpl.
     (* 3rd application of map *)
     do 2 do_step.
     econstructor. eapply eval_step_case_not_match. reflexivity.
     econstructor. eapply eval_step_case_match. reflexivity.
-    do 5 do_step.
-    do 2 do_step.
-    do_step.
-    do 2 do_step.
+    do 10 do_step.
     econstructor. econstructor. reflexivity. simpl.
     (* final application of map *)
     do 2 do_step.
     econstructor. eapply eval_step_case_match. reflexivity. simpl.
     do 2 do_step.
     (* applying +1 to the 3rd element *)
-    do 4 do_step.
-    do 2 do_step.
-    do_step.
+    do 7 do_step.
     econstructor. econstructor. reflexivity. simpl.
-    do 4 do_step.
-    do 2 do_step.
-    do 3 do_step.
+    do 9 do_step.
     econstructor. econstructor. reflexivity. cbn.
     (* applying +1 to the 2nd element *)
-    do 4 do_step.
-    do 2 do_step.
-    do_step.
+    do 7 do_step.
     econstructor. econstructor. reflexivity. simpl.
-    do 4 do_step.
-    do 2 do_step.
-    do 3 do_step.
+    do 9 do_step.
     econstructor. econstructor. reflexivity. cbn.
     (* applying +1 to the 1st element *)
-    do 4 do_step.
-    do 2 do_step.
-    do_step.
+    do 7 do_step.
     econstructor. econstructor. reflexivity. simpl.
-    do 4 do_step.
-    do 2 do_step.
-    do 3 do_step.
+    do 9 do_step.
     econstructor. econstructor. reflexivity. cbn.
     (* final result *)
     do_step.

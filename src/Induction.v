@@ -267,3 +267,48 @@ Ltac valinduction :=
         (Q := Forall FP)
         (R := Forall (PBoth FP)); subst FP
   end.
+
+(** Induction on the size of expressions. This is useful when the induction
+    hypothesis is needed for expressions that are not direct subexpressions
+    (e.g., for the elements of the nested lists, or for a subexpression after
+    a substitution). *)
+Section SizeInd.
+
+(** The size of an expression. Values are not traversed, they all have size
+    `1`; in particular, the patterns of `case` clauses (and the sizes inside
+    them) are not counted. *)
+Fixpoint size_exp (e : Exp) : nat :=
+  match e with
+  | VVal v => 1
+  | EExp nv => 1 + size_nonval nv
+  end
+with size_nonval (nv : NonVal) : nat :=
+  match nv with
+  | EFun _ e => size_exp e
+  | EValues l => list_sum (map size_exp l)
+  | ECons hd tl => size_exp hd + size_exp tl
+  | ETuple l => list_sum (map size_exp l)
+  | EMap l => list_sum (map (fun '(a, b) => size_exp a + size_exp b) l)
+  | ECall m f l => size_exp m + size_exp f + list_sum (map size_exp l)
+  | EPrimOp _ l => list_sum (map size_exp l)
+  | EApp e l => size_exp e + list_sum (map size_exp l)
+  | ECase e branches => size_exp e + list_sum (map (
+       fun '(p, g, e) => size_exp g + size_exp e
+     ) branches)
+  | ELet _ e1 e2 => size_exp e1 + size_exp e2
+  | ESeq e1 e2 => size_exp e1 + size_exp e2
+  | ELetRec l e => list_sum (map (fun '(_, a) => size_exp a) l) + size_exp e
+  | ETry e1 _ e2 _ e3 => size_exp e1 + size_exp e2 + size_exp e3
+  | EBin l => list_sum (map size_exp l)
+  | ESeg seg => size_exp (seg_val seg) + size_exp (seg_size seg)
+  end.
+
+(** Use it as `induction e as [e IH] using size_exp_ind`. *)
+Theorem size_exp_ind (P : Exp -> Prop) :
+  (forall e, (forall e', size_exp e' < size_exp e -> P e') -> P e) ->
+  forall e, P e.
+Proof.
+  intros HP. exact (induction_ltof1 Exp size_exp P HP).
+Qed.
+
+End SizeInd.

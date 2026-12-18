@@ -38,8 +38,8 @@ Lemma Vrel_Cons_compat_rev :
   forall m a b c d,
     Vrel m (VCons a b) (VCons c d) -> Vrel m a c /\ Vrel m b d.
 Proof.
-  intros. rewrite Vrel_Fix_eq in H. destruct H as [Hc1 [Hc2 H]]. simpl in H.
-  destruct H as [A B].
+  intros m a b c d Hrel. rewrite Vrel_Fix_eq in Hrel. destruct Hrel as [Hc1 [Hc2 Hrel]].
+  simpl in Hrel. destruct Hrel as [A B].
   destruct_scopes.
   split; rewrite Vrel_Fix_eq; auto.
 Qed.
@@ -67,9 +67,8 @@ Lemma Vrel_Var_compat :
   n < Γ ->
   Vrel_open Γ (VVar n) (VVar n).
 Proof.
-  unfold Vrel_open, Grel. intros. destruct H0, H1. simpl subst. specialize (H2 n H).
-  repeat break_match_hyp; simpl; intuition.
-  now rewrite Heqs, Heqs0.
+  intros Γ n Hn k ξ₁ ξ₂ [_ [_ Hrel]]. specialize (Hrel n Hn). simpl.
+  by destruct (ξ₁ n), (ξ₂ n).
 Qed.
 
 #[global]
@@ -82,9 +81,8 @@ Lemma Vrel_FunId_Var_compat :
   n < Γ ->
   Vrel_open Γ (VFunId (n, a)) (VVar n).
 Proof.
-  unfold Vrel_open, Grel. intros. destruct H0, H1. simpl subst. specialize (H2 n H).
-  repeat break_match_hyp; simpl; intuition.
-  now rewrite Heqs, Heqs0.
+  intros Γ n a Hn k ξ₁ ξ₂ [_ [_ Hrel]]. specialize (Hrel n Hn). simpl.
+  by destruct (ξ₁ n), (ξ₂ n).
 Qed.
 
 #[global]
@@ -96,9 +94,8 @@ Lemma Vrel_Var_FunId_compat :
   n < Γ ->
   Vrel_open Γ (VVar n) (VFunId (n, a)).
 Proof.
-  unfold Vrel_open, Grel. intros. destruct H0, H1. simpl subst. specialize (H2 n H).
-  repeat break_match_hyp; simpl; intuition.
-  now rewrite Heqs, Heqs0.
+  intros Γ n a Hn k ξ₁ ξ₂ [_ [_ Hrel]]. specialize (Hrel n Hn). simpl.
+  by destruct (ξ₁ n), (ξ₂ n).
 Qed.
 
 #[global]
@@ -112,9 +109,8 @@ Lemma Vrel_FunId_compat :
   n < Γ ->
   Vrel_open Γ (VFunId (n, a1)) (VFunId (n, a2)).
 Proof.
-  unfold Vrel_open, Grel. intros. destruct H0, H1. simpl subst. specialize (H2 n H).
-  repeat break_match_hyp; simpl; intuition.
-  now rewrite Heqs, Heqs0.
+  intros Γ n a1 a2 Hn k ξ₁ ξ₂ [_ [_ Hrel]]. specialize (Hrel n Hn). simpl.
+  by destruct (ξ₁ n), (ξ₂ n).
 Qed.
 
 #[global]
@@ -218,13 +214,13 @@ Lemma Vrel_Cons_compat_closed :
  ->
   Vrel m (VCons v1 v2) (VCons v1' v2').
 Proof.
-  intros. rewrite Vrel_Fix_eq. split. 2: split. 1-2: constructor.
-  * apply Vrel_closed in H. apply H.
-  * apply Vrel_closed in H0. apply H0.
-  * apply Vrel_closed in H. apply H.
-  * apply Vrel_closed in H0. apply H0.
-  * intros. rewrite Vrel_Fix_eq in H. rewrite Vrel_Fix_eq in H0.
-    split; [apply H | apply H0].
+  intros m v1 v1' v2 v2' Hv1 Hv2. rewrite Vrel_Fix_eq. split. 2: split. 1-2: constructor.
+  * apply Vrel_closed in Hv1. apply Hv1.
+  * apply Vrel_closed in Hv2. apply Hv2.
+  * apply Vrel_closed in Hv1. apply Hv1.
+  * apply Vrel_closed in Hv2. apply Hv2.
+  * intros. rewrite Vrel_Fix_eq in Hv1. rewrite Vrel_Fix_eq in Hv2.
+    split; [apply Hv1 | apply Hv2].
   Unshelve. all: lia.
 Qed.
 
@@ -237,8 +233,8 @@ Lemma Vrel_Cons_compat :
  ->
   Vrel_open Γ (VCons v1 v2) (VCons v1' v2').
 Proof.
-  intros. unfold Vrel_open. intros. simpl.
-  apply Vrel_Cons_compat_closed; [apply H | apply H0]; auto.
+  intros Γ v1 v1' v2 v2' Hv1 Hv2. unfold Vrel_open. intros. simpl.
+  apply Vrel_Cons_compat_closed; [apply Hv1 | apply Hv2]; auto.
 Qed.
 
 #[global]
@@ -268,16 +264,15 @@ Lemma Vrel_Clos_compat :
     v = v2 /\ i = i2 /\ Erel_open (length ext1 + v + Γ) e e2) ext1 ext2 ->
   Vrel_open Γ (VClos ext1 id1 vl1 b1) (VClos ext2 id2 vl2 b2).
 Proof.
-  unfold Vrel_open. intros. subst.
-  revert H2 H1 H3.
+  unfold Vrel_open. intros Γ ext1 ext2 id1 id2 vl1 vl2 b1 b2 Hvl Hid Hb Hext n ξ₁ ξ₂ Hξ. subst.
+  revert Hext Hb Hξ.
   revert ext1 ext2 id2 vl2 b1 b2 ξ₁ ξ₂.
-  induction n using Wf_nat.lt_wf_ind. intros.
-  subst.
+  induction n as [n IH] using Wf_nat.lt_wf_ind. intros ext1 ext2 id2 vl2 b1 b2 ξ₁ ξ₂ Hext Hb Hξ.
   simpl. rewrite Vrel_Fix_eq. unfold Vrel_rec at 1. intuition idtac.
   - constructor; simpl.
     (* scope of environmental extension of closure 1 *)
-    + rewrite length_map, map_map, map_map. intros.
-      pose proof (biforall_forall _ _ _ (0, 0, ˝VNil) (0, 0, ˝VNil) H2 i H0).
+    + rewrite length_map, map_map, map_map. intros i Hi.
+      pose proof (biforall_forall _ _ _ (0, 0, ˝VNil) (0, 0, ˝VNil) Hext i Hi) as Hith.
       extract_map_fun F.
       replace 0 with (F (0, 0, ˝VNil)) at 1 by (now subst).
       rewrite map_nth.
@@ -287,19 +282,19 @@ Proof.
       subst F G.
       destruct (nth i ext1 (0, 0, ˝ VNil)), p.
       destruct (nth i ext2 (0, 0, ˝ VNil)), p.
-      inv H4. destruct H6 as [H7 H6]. eapply Erel_open_scope in H6 as [H6 _].
-      apply -> subst_preserves_scope_exp. exact H6.
-      apply upn_scope. now apply H3.
+      inv Hith. destruct H0 as [_ He]. eapply Erel_open_scope in He as [He _].
+      apply -> subst_preserves_scope_exp. exact He.
+      apply upn_scope. now apply Hξ.
     (* scope of body of closure 1 *)
-    + eapply Erel_open_scope in H1 as [H1 _]. rewrite length_map.
-      apply -> subst_preserves_scope_exp. exact H1.
-      apply upn_scope. now apply H3.
-  - apply biforall_length in H2 as H2'. rewrite <- H2' in *.
+    + eapply Erel_open_scope in Hb as [Hb _]. rewrite length_map.
+      apply -> subst_preserves_scope_exp. exact Hb.
+      apply upn_scope. now apply Hξ.
+  - apply biforall_length in Hext as Hlen. rewrite <- Hlen in *.
     constructor; simpl.
   (* scope of environmental extension of closure 2 *)
-    + rewrite length_map, map_map, map_map. intros.
-      rewrite <- H2' in *.
-      pose proof (biforall_forall _ _ _ (0, 0, ˝VNil) (0, 0, ˝VNil) H2 i H0).
+    + rewrite length_map, map_map, map_map. intros i Hi.
+      rewrite <- Hlen in *.
+      pose proof (biforall_forall _ _ _ (0, 0, ˝VNil) (0, 0, ˝VNil) Hext i Hi) as Hith.
       extract_map_fun F.
       replace 0 with (F (0, 0, ˝VNil)) at 1 by (now subst).
       rewrite map_nth.
@@ -309,32 +304,32 @@ Proof.
       subst F G.
       destruct (nth i ext1 (0, 0, ˝ VNil)), p.
       destruct (nth i ext2 (0, 0, ˝ VNil)), p.
-      inv H4. cbn. destruct H6 as [H7 H6]. eapply Erel_open_scope in H6 as [_ H6].
-      apply -> subst_preserves_scope_exp. exact H6.
-      apply upn_scope. now apply H3.
+      inv Hith. cbn. destruct H0 as [_ He]. eapply Erel_open_scope in He as [_ He].
+      apply -> subst_preserves_scope_exp. exact He.
+      apply upn_scope. now apply Hξ.
     (* scope of body of closure 2 *)
-    + eapply Erel_open_scope in H1 as [_ H1]. rewrite length_map.
-      apply -> subst_preserves_scope_exp. exact H1.
-      rewrite <- H2' in *.
-      apply upn_scope. now apply H3. 
-  - unfold Erel_open, Erel in H0.
-    do 2 rewrite subst_comp_exp. epose proof (nH0 := H1 m _ _ _).
+    + eapply Erel_open_scope in Hb as [_ Hb]. rewrite length_map.
+      apply -> subst_preserves_scope_exp. exact Hb.
+      rewrite <- Hlen in *.
+      apply upn_scope. now apply Hξ.
+  - unfold Erel_open, Erel in Hb. rename H into Hlenvl, H0 into Hvl.
+    do 2 rewrite subst_comp_exp. epose proof (nH0 := Hb m _ _ _).
     destruct nH0 as [nCl1 [nCl2 nH0]].
-    split. 2: split. exact nCl1. exact nCl2. intros. eapply nH0.
-    3: exact H6.
+    split. 2: split. exact nCl1. exact nCl2. intros k Hk F1 F2 HF Hterm. eapply nH0.
+    3: exact Hterm.
     lia. assumption.
   Unshelve.
-      subst; apply biforall_length in H4 as Hvl1vl0.
-      apply biforall_length in H2 as Hext1ext2.
+      subst; apply biforall_length in Hvl as Hvl1vl0.
+      apply biforall_length in Hext as Hext1ext2.
       split. 2: split.
       (** scopes **)
       1-2: rewrite subst_list_extend; auto;[
         |simpl_convert_length; auto].
       1-2: apply scoped_list_subscoped_eq;[
-        simpl_convert_length; auto| |apply H3].
-      1-2: rewrite indexed_to_forall; intros.
+        simpl_convert_length; auto| |apply Hξ].
+      1-2: rewrite indexed_to_forall; intros i Hi.
       1: {
-        eapply nth_possibilities in H0 as [[Hs Hlia]|[Hs [Hlia1 Hlia2]]];
+        eapply nth_possibilities in Hi as [[Hs Hlia]|[Hs [Hlia1 Hlia2]]];
         repeat simpl_convert_length; rewrite Hs; clear Hs.
         Unshelve.
         3-4: exact VNil.
@@ -354,35 +349,35 @@ Proof.
           ext1) 0 0 (˝VNil)) with (F (0, 0, ˝VNil)) by now subst F.
           rewrite map_nth. destruct (nth i ext1 (0, 0, ˝ VNil)) eqn:P.
           destruct p. subst F. simpl.
-          eapply biforall_forall with (i := i) in H2 as H2'.
-          rewrite P in H2'. 2: lia. Unshelve. 2: exact (0, 0, ˝VNil).
+          eapply biforall_forall with (i := i) in Hext as Hexti.
+          rewrite P in Hexti. 2: lia. Unshelve. 2: exact (0, 0, ˝VNil).
           destruct (nth i ext2 (0, 0, ˝ VNil)) eqn:P2. destruct p.
-          inv H2'. constructor.
-          - intros. do 2 rewrite map_map. repeat rewrite length_map in *.
+          inv Hexti. constructor.
+          - intros i0 Hi0. do 2 rewrite map_map. repeat rewrite length_map in *.
             extract_map_fun F. replace 0 with (F (0, 0, ˝VNil)) by now subst F.
             rewrite map_nth.
             extract_map_fun G. replace (˝VNil) with (G (0, 0, ˝VNil)) at 3 by now subst G.
             rewrite map_nth.
             destruct (nth i0 ext1 (0, 0, ˝ VNil)) eqn:P3. destruct p.
             subst F G. cbn.
-            eapply biforall_forall with (i := i0) in H2 as H2''. 2: lia.
-            rewrite P3 in H2''.
+            eapply biforall_forall with (i := i0) in Hext as Hexti0. 2: lia.
+            rewrite P3 in Hexti0.
             Unshelve. 2: exact (0, 0, ˝VNil).
-            destruct (nth i0 ext2 (0, 0, ˝ VNil)). destruct p. inv H2''.
-            destruct H7 as [H8 H7].
-            apply Erel_open_scope in H7 as [H7 _].
-            apply -> subst_preserves_scope_exp. exact H7.
-            apply upn_scope. apply H3.
+            destruct (nth i0 ext2 (0, 0, ˝ VNil)). destruct p. inv Hexti0.
+            destruct H1 as [_ He].
+            apply Erel_open_scope in He as [He _].
+            apply -> subst_preserves_scope_exp. exact He.
+            apply upn_scope. apply Hξ.
           - rewrite length_map. apply -> subst_preserves_scope_exp.
-            destruct H5 as [H6 H5].
-            apply Erel_open_scope in H5 as [H5 _]. exact H5.
-            apply upn_scope. apply H3.
-        * eapply biforall_forall with (i := i - length ext1) in H4. 2: lia.
-          apply Vrel_closed_l in H4. exact H4.
+            destruct H0 as [_ He].
+            apply Erel_open_scope in He as [He _]. exact He.
+            apply upn_scope. apply Hξ.
+        * eapply biforall_forall with (i := i - length ext1) in Hvl. 2: lia.
+          apply Vrel_closed_l in Hvl. exact Hvl.
       }
       1: {
         (* this is the symmetric version of the previous proof *)
-        eapply nth_possibilities in H0 as [[Hs Hlia]|[Hs [Hlia1 Hlia2]]]; rewrite Hs; clear Hs; repeat simpl_convert_length.
+        eapply nth_possibilities in Hi as [[Hs Hlia]|[Hs [Hlia1 Hlia2]]]; rewrite Hs; clear Hs; repeat simpl_convert_length.
         Unshelve.
         3: exact VNil.
         * unfold convert_to_closlist. rewrite map_map.
@@ -401,35 +396,35 @@ Proof.
           ext2) 0 0 (˝VNil)) with (F (0, 0, ˝VNil)) by now subst F.
           rewrite map_nth. destruct (nth i ext1 (0, 0, ˝ VNil)) eqn:P.
           destruct p. subst F. simpl.
-          eapply biforall_forall with (i := i) in H2 as H2'.
-          rewrite P in H2'. 2: lia. Unshelve. 2: exact (0, 0, ˝VNil).
+          eapply biforall_forall with (i := i) in Hext as Hexti.
+          rewrite P in Hexti. 2: lia. Unshelve. 2: exact (0, 0, ˝VNil).
           destruct (nth i ext2 (0, 0, ˝ VNil)) eqn:P2. destruct p.
-          inv H2'. constructor.
-          - intros. do 2 rewrite map_map. repeat rewrite length_map in *.
+          inv Hexti. constructor.
+          - intros i0 Hi0. do 2 rewrite map_map. repeat rewrite length_map in *.
             extract_map_fun F. replace 0 with (F (0, 0, ˝VNil)) by now subst F.
             rewrite map_nth.
             extract_map_fun G. replace (˝VNil) with (G (0, 0, ˝VNil)) at 3 by now subst G.
             rewrite map_nth.
             destruct (nth i0 ext1 (0, 0, ˝ VNil)) eqn:P3. destruct p.
             subst F G. cbn.
-            eapply biforall_forall with (i := i0) in H2 as H2''. 2: lia.
-            rewrite P3 in H2''.
+            eapply biforall_forall with (i := i0) in Hext as Hexti0. 2: lia.
+            rewrite P3 in Hexti0.
             Unshelve. 2: exact (0, 0, ˝VNil).
-            destruct (nth i0 ext2 (0, 0, ˝ VNil)). destruct p. inv H2''.
-            destruct H7 as [H8 H7].
-            apply Erel_open_scope in H7 as [_ H7].
-            apply -> subst_preserves_scope_exp. exact H7.
-            cbn. rewrite Hext1ext2. apply upn_scope. apply H3.
+            destruct (nth i0 ext2 (0, 0, ˝ VNil)). destruct p. inv Hexti0.
+            destruct H1 as [_ He].
+            apply Erel_open_scope in He as [_ He].
+            apply -> subst_preserves_scope_exp. exact He.
+            cbn. rewrite Hext1ext2. apply upn_scope. apply Hξ.
           - rewrite length_map. apply -> subst_preserves_scope_exp.
-            destruct H5 as [H6 H5].
-            apply Erel_open_scope in H5 as [_ H5]. exact H5.
-            rewrite Hext1ext2. apply upn_scope. apply H3.
-        * eapply biforall_forall with (i := i - length ext1) in H4. 2: lia.
-          apply Vrel_closed_r in H4.
-          rewrite <- Hext1ext2. exact H4.
+            destruct H0 as [_ He].
+            apply Erel_open_scope in He as [_ He]. exact He.
+            rewrite Hext1ext2. apply upn_scope. apply Hξ.
+        * eapply biforall_forall with (i := i - length ext1) in Hvl. 2: lia.
+          apply Vrel_closed_r in Hvl.
+          rewrite <- Hext1ext2. exact Hvl.
       }
       (** scopes up to this point **)
-      intros.
+      intros x Hx.
       do 2 (rewrite substcomp_list_eq; [|simpl_convert_length; lia]).
       do 2 rewrite substcomp_id_l.
       epose proof (list_subst_get_possibilities _ _ _) as [[Hs Hlia]|[Hs Hlia]];
@@ -466,15 +461,15 @@ Proof.
           destruct (nth x ext2 (0, 0, ˝ VNil)) eqn:P2.
           destruct p, p0. subst F G. simpl.
           assert (n1 = n3 /\ n0 = n2) as [? ?]. {
-            eapply biforall_forall with (i := x) in H2.
-            rewrite P1, P2 in H2. split; apply H2.
+            eapply biforall_forall with (i := x) in Hext.
+            rewrite P1, P2 in Hext. split; apply Hext.
             lia.
           }
           subst.
-          apply H; auto.
+          apply IH; auto.
           2: eapply Grel_downclosed; eauto.
-          eapply biforall_forall with (i := x) in H2.
-          rewrite P1, P2 in H2. apply H2.
+          eapply biforall_forall with (i := x) in Hext.
+          rewrite P1, P2 in Hext. apply Hext.
           lia.
         + repeat simpl_convert_length.
           rewrite Hvl1vl0, Hext1ext2 in *. lia.
@@ -482,13 +477,13 @@ Proof.
           rewrite Hvl1vl0, Hext1ext2 in *. lia.
         + rewrite Hs3, Hs4. repeat simpl_convert_length.
           do 2 rewrite length_map.
-          eapply biforall_forall in H4. rewrite Hext1ext2. exact H4.
+          eapply biforall_forall in Hvl. rewrite Hext1ext2. exact Hvl.
           lia.
       * repeat simpl_convert_length. lia.
       * shelve. (* we prove this after the next goal *)
       * rewrite Hs, Hs2. repeat simpl_convert_length.
         rewrite length_app, length_map, length_map.
-        destruct H3 as [Hss1 [Hss2 Hrel]].
+        destruct Hξ as [Hss1 [Hss2 Hrel]].
         specialize (Hrel (x - (length ext1 + length vl1)) ltac:(lia)).
         rewrite Hext1ext2, Hvl1vl0 in *.
         repeat break_match_goal; trivial.
@@ -516,51 +511,52 @@ Lemma Vrel_Clos_compat_closed :
                e2.[list_subst (convert_to_closlist ext2 ++ vl') idsubst]) ->
   Vrel n (VClos ext1 id1 vl1 e1) (VClos ext2 id2 vl2 e2).
 Proof.
-  intros. rewrite Vrel_Fix_eq. simpl. split. 2: split.
+  intros n ext1 ext2 id1 id2 vl1 vl2 e1 e2 Hvl Hid Hext1 Hext2 Hbody.
+  rewrite Vrel_Fix_eq. simpl. split. 2: split.
   1: {
     constructor.
-    * intros. do 2 rewrite map_nth with (d := (0, 0, ˝VNil)).
-      rewrite indexed_to_forall with (def := (0, 0, ˝VNil)) in H1.
-      apply H1 in H4. destruct nth, p. cbn. now rewrite Nat.add_0_r.
-    * specialize (H3 n ltac:(lia) (repeat VNil vl1) (repeat VNil vl1)).
+    * intros i Hi. do 2 rewrite map_nth with (d := (0, 0, ˝VNil)).
+      rewrite indexed_to_forall with (def := (0, 0, ˝VNil)) in Hext1.
+      apply Hext1 in Hi. destruct nth, p. cbn. now rewrite Nat.add_0_r.
+    * specialize (Hbody n ltac:(lia) (repeat VNil vl1) (repeat VNil vl1)).
       replace (length ext1 + vl1 + 0) with
               (length (convert_to_closlist ext1 ++ repeat VNil vl1)).
       2: { unfold convert_to_closlist.
            rewrite length_app, length_map, repeat_length. lia. }
       apply subst_implies_list_scope.
       apply Forall_app. split.
-      - apply closlist_scope. intros.
+      - apply closlist_scope. intros i Hi.
         do 2 rewrite map_nth with (d := (0, 0, ˝VNil)).
-        rewrite indexed_to_forall with (def := (0, 0, ˝VNil)) in H1.
-        apply H1 in H4. destruct nth, p. now rewrite Nat.add_0_r.
+        rewrite indexed_to_forall with (def := (0, 0, ˝VNil)) in Hext1.
+        apply Hext1 in Hi. destruct nth, p. now rewrite Nat.add_0_r.
       - now apply Forall_repeat.
-      - apply Erel_closed_l in H3; auto.
+      - apply Erel_closed_l in Hbody; auto.
         now rewrite repeat_length.
         clear. induction vl1; simpl; auto.
   }
   1: {
     constructor.
-    * intros. do 2 rewrite map_nth with (d := (0, 0, ˝VNil)).
-      rewrite indexed_to_forall with (def := (0, 0, ˝VNil)) in H2.
-      apply H2 in H4. destruct nth, p. cbn. now rewrite Nat.add_0_r.
-    * specialize (H3 n ltac:(lia) (repeat VNil vl2) (repeat VNil vl2)).
+    * intros i Hi. do 2 rewrite map_nth with (d := (0, 0, ˝VNil)).
+      rewrite indexed_to_forall with (def := (0, 0, ˝VNil)) in Hext2.
+      apply Hext2 in Hi. destruct nth, p. cbn. now rewrite Nat.add_0_r.
+    * specialize (Hbody n ltac:(lia) (repeat VNil vl2) (repeat VNil vl2)).
       replace (length ext2 + vl2 + 0) with
               (length (convert_to_closlist ext2 ++ repeat VNil vl2)).
       2: { unfold convert_to_closlist.
            rewrite length_app, length_map, repeat_length. lia. }
       apply subst_implies_list_scope.
       apply Forall_app. split.
-      - apply closlist_scope. intros.
+      - apply closlist_scope. intros i Hi.
         do 2 rewrite map_nth with (d := (0, 0, ˝VNil)).
-        rewrite indexed_to_forall with (def := (0, 0, ˝VNil)) in H2.
-        apply H2 in H4. destruct nth, p. now rewrite Nat.add_0_r.
+        rewrite indexed_to_forall with (def := (0, 0, ˝VNil)) in Hext2.
+        apply Hext2 in Hi. destruct nth, p. now rewrite Nat.add_0_r.
       - now apply Forall_repeat.
-      - apply Erel_closed_r in H3; auto.
+      - apply Erel_closed_r in Hbody; auto.
         now rewrite repeat_length.
         clear. induction vl2; simpl; auto.
   }
   split; auto. split; auto. subst.
-  intros. apply H3. lia. lia. auto.
+  intros. apply Hbody. lia. lia. auto.
 Qed.
 
 (** Tuples with pairwise related elements are related. *)
@@ -569,20 +565,20 @@ Lemma Vrel_Tuple_compat_closed :
  ->
   Vrel m (VTuple l) (VTuple l').
 Proof.
-  intros. induction H; rewrite Vrel_Fix_eq; simpl; intuition.
-  * constructor. intros. inv H.
-  * constructor. intros. inv H.
-  * constructor. intros. destruct i.
-    - now apply Vrel_closed_l in H.
-    - simpl. apply Vrel_closed_l in IHlist_biforall. destruct_scopes.
-      apply H4. simpl in H1. lia.
-  * constructor. intros. destruct i.
-    - now apply Vrel_closed_r in H.
-    - simpl. apply Vrel_closed_r in IHlist_biforall. destruct_scopes.
-      apply H4. simpl in H1. lia.
+  intros m l l' Hl. induction Hl as [|hd hd' tl tl' Hhd Htl IHtl]; rewrite Vrel_Fix_eq; simpl; intuition.
+  * constructor. intros i Hi. inv Hi.
+  * constructor. intros i Hi. inv Hi.
+  * constructor. intros i Hi. destruct i.
+    - now apply Vrel_closed_l in Hhd.
+    - simpl. apply Vrel_closed_l in IHtl. destruct_scopes.
+      apply H1. simpl in Hi. lia.
+  * constructor. intros i Hi. destruct i.
+    - now apply Vrel_closed_r in Hhd.
+    - simpl. apply Vrel_closed_r in IHtl. destruct_scopes.
+      apply H1. simpl in Hi. lia.
   * now rewrite <- Vrel_Fix_eq.
-  * rewrite Vrel_Fix_eq in IHlist_biforall.
-    apply IHlist_biforall.
+  * rewrite Vrel_Fix_eq in IHtl.
+    apply IHtl.
 Qed.
 
 #[global]
@@ -594,9 +590,9 @@ Lemma Vrel_Tuple_compat :
 ->
   Vrel_open Γ (VTuple l) (VTuple l').
 Proof.
-  intros. unfold Vrel_open. intros. simpl.
+  intros Γ l l' Hl. unfold Vrel_open. intros. simpl.
   apply Vrel_Tuple_compat_closed.
-  eapply biforall_map. exact H. intros. auto.
+  eapply biforall_map. exact Hl. intros. auto.
 Qed.
 
 #[global]
@@ -609,24 +605,24 @@ Lemma Vrel_Map_compat_closed :
  ->
   Vrel m (VMap l) (VMap l').
 Proof.
-  intros. induction H; rewrite Vrel_Fix_eq; simpl; intuition.
-  * constructor; intros; inv H.
-  * constructor; intros; inv H.
-  * destruct IHlist_biforall as [? [? _]]. destruct hd, hd', H.
-    apply Vrel_closed_l in H. apply Vrel_closed_l in H3.
+  intros m l l' Hl. induction Hl as [|hd hd' tl tl' Hhd Htl IHtl]; rewrite Vrel_Fix_eq; simpl; intuition.
+  * constructor; intros i Hi; inv Hi.
+  * constructor; intros i Hi; inv Hi.
+  * destruct IHtl as [Hcl1 [Hcl2 _]]. destruct hd, hd', Hhd as [Hk Hv].
+    apply Vrel_closed_l in Hk. apply Vrel_closed_l in Hv.
     destruct_scopes.
-    constructor; intros; simpl in *; destruct i; auto.
+    constructor; intros i Hi; simpl in *; destruct i; auto.
+    - apply H1. lia.
     - apply H4. lia.
-    - apply H8. lia.
-  * destruct IHlist_biforall as [? [? _]]. destruct hd, hd', H.
-    apply Vrel_closed_r in H. apply Vrel_closed_r in H3.
+  * destruct IHtl as [Hcl1 [Hcl2 _]]. destruct hd, hd', Hhd as [Hk Hv].
+    apply Vrel_closed_r in Hk. apply Vrel_closed_r in Hv.
     destruct_scopes.
-    constructor; intros; simpl in *; destruct i; auto.
-    - apply H5. lia.
-    - apply H7. lia.
+    constructor; intros i Hi; simpl in *; destruct i; auto.
+    - apply H0. lia.
+    - apply H2. lia.
   * destruct hd, hd'. do 2 rewrite <- Vrel_Fix_eq. intuition.
-    rewrite Vrel_Fix_eq in IHlist_biforall.
-    apply IHlist_biforall.
+    rewrite Vrel_Fix_eq in IHtl.
+    apply IHtl.
 Qed.
 
 #[global]
@@ -639,9 +635,9 @@ Lemma Vrel_Map_compat :
  ->
   Vrel_open Γ (VMap l) (VMap l').
 Proof.
-  intros. unfold Vrel_open. intros. simpl.
+  intros Γ l l' Hl. unfold Vrel_open. intros k ξ₁ ξ₂ Hξ. simpl.
   apply Vrel_Map_compat_closed.
-  eapply biforall_map. exact H. intros. destruct x, y, H1. split; auto.
+  eapply biforall_map. exact Hl. intros [v1 v2] [v1' v2'] [Hv1 Hv2]. split; auto.
 Qed.
 
 #[global]
@@ -717,9 +713,9 @@ Lemma Erel_Val_compat :
     Vrel_open Γ v v' ->
     Erel_open Γ (˝v) (˝v').
 Proof.
-  intros.
+  intros Γ v v' Hv.
   unfold Erel_open, Vrel_open in *; intros.
-  simpl. now apply Erel_Val_compat_closed, H.
+  simpl. now apply Erel_Val_compat_closed, Hv.
 Qed.
 
 #[global]
@@ -787,23 +783,23 @@ Proof.
     destruct v1, v2; inv Hm; rewrite Vrel_Fix_eq in Hv; destruct Hv as [_ [_ ?]]; try contradiction.
     destruct_scopes.
     revert l0 l1 l2 H Hp l1' H0 H3 H4.
-    induction l as [|ph l IHl]; intros l0 l1 l2 H Hp l1' H0 H3 H4.
-    - destruct l0, l1, l2; simpl in Hp, H; try contradiction. 2: congruence.
-      inv H0. eexists. split. reflexivity. constructor.
+    induction l as [|ph l IHl]; intros l0 l1 l2 Hl Hp l1' Hmatch Hcl2 Hcl1.
+    - destruct l0, l1, l2; simpl in Hp, Hl; try contradiction. 2: congruence.
+      inv Hmatch. eexists. split. reflexivity. constructor.
     - destruct l0 as [|p2h l0']; [contradiction|].
-      destruct l1 as [|v1h l1'']; [discriminate H0|].
+      destruct l1 as [|v1h l1'']; [discriminate Hmatch|].
       destruct l2 as [|v2h l2']; [contradiction|].
       destruct Hp as [Hph Hpt].
-      destruct H as [Hh Ht].
+      destruct Hl as [Hh Ht].
       rewrite <- Vrel_Fix_eq in Hh.
-      unfold match_and in H0.
-      repeat break_match_hyp; try congruence. inv H0.
-      specialize (H3 0 ltac:(simpl;lia)) as Hc2h; simpl in Hc2h.
-      specialize (H4 0 ltac:(simpl;lia)) as Hc1h; simpl in Hc1h.
+      unfold match_and in Hmatch.
+      repeat break_match_hyp; try congruence. inv Hmatch.
+      specialize (Hcl2 0 ltac:(simpl;lia)) as Hc2h; simpl in Hc2h.
+      specialize (Hcl1 0 ltac:(simpl;lia)) as Hc1h; simpl in Hc1h.
       pose proof (Forall_inv IHp1) as IHhead.
       specialize (IHhead p2h v1h v2h n Hh Hph Hc1h Hc2h v Heqm) as [l2a [Ea Ba]].
       specialize (IHl (Forall_inv_tail IHp1) l0' l1'' l2' Ht Hpt v0 Heqm0
-        (fun i H => H3 (S i) ltac:(simpl; lia)) (fun i H => H4 (S i) ltac:(simpl; lia)))
+        (fun i Hi => Hcl2 (S i) ltac:(simpl; lia)) (fun i Hi => Hcl1 (S i) ltac:(simpl; lia)))
         as [l2b [Eb Bb]].
       eexists. simpl. unfold match_and. simpl.
       rewrite Ea. setoid_rewrite Eb. split. reflexivity.
@@ -814,26 +810,26 @@ Proof.
     destruct v1, v2; inv Hm; rewrite Vrel_Fix_eq in Hv; destruct Hv as [_ [_ ?]]; try contradiction.
     destruct_scopes.
     revert l0 l1 l2 H Hp l1' H0 H2 H3 H4 H6.
-    induction l as [|[p1k p1v] l IHl]; intros l0 l1 l2 H Hp l1' H0 H2 H3 H4 H6.
-    - destruct l0, l1, l2; simpl in Hp, H; try contradiction; try congruence.
-      inv H0. eexists. split. reflexivity. constructor.
+    induction l as [|[p1k p1v] l IHl]; intros l0 l1 l2 Hl Hp l1' Hmatch Hcl2k Hcl1k Hcl2v Hcl1v.
+    - destruct l0, l1, l2; simpl in Hp, Hl; try contradiction; try congruence.
+      inv Hmatch. eexists. split. reflexivity. constructor.
     - destruct l0 as [|[p2k p2v] l0']; [contradiction|].
-      destruct l1 as [|[v1k v1v] l1'']; [discriminate H0|].
+      destruct l1 as [|[v1k v1v] l1'']; [discriminate Hmatch|].
       destruct l2 as [|[v2k v2v] l2']; [contradiction|].
       destruct Hp as [Hpk [Hpv Hpt]].
-      destruct H as [Hk [Hvv Ht]].
+      destruct Hl as [Hk [Hvv Ht]].
       rewrite <- Vrel_Fix_eq in Hk. rewrite <- Vrel_Fix_eq in Hvv.
-      unfold match_and in H0.
-      repeat break_match_hyp; try congruence. inv H0.
+      unfold match_and in Hmatch.
+      repeat break_match_hyp; try congruence. inv Hmatch.
       destruct (Forall_inv IHp1) as [IHk IHv].
-      pose proof (H3 0 ltac:(simpl; lia)) as Hc1k; pose proof (H2 0 ltac:(simpl; lia)) as Hc2k.
-      pose proof (H6 0 ltac:(simpl; lia)) as Hc1v; pose proof (H4 0 ltac:(simpl; lia)) as Hc2v.
+      pose proof (Hcl1k 0 ltac:(simpl; lia)) as Hc1k; pose proof (Hcl2k 0 ltac:(simpl; lia)) as Hc2k.
+      pose proof (Hcl1v 0 ltac:(simpl; lia)) as Hc1v; pose proof (Hcl2v 0 ltac:(simpl; lia)) as Hc2v.
       simpl in Hc1k, Hc2k, Hc1v, Hc2v.
       specialize (IHk p2k v1k v2k n Hk Hpk Hc1k Hc2k v1 Heqm1) as [l2a [Ea Ba]].
       specialize (IHv p2v v1v v2v n Hvv Hpv Hc1v Hc2v v2 Heqm2) as [l2b [Eb Bb]].
       specialize (IHl (Forall_inv_tail IHp1) l0' l1'' l2' Ht Hpt v0 Heqm0
-        (fun i H => H2 (S i) ltac:(simpl; lia)) (fun i H => H3 (S i) ltac:(simpl; lia))
-        (fun i H => H4 (S i) ltac:(simpl; lia)) (fun i H => H6 (S i) ltac:(simpl; lia)))
+        (fun i Hi => Hcl2k (S i) ltac:(simpl; lia)) (fun i Hi => Hcl1k (S i) ltac:(simpl; lia))
+        (fun i Hi => Hcl2v (S i) ltac:(simpl; lia)) (fun i Hi => Hcl1v (S i) ltac:(simpl; lia)))
         as [l2c [Ec Bc]].
       eexists. split.
       simpl. rewrite Ea, Eb.
@@ -847,13 +843,13 @@ Proof.
     destruct v1, v2; inv Hm; rewrite Vrel_Fix_eq in Hv; destruct Hv as [_ [_ ?]]; try contradiction.
     subst bits0.
     revert bits segments Hp l1' H0 Cv1 Cv2.
-    induction l as [|seg1 l IHl]; intros bits segments Hp l1' H0 Cv1 Cv2.
+    induction l as [|seg1 l IHl]; intros bits segments Hp l1' Hmatch Cv1 Cv2.
     - destruct segments; case_match; try congruence; try contradiction.
-      inv H0. simpl. rewrite H. eexists. split. reflexivity. by constructor.
-    - inv IHp1. destruct seg1; simpl in *.
+      inv Hmatch. simpl. rewrite H. eexists. split. reflexivity. by constructor.
+    - apply Forall_cons_iff in IHp1 as [IHseg IHsegs]. destruct seg1; simpl in *.
       destruct segments; try contradiction.
       destruct Hp as [Hp [Hv [? [? [? [? HGo]]]]]]. subst.
-      specialize (IHl H3). clear H3.
+      specialize (IHl IHsegs).
       destruct s; simpl in *.
       apply Vrel_possibilities in Hv; intuition; destruct_hyps; subst; try congruence.
       case_match.
@@ -868,7 +864,7 @@ Proof.
           all: rewrite Vrel_Fix_eq; simpl; repeat constructor.
         }
         apply Vrel_closed_l in X as Xcl.
-        by specialize (H2 _ _ _ _ X Hp Xcl Xcl _ H0).
+        by specialize (IHseg _ _ _ _ X Hp Xcl Xcl _ Hmatch).
       + (* size ≠ all *)
         destruct (null segments && Lit_beq x "all"%string) eqn:X.
         1: {
@@ -880,12 +876,12 @@ Proof.
         destruct x; simpl in *; try congruence.
         case_match; try congruence.
         unfold match_and, bind_match in *.
-        destruct decode_bits eqn:X2 in H0; try congruence.
+        destruct decode_bits eqn:X2 in Hmatch; try congruence.
         2: { break_match_hyp; congruence. }
         destruct (match_pattern seg_val v) eqn:X3; try congruence.
         2: { break_match_hyp; congruence. }
         break_match_hyp; try congruence.
-        inv H0.
+        inv Hmatch.
         specialize (IHl _ _ HGo _ Heqm ltac:(constructor) ltac:(constructor))
           as [lm [Xeq Xall]].
         clear Heqm.
@@ -897,7 +893,7 @@ Proof.
           all: rewrite Vrel_Fix_eq; simpl; repeat constructor.
         }
         apply Vrel_closed_l in Xv as Xcl.
-        specialize (H2 _ _ _ _ Xv Hp Xcl Xcl _ X3) as [pm [Xeq Xall2]].
+        specialize (IHseg _ _ _ _ Xv Hp Xcl Xcl _ X3) as [pm [Xeq Xall2]].
         rewrite Xeq.
         eexists. split. reflexivity.
         by apply biforall_app.
@@ -1077,13 +1073,14 @@ Proof.
       Prel n (seg_val seg) p2 ->
       match_pattern (seg_val seg) v1 = NotMatches ->
       match_pattern p2 v2 = NotMatches
-    )); intros.
-  8-13: by constructor.
-  * destruct p2; inv H0.
-    destruct v1, v2; rewrite Vrel_Fix_eq in H; simpl in *;
+    )).
+  8-13: intros; by constructor.
+  all: intros p2 v1 v2 n Hv Hp Hnm.
+  * destruct p2; inv Hp.
+    destruct v1, v2; rewrite Vrel_Fix_eq in Hv; simpl in *;
     try congruence; intuition.
-  * destruct p2; inv H0.
-    destruct v1, v2; rewrite Vrel_Fix_eq in H; simpl in *;
+  * destruct p2; inv Hp.
+    destruct v1, v2; rewrite Vrel_Fix_eq in Hv; simpl in *;
     try congruence; intuition.
     break_match_hyp; try congruence; break_match_goal.
     subst. congruence. reflexivity.
@@ -1091,21 +1088,21 @@ Proof.
     try congruence; intuition.
     break_match_hyp; try congruence; break_match_goal.
     subst. congruence. reflexivity. *)
-  * destruct p2; inv H0.
-  * destruct p2; inv H0.
-    destruct v1, v2; rewrite Vrel_Fix_eq in H; simpl in *;
+  * destruct p2; inv Hp.
+  * destruct p2; inv Hp.
+    destruct v1, v2; rewrite Vrel_Fix_eq in Hv; simpl in *;
     try congruence; intuition.
     unfold match_and in *.
     destruct_scopes.
     repeat break_match_hyp; try congruence.
-    - epose proof (match_pattern_Vrel _ _ _ _ _ ltac:(by rewrite Vrel_Fix_eq; exact H4) H2
+    - epose proof (match_pattern_Vrel _ _ _ _ _ ltac:(by rewrite Vrel_Fix_eq; exact H2) H
           _ Heqm) as [x [Heqm' Hl]].
       rewrite Heqm'.
       eapply IHp1_2 in Heqm0. rewrite Heqm0.
       reflexivity.
       all: try rewrite Vrel_Fix_eq; eassumption.
     - eapply IHp1_1 in Heqm. rewrite Heqm.
-      epose proof (match_pattern_Vrel _ _ _ _ _ ltac:(by rewrite Vrel_Fix_eq; exact H6) H3
+      epose proof (match_pattern_Vrel _ _ _ _ _ ltac:(by rewrite Vrel_Fix_eq; exact H5) H0
           _ Heqm0) as [x [Heqm' Hl]].
       rewrite Heqm'.
       reflexivity.
@@ -1114,14 +1111,14 @@ Proof.
       eapply IHp1_2 in Heqm0. rewrite Heqm0.
       reflexivity.
       all: try rewrite Vrel_Fix_eq; eassumption.
-  * destruct p2; try inv H0. simpl in H0.
-    destruct v1, v2; rewrite Vrel_Fix_eq in H; simpl in *;
-    try congruence; intuition. destruct_scopes. clear H5 H6.
+  * destruct p2; try inv Hp. simpl in Hp.
+    destruct v1, v2; rewrite Vrel_Fix_eq in Hv; simpl in *;
+    try congruence; intuition. destruct_scopes. clear H3 H4.
     generalize dependent l0. generalize dependent l1. revert l2. induction IHp1; intros.
     - destruct l1; auto; destruct l0; auto; destruct l2; auto; contradiction.
     - destruct_foralls.
       destruct l0. contradiction.
-      destruct H0 as [Hprel Hrestrel].
+      destruct Hp as [Hprel Hrestrel].
       destruct l1.
       + destruct l2; auto. contradiction.
       + destruct l2; auto.
@@ -1141,17 +1138,17 @@ Proof.
            break_match_hyp; try congruence.
            -- eapply match_pattern_list_fix in Heqm as [l' [Heqm ?]].
               by setoid_rewrite Heqm.
-              { apply list_biforall_fix_1 in H2.
-                eapply biforall_impl in H2. eassumption.
+              { apply list_biforall_fix_1 in H1.
+                eapply biforall_impl in H1. eassumption.
                 intros. by rewrite Vrel_Fix_eq. }
               { by apply list_biforall_fix_1. }
            -- eapply IHIHp1 in Heqm. by rewrite Heqm.
               all: assumption.
         ** congruence.
-  * unfold Prel in H0.
-    destruct p2; try inv H0. simpl in H0.
-    destruct v1, v2; rewrite Vrel_Fix_eq in H; simpl in *;
-    try congruence; intuition. destruct_scopes. clear H5 H7 H3 H8.
+  * unfold Prel in Hp.
+    destruct p2; try inv Hp. simpl in Hp.
+    destruct v1, v2; rewrite Vrel_Fix_eq in Hv; simpl in *;
+    try congruence; intuition. destruct_scopes. clear H1 H3 H5 H6.
     generalize dependent l0. generalize dependent l1. revert l2. induction IHp1; intros.
     - destruct l1; auto; try congruence. destruct l0; auto; try congruence.
       destruct l2; auto; try congruence.
@@ -1175,15 +1172,15 @@ Proof.
               break_match_hyp; try congruence.
               eapply IHIHp1 in Heqm. by rewrite Heqm.
               all: assumption.
-           -- eapply H7 in D2. rewrite D2.
+           -- eapply H6 in D2. rewrite D2.
               2: { rewrite Vrel_Fix_eq; eassumption. }
               2: { assumption. }
               break_match_hyp; try congruence.
               ++ eapply match_pattern_map_fix in Heqm as [? [D3 Hl3]]. rewrite D3.
                  reflexivity.
                  {
-                   apply list_biforall_map_fix_1 in H6.
-                   eapply biforall_impl in H6. eassumption.
+                   apply list_biforall_map_fix_1 in H5.
+                   eapply biforall_impl in H5. eassumption.
                    destruct x0, y.
                    intros. by do 2 rewrite Vrel_Fix_eq.
                  }
@@ -1201,75 +1198,75 @@ Proof.
               ++ eapply match_pattern_map_fix in Heqm as [? [D3 Hl3]]. rewrite D3.
                  reflexivity.
                  {
-                   apply list_biforall_map_fix_1 in H6.
-                   eapply biforall_impl in H6. eassumption.
+                   apply list_biforall_map_fix_1 in H5.
+                   eapply biforall_impl in H5. eassumption.
                    destruct x0, y.
                    intros. by do 2 rewrite Vrel_Fix_eq.
                  }
                   apply list_biforall_map_fix_1 in H3. exact H3.
               ++ eapply IHIHp1 in Heqm. by rewrite Heqm.
                  all: assumption.
-           -- eapply H7 in D2. rewrite D2.
+           -- eapply H6 in D2. rewrite D2.
               2: { rewrite Vrel_Fix_eq; eassumption. }
               2: { assumption. }
               break_match_hyp; try congruence.
               ++ eapply match_pattern_map_fix in Heqm as [? [D3 Hl3]]. rewrite D3.
                  reflexivity.
                  {
-                   apply list_biforall_map_fix_1 in H6.
-                   eapply biforall_impl in H6. eassumption.
+                   apply list_biforall_map_fix_1 in H5.
+                   eapply biforall_impl in H5. eassumption.
                    destruct x, y.
                    intros. by do 2 rewrite Vrel_Fix_eq.
                  }
                   apply list_biforall_map_fix_1 in H3. exact H3.
               ++ eapply IHIHp1 in Heqm. by rewrite Heqm.
                  all: assumption.
-  * unfold Prel in H0.
-    destruct p2; try inv H0. simpl in H0.
-    destruct v1, v2; rewrite Vrel_Fix_eq in H; simpl in *;
+  * unfold Prel in Hp.
+    destruct p2; try inv Hp. simpl in Hp.
+    destruct v1, v2; rewrite Vrel_Fix_eq in Hv; simpl in *;
     try congruence; intuition. subst.
-    clear H H2.
+    clear H H1.
     generalize dependent segments. generalize dependent bits0. induction IHp1; intros.
     - destruct segments; try contradiction. assumption.
     - destruct segments; try contradiction.
       destruct x, s; simpl in *.
       intuition; subst.
-      apply Vrel_possibilities in H0 as Hx; intuition; destruct_hyps; subst; try reflexivity.
+      apply Vrel_possibilities in H2 as Hx; intuition; destruct_hyps; subst; try reflexivity.
       (* size = size0, since they are literals, but the patterns could be equivalent *)
       case_match.
-      + apply andb_true_iff in H3 as [Hnull Heq].
+      + apply andb_true_iff in H1 as [Hnull Heq].
         destruct l, segments; simpl in *; try congruence; try contradiction.
         rewrite Heq.
-        unfold bind_match in H1. case_match; try congruence.
+        unfold bind_match in Hnm. case_match; try congruence.
         ** unfold bind_match.
            erewrite H. reflexivity. 2: eassumption. 2: eassumption.
-           clear -H3.
-           unfold decode_bits in H3. case_match; try congruence; try invMatch.
+           clear -H1.
+           unfold decode_bits in H1. case_match; try congruence; try invMatch.
            2: case_match; invMatch.
            all: by rewrite Vrel_Fix_eq.
         ** reflexivity.
       + assert (null l = null segments) as X. {
-          destruct l; destruct segments; simpl in H8; try reflexivity.
+          destruct l; destruct segments; simpl in H7; try reflexivity.
           all: contradiction.
         }
-        rewrite <-X, H3.
+        rewrite <-X, H1.
         destruct x; simpl. reflexivity.
         case_match. reflexivity.
         unfold match_and, bind_match in *.
-        destruct decode_bits eqn:Hdes in H1; try congruence;
+        destruct decode_bits eqn:Hdes in Hnm; try congruence;
         rewrite Hdes.
         ** assert (Vrel n v v) as Hvrel. {
              clear-Hdes. unfold decode_bits in Hdes.
              rewrite Vrel_Fix_eq. repeat case_match; invMatch; simpl; by auto.
            }
            case_match; try congruence.
-           -- eapply match_pattern_Vrel in H5 as [? [D Hl]]. rewrite D.
+           -- eapply match_pattern_Vrel in H4 as [? [D Hl]]. rewrite D.
               2: { eassumption. }
               2: { assumption. }
               case_match; try congruence.
-              eapply IHIHp1 in H5. rewrite H5.
+              eapply IHIHp1 in H4. rewrite H4.
               reflexivity. assumption.
-           -- eapply H in H5 as D. rewrite D.
+           -- eapply H in H4 as D. rewrite D.
               2: { eassumption. }
               2: { assumption. }
               case_match; try congruence.
@@ -1279,10 +1276,10 @@ Proof.
                    (VBitstring (bv_extract 0 (bvn_n bits0 - Z.to_N x * N.of_nat seg_unit0) (bvn_val bits0)))
                  ) as [? [D2 Hl2]].
                  { by apply Vrel_Bitstring_compat_closed. }
-                 { simpl. exact H8. }
-                 { exact H6. }
+                 { simpl. exact H7. }
+                 { exact H5. }
                  by setoid_rewrite D2.
-              ++ eapply IHIHp1 in H6. rewrite H6.
+              ++ eapply IHIHp1 in H5. rewrite H5.
                  reflexivity. assumption.
         ** case_match; try congruence.
            -- opose proof* (match_pattern_Vrel (PBin l) (PBin segments)
@@ -1290,10 +1287,10 @@ Proof.
                  (VBitstring (bv_extract 0 (bvn_n bits0 - Z.to_N x * N.of_nat seg_unit0) (bvn_val bits0)))
               ) as [? [D2 Hl2]].
               { by apply Vrel_Bitstring_compat_closed. }
-              { simpl. exact H8. }
-              { exact H5. }
+              { simpl. exact H7. }
+              { exact H4. }
               by setoid_rewrite D2.
-           -- eapply IHIHp1 in H5. rewrite H5.
+           -- eapply IHIHp1 in H4. rewrite H4.
               reflexivity. assumption.
 Qed.
 
@@ -1303,17 +1300,18 @@ Corollary nomatch_pattern_list_Vrel : forall pl1 pl2 vl1 vl2 n,
   list_biforall (Prel n) pl1 pl2 ->
   match_pattern_list pl1 vl1 = NotMatches -> match_pattern_list pl2 vl2 = NotMatches.
 Proof.
-  intros pl1 pl2 vl1 vl2 n H H0. revert vl1 vl2 H. induction H0; simpl; intros.
-  * inv H. now auto.
-  * inversion H1 as [|v1 v2 vs1 vs2 Hv Hvs]; subst; simpl in *.
+  intros pl1 pl2 vl1 vl2 n Hvl Hpl. revert vl1 vl2 Hvl.
+  induction Hpl as [|p p' pl pl' Hp Hpl IHpl]; simpl; intros vl1 vl2 Hvl Hnm.
+  * inv Hvl. now auto.
+  * inversion Hvl as [|v1 v2 vs1 vs2 Hv Hvs]; subst; simpl in *.
     - reflexivity.
     - unfold match_and in *.
-      destruct (match_pattern hd v1) eqn:Hp, (match_pattern_list tl vs1) eqn:Hl; try congruence.
-      + pose proof (match_pattern_Vrel _ _ _ _ _ Hv H _ Hp) as [? [Hp' _]].
-        rewrite Hp', (IHlist_biforall _ _ Hvs Hl). reflexivity.
-      + pose proof (match_pattern_list_Vrel _ _ _ _ _ Hvs H0 _ Hl) as [? [Hl' _]].
-        rewrite (nomatch_pattern_Vrel _ _ _ _ _ Hv H Hp), Hl'. reflexivity.
-      + rewrite (nomatch_pattern_Vrel _ _ _ _ _ Hv H Hp), (IHlist_biforall _ _ Hvs Hl).
+      destruct (match_pattern p v1) eqn:Hm, (match_pattern_list pl vs1) eqn:Hl; try congruence.
+      + pose proof (match_pattern_Vrel _ _ _ _ _ Hv Hp _ Hm) as [? [Hm' _]].
+        rewrite Hm', (IHpl _ _ Hvs Hl). reflexivity.
+      + pose proof (match_pattern_list_Vrel _ _ _ _ _ Hvs Hpl _ Hl) as [? [Hl' _]].
+        rewrite (nomatch_pattern_Vrel _ _ _ _ _ Hv Hp Hm), Hl'. reflexivity.
+      + rewrite (nomatch_pattern_Vrel _ _ _ _ _ Hv Hp Hm), (IHpl _ _ Hvs Hl).
         reflexivity.
 Qed.
 
@@ -1366,15 +1364,15 @@ Qed.
 Corollary PatListVars_Prel_open_biforall :
   forall Γ l1 l2, list_biforall (Prel_open Γ) l1 l2 -> PatListVars l1 = PatListVars l2.
 Proof.
-  intros.
+  intros Γ l1 l2 Hl.
   rewrite <- (PatListVars_subst l1) with (ξ := list_subst (repeat VNil Γ) idsubst).
   rewrite <- (PatListVars_subst l2) with (ξ := list_subst (repeat VNil Γ) idsubst).
   apply (PatListVars_Prel_biforall 0).
-  eapply biforall_map. exact H.
-  intros.
-  apply H0.
+  eapply biforall_map. exact Hl.
+  intros p1 p2 Hp.
+  apply Hp.
   rewrite <- (Nat.add_0_r Γ) at 1.
-  pose proof repeat_length VNil Γ. rewrite <- H1 at 1.
+  pose proof repeat_length VNil Γ as Hrep. rewrite <- Hrep at 1.
   apply (Grel_list 0).
   * apply Grel_idsubst.
   * clear. induction Γ; simpl; constructor; auto.
@@ -1397,105 +1395,106 @@ Lemma Erel_Case_compat_closed : forall n e1 e1' l l',
     ) l l' ->
     Erel n (ECase e1 l) (ECase e1' l').
 Proof.
-  intros.
-  destruct H as [He1 [He1' HErel1]].
-  apply biforall_length in H0 as Hlen.
+  intros n e1 e1' l l' [He1 [He1' HErel1]] Hcl.
+  apply biforall_length in Hcl as Hlen.
   split. 2: split. 1-2: do 2 constructor; auto.
   (* scopes: *)
   1-6: intros; eapply biforall_forall with
      (d1 := ([]:list Pat, ˝VNil, ˝VNil))
-     (d2 := ([]:list Pat, ˝VNil, ˝VNil)) in H0; [|try eassumption].
+     (d2 := ([]:list Pat, ˝VNil, ˝VNil)) in Hcl; [|try eassumption].
   5,7,9: rewrite Hlen; exact H.
   1-6: setoid_rewrite map_nth with (d := ([]:list Pat, ˝VNil, ˝VNil)).
-  1-6: try setoid_rewrite map_nth with (d := ([]:list Pat, ˝VNil, ˝VNil)) in H1.
+  1-6: try setoid_rewrite map_nth with (d := ([]:list Pat, ˝VNil, ˝VNil)) in H0.
   1-6: destruct (nth i l _) as [[p1 g1] b1], (nth i l' _) as [[p2 g2] b2]; cbn; subst.
   1-6: pose proof (repeat_length VNil (PatListVars p1)) as Pl.
   1-6: pose proof (Forall_repeat (fun v => VALCLOSED v) VNil (PatListVars p1) ltac:(constructor)) as Fr.
   1-6: try rewrite Nat.add_0_r.
   1-6: pose proof (Vrel_Nil_many 0 (PatListVars p1)) as H'H.
-  1-6: apply H0 in H'H as [H'1 H'2]; [|lia|now rewrite repeat_length].
-  1-6: assert (list_biforall (Prel 0) p1 p2) as Hprel by (apply H0; lia).
+  1-6: apply Hcl in H'H as [H'1 H'2]; [|lia|now rewrite repeat_length].
+  1-6: assert (list_biforall (Prel 0) p1 p2) as Hprel by (apply Hcl; lia).
   1-6: pose proof PatListVars_Prel_biforall _ _ _ Hprel as Pl2.
   1,2,4,5: apply Erel_closed in H'1 as [H'11 H'12], H'2 as [H'21 H'22].
   1-4: by (fold (PatListVars p1); fold (PatListVars p2); try rewrite <- Pl2; rewrite <- Pl; now apply subst_implies_list_scope).
   1-2: pose proof biforall_length _ _ _ Hprel as Hl.
-  1-2: simpl in H1; epose proof (biforall_forall _ _ _ _ _ Hprel j ltac:(lia)).
-  1-2: by apply Prel_closed in H2 as []. Unshelve. 2-3: exact PNil.
+  1-2: simpl in H0; epose proof (biforall_forall _ _ _ _ _ Hprel j ltac:(lia)) as Hprelj.
+  1-2: by apply Prel_closed in Hprelj as []. Unshelve. 2-3: exact PNil.
 
   (* evaluation: *)
-  intros.
-  inv H1; try inv_result.
-  eapply HErel1 in H6 as [k1 D].
+  intros k Hk F1 F2 HF Hterm.
+  inv Hterm; try inv_result.
+  eapply HErel1 in H3 as [k1 D].
   1: eexists; constructor; exact D.
   1: lia.
   (* second step *)
-  clear H6 He1 He1' HErel1 e1 e1'.
+  clear H3 He1 He1' HErel1 e1 e1'.
   (* scopes (boiler plate, TODO: extract it to assertions): *)
   split. 2: split.
-  1-2: split; [constructor; [constructor|apply H]|
-               constructor; [simpl; trivial|apply H]].
+  1-2: split; [constructor; [constructor|apply HF]|
+               constructor; [simpl; trivial|apply HF]].
   1-2: rewrite indexed_to_forall with (def := ([], ˝VNil, ˝VNil)).
-  1-2: intros; eapply biforall_forall with
+  1-2: intros i Hi; eapply biforall_forall with
      (d1 := ([]:list Pat, ˝VNil, ˝VNil))
-     (d2 := ([]:list Pat, ˝VNil, ˝VNil)) in H0; [|try eassumption].
-  3: try rewrite Hlen; exact H1.
+     (d2 := ([]:list Pat, ˝VNil, ˝VNil)) in Hcl; [|try eassumption].
+  3: try rewrite Hlen; exact Hi.
   1-2: destruct (nth i l _) as [[p1 g1] b1], (nth i l' _) as [[p2 g2] b2]; cbn; subst.
   1-2: pose proof (repeat_length VNil (PatListVars p1)) as Pl.
   1-2: pose proof (Forall_repeat (fun v => VALCLOSED v) VNil (PatListVars p1) ltac:(constructor)) as Fr.
   1-2: try rewrite Nat.add_0_r.
   1-2: pose proof (Vrel_Nil_many 0 (PatListVars p1)) as H'H.
-  1-2: assert (list_biforall (Prel 0) p1 p2) as Hprel by (apply H0; lia).
-  1-2: apply H0 in H'H as [H'1 H'2]; [|lia|now rewrite repeat_length].
+  1-2: assert (list_biforall (Prel 0) p1 p2) as Hprel by (apply Hcl; lia).
+  1-2: apply Hcl in H'H as [H'1 H'2]; [|lia|now rewrite repeat_length].
   1-2: pose proof PatListVars_Prel_biforall _ _ _ Hprel as Pl2.
   1-2: apply Erel_closed in H'1 as [H'11 H'12], H'2 as [H'21 H'22].
   1-2: split; try split; try by (fold (PatListVars p1); fold (PatListVars p2); try rewrite <- Pl2; rewrite <- Pl; now apply subst_implies_list_scope).
   1-2: apply biforall_prel_closed in Hprel; by apply Hprel.
   (* evaluation *)
-  generalize dependent k.
-  induction H0; split; intros; try split; intros.
-  * inv H1. destruct H as [_ [_ [_ H]]].
-    eapply H in H4. destruct H4 as [k2 D]. eexists. constructor. exact D.
+  generalize dependent k0.
+  induction Hcl as [|hd hd' tl tl' Hhd Htl IHtl]; intros k0 Hk HF; (split; [|split]).
+  * intros m Hm vl1 vl2 Hvl Hterm. inv Hterm.
+    destruct HF as [_ [_ [_ HF]]].
+    eapply HF in H1. destruct H1 as [k2 D]. eexists. constructor. exact D.
     lia. unfold if_clause. split; auto.
-  * inv H1. destruct H as [_ [_ [_ H]]].
-    eapply H in H7. destruct H7 as [k2 D]. eexists. constructor. 
+  * intros m Hm ex1 ex2 Hex Hterm. inv Hterm.
+    destruct HF as [_ [_ [_ HF]]].
+    eapply HF in H4. destruct H4 as [k2 D]. eexists. constructor.
     congruence. exact D.
-    lia. fold (Excrel k0 e1 e2). eapply Excrel_downclosed. exact H0.
+    lia. eapply Excrel_downclosed. exact Hex.
     Unshelve. lia.
-  * inv H0.
+  * intros m Hm Hterm. inv Hterm.
   * destruct hd as [[p1 g1] e1], hd' as [[p2 g2] e2].
     simpl in Hlen.
-    inv H3.
-    - apply match_pattern_list_length in H11 as Hlen2.
-      eapply match_pattern_list_Vrel in H11 as H11'.
-      2: exact H2.
-      2: apply H; lia.
-      destruct H11' as [vs [Hvs HLB]].
+    intros m Hm vl1 vl2 Hvl Hterm. inv Hterm.
+    - apply match_pattern_list_length in H6 as Hlen2.
+      eapply match_pattern_list_Vrel in H6 as H6'.
+      2: exact Hvl.
+      2: apply Hhd; lia.
+      destruct H6' as [vs [Hvs HLB]].
       apply biforall_length in HLB as Hlen3.
-      pose proof (proj2 (H (S k0) ltac:(lia)) _ _ (eq_sym Hlen2) HLB)
+      pose proof (proj2 (Hhd (S k) ltac:(lia)) _ _ (eq_sym Hlen2) HLB)
         as [[Hclg1 [Hclg2 Hg]] [Hcle1 [Hcle2 He]]].
-      eapply Hg in H12 as [k3 D]. eexists. econstructor.
+      eapply Hg in H7 as [k3 D]. eexists. econstructor.
       eassumption.
       exact D.
       lia.
       (* step 3, scopes again *)
-      apply biforall_vrel_closed in H2 as Hcl. destruct Hcl as [HHcl1 HHcl2].
+      apply biforall_vrel_closed in Hvl as Hcl. destruct Hcl as [HHcl1 HHcl2].
       apply biforall_vrel_closed in HLB as Hcl. destruct Hcl as [HHcl3 HHcl4].
       split. 2: split.
-      1-2: split; [constructor; [constructor | apply H1] |
-                   constructor; [simpl; trivial|apply H1] ]; auto.
+      1-2: split; [constructor; [constructor | apply HF] |
+                   constructor; [simpl; trivial|apply HF] ]; auto.
       1-2: rewrite indexed_to_forall with (def := ([], ˝VNil, ˝VNil)).
-      1-2: intros; eapply biforall_forall with
+      1-2: intros i Hi; eapply biforall_forall with
         (d1 := ([]:list Pat, ˝VNil, ˝VNil))
-        (d2 := ([]:list Pat, ˝VNil, ˝VNil)) in H0; [|try eassumption].
+        (d2 := ([]:list Pat, ˝VNil, ˝VNil)) in Htl; [|try eassumption].
       3: assert (length tl = length tl') as Hlen' by lia;
-           rewrite Hlen'; exact H3.
+           rewrite Hlen'; exact Hi.
       1-2: destruct (nth i tl _) as [[p1' g1'] b1'], (nth i tl' _) as [[p2' g2'] b2']; cbn; subst.
       1-2: pose proof (repeat_length VNil (PatListVars p1')) as Pl.
       1-2: pose proof (Forall_repeat (fun v => VALCLOSED v) VNil (PatListVars p1') ltac:(constructor)) as Fr.
       1-2: try rewrite Nat.add_0_r.
       1-2: pose proof (Vrel_Nil_many 0 (PatListVars p1')) as H'H.
-      1-2: assert (list_biforall (Prel 0) p1' p2') as Hprel by (apply H0; lia).
-      1-2: apply H0 in H'H as [H'1 H'2]; [|lia|now rewrite repeat_length].
+      1-2: assert (list_biforall (Prel 0) p1' p2') as Hprel by (apply Htl; lia).
+      1-2: apply Htl in H'H as [H'1 H'2]; [|lia|now rewrite repeat_length].
       1-2: pose proof PatListVars_Prel_biforall _ _ _ Hprel as Pl2.
       1-2: apply Erel_closed in H'1 as [H'11 H'12], H'2 as [H'21 H'22].
       1-2: split; try split; try by (fold (PatListVars p1); fold (PatListVars p2); try rewrite <- Pl2; rewrite <- Pl; now apply subst_implies_list_scope).
@@ -1503,60 +1502,62 @@ Proof.
       (* evaluation *)
       split. 2: split.
       + (* valid *)
-        intros. inv H4.
+        intros k' Hk' gv1 gv2 Hgv Hterm'. inv Hterm'.
         ** (* true guard *)
-           inv H3. inv H8.
-           destruct hd'; simpl in H6; destruct H6 as [_ [_ H6]];
+           inv Hgv. inv H3.
+           destruct hd'; simpl in H1; destruct H1 as [_ [_ H1]];
            try contradiction.
            subst.
-           eapply He in H13 as [k4 D]. eexists. econstructor.
+           eapply He in H5 as [k4 D]. eexists. econstructor.
            eassumption.
            lia.
-           fold (Frel k1 F1 F2). eapply Frel_downclosed. exact H1.
+           fold (Frel k1 F1 F2). eapply Frel_downclosed. exact HF.
            Unshelve. lia.
         ** (* guard is not true *)
-           inversion H3 as [|? v' ? ? Hvv Hnil]; subst. inversion Hnil; subst.
+           inversion Hgv as [|? v' ? ? Hvv Hnil]; subst. inversion Hnil; subst.
            (* the related guard value is not true either *)
            assert (v' <> VLit "true"%string) as Hneq. {
              intro. subst v'. rewrite Vrel_Fix_eq in Hvv.
              destruct v; destruct Hvv as [_ [_ Hvv]]; try contradiction.
              subst. contradiction.
            }
-           edestruct IHlist_biforall as [Hval _].
+           edestruct IHtl as [Hval _].
            1: lia.
-           2: exact H1.
+           2: exact HF.
            1: lia.
            edestruct Hval as [k4 D].
            3: eassumption.
            1: lia.
-           1: { eapply biforall_impl. 2: exact H2. intros. eapply Vrel_downclosed. eassumption. }
+           1: { eapply biforall_impl. 2: exact Hvl. intros. eapply Vrel_downclosed. eassumption. }
            eexists. eapply step_case_false. exact Hneq. exact D.
            Unshelve. lia.
       + (* exception *)
-        intros. inv H4. eapply H1 in H10 as [k4 D]. eexists. constructor.
+        intros k' Hk' ex1 ex2 Hex Hterm'. inv Hterm'.
+        eapply HF in H4 as [k4 D]. eexists. constructor.
         reflexivity.
         exact D.
         lia.
-        fold (Excrel k1 e0 e3). eapply Excrel_downclosed. exact H3.
+        eapply Excrel_downclosed. exact Hex.
         Unshelve. lia.
-      + intros. inv H3.
-    - eapply nomatch_pattern_list_Vrel in H11 as H11'. 2: exact H2.
-      2: eapply H; lia.
-      eapply IHlist_biforall in H12 as [k4 D].
+      + intros k' Hk' Hterm'. inv Hterm'.
+    - eapply nomatch_pattern_list_Vrel in H6 as H6'. 2: exact Hvl.
+      2: eapply Hhd; lia.
+      eapply IHtl in H7 as [k4 D].
       eexists. constructor; auto. exact D.
       lia.
-      2: exact H1.
+      2: exact HF.
       1-2: lia.
-      eapply biforall_impl; [|exact H2].
+      eapply biforall_impl; [|exact Hvl].
       intros; eapply Vrel_downclosed; eassumption.
       Unshelve. lia.
-  * inv H3. eapply H1 in H9 as [k4 D]. eexists. constructor.
+  * intros m Hm ex1 ex2 Hex Hterm. inv Hterm.
+    eapply HF in H4 as [k4 D]. eexists. constructor.
     reflexivity.
     exact D.
     lia.
-    fold (Excrel k0 e1 e2). eapply Excrel_downclosed. exact H2.
+    eapply Excrel_downclosed. exact Hex.
     Unshelve. lia.
-  * inv H2.
+  * intros m Hm Hterm. inv Hterm.
 Qed.
 (* lessons learned from the proof above:
     reasoning about scopes is long and repetitive.
@@ -1575,41 +1576,39 @@ Lemma Erel_Case_compat : forall Γ e1 e1' l l',
   ) l l' ->
   Erel_open Γ (ECase e1 l) (ECase e1' l').
 Proof.
-  intros.
-  unfold Erel_open.
-  intros. cbn.
-  apply biforall_length in H0 as Hlen.
+  intros Γ e1 e1' l l' He1 Hl n ξ₁ ξ₂ Hξ. cbn.
+  apply biforall_length in Hl as Hlen.
   eapply Erel_Case_compat_closed; auto.
   apply forall_biforall with (d1 := ([], ˝VNil, ˝VNil)) (d2 := ([], ˝VNil, ˝VNil)).
   now do 2 rewrite length_map.
-  rewrite length_map. intros.
+  rewrite length_map. intros i Hi.
   apply biforall_forall with
-    (i := i) (d1 := ([], ˝VNil, ˝VNil)) (d2 := ([], ˝VNil, ˝VNil)) in H0; auto.
+    (i := i) (d1 := ([], ˝VNil, ˝VNil)) (d2 := ([], ˝VNil, ˝VNil)) in Hl; auto.
   rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
   rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
-  destruct nth, p, nth, p, H0, H3.
+  destruct nth, p, nth, p, Hl as [Hp [Hg Hb]].
   split.
   {
-    eapply biforall_map. exact H0.
-    intros.
-    apply H5. by eapply Grel_downclosed.
+    eapply biforall_map. exact Hp.
+    intros p1 p2 Hp12.
+    apply Hp12. by eapply Grel_downclosed.
   }
-  intros.
-  rewrite PatListVars_subst in H5.
-  assert (base.length vl' = PatListVars l1). {
-    apply biforall_length in H6 as Hlen2. rewrite <- Hlen2.
-    rewrite H5.
+  intros vl vl' Hvl Hvls.
+  rewrite PatListVars_subst in Hvl.
+  assert (base.length vl' = PatListVars l1) as Hvl'. {
+    apply biforall_length in Hvls as Hlen2. rewrite <- Hlen2.
+    rewrite Hvl.
     by eapply PatListVars_Prel_open_biforall.
   }
   repeat rewrite subst_comp_exp. split.
-  * apply H3. rewrite <- H5.
-    rewrite <- H7.
+  * apply Hg. rewrite <- Hvl.
+    rewrite <- Hvl'.
     do 2 rewrite substcomp_list.
     do 2 rewrite substcomp_id_l.
     apply Grel_list; auto.
     eapply Grel_downclosed; eassumption.
-  * apply H4. rewrite <- H5.
-    rewrite <- H7.
+  * apply Hb. rewrite <- Hvl.
+    rewrite <- Hvl'.
     do 2 rewrite substcomp_list.
     do 2 rewrite substcomp_id_l.
     apply Grel_list; auto.
@@ -1665,24 +1664,25 @@ Lemma Erel_Fun_compat :
     Erel_open (vl + Γ) b b' ->
     Erel_open Γ (EFun vl b) (EFun vl' b').
 Proof.
-  intros. subst. unfold Erel_open.
-  intros. split. 2: split.
+  intros Γ vl vl' b b' Hvl Hb. subst.
+  intros n ξ₁ ξ₂ Hξ. split. 2: split.
   1-2: simpl; do 2 constructor.
-  1-2: eapply Erel_open_scope in H0.
-  1-2: apply -> subst_preserves_scope_exp; [apply H0|apply upn_scope;apply H].
-  simpl; intros. inv H2. 2: { inv H3. } destruct H1 as [_ [_ [H1 _]]].
-  eapply H1 in H7 as [k' HD]. eexists. constructor. exact HD.
+  1-2: eapply Erel_open_scope in Hb.
+  1-2: apply -> subst_preserves_scope_exp; [apply Hb|apply upn_scope;apply Hξ].
+  simpl; intros k Hk F1 F2 HF Hterm. inv Hterm. 2: { inv H. }
+  destruct HF as [_ [_ [HFval _]]].
+  eapply HFval in H3 as [k' HD]. eexists. constructor. exact HD.
   lia.
   constructor; auto.
   rewrite Vrel_Fix_eq. simpl.
   split. 2: split.
   1-2: constructor; simpl; try (intro; lia).
-  1-2: apply Erel_open_scope in H0; apply -> subst_preserves_scope_exp.
-  1,3: apply H0.
-  1,2: apply upn_scope; apply H.
-  intuition. unfold Erel_open, Erel in H0.
-  do 2 rewrite subst_comp_exp. apply H0.
-  apply Grel_list_subst; auto. eapply Grel_downclosed in H. eassumption.
+  1-2: apply Erel_open_scope in Hb; apply -> subst_preserves_scope_exp.
+  1,3: apply Hb.
+  1,2: apply upn_scope; apply Hξ.
+  intuition. unfold Erel_open, Erel in Hb.
+  do 2 rewrite subst_comp_exp. apply Hb.
+  apply Grel_list_subst; auto. eapply Grel_downclosed in Hξ. eassumption.
   Unshelve. lia.
 Qed.
 
@@ -1702,62 +1702,93 @@ Lemma Erel_Let_compat_closed :
       Erel m e1 e1' ->
       Erel m (ELet x e1 e2) (ELet y e1' e2').
 Proof.
-  intros n y x e2 e2' Hs. subst. intros.
-  destruct (Erel_closed H0) as [IsClosed_e1 IsClosed_e2].
+  intros n y x e2 e2' Hs. subst. intros Hbody m Hmn e1 e1' He1.
+  destruct (Erel_closed He1) as [IsClosed_e1 IsClosed_e2].
   unfold Erel, exp_rel.
   pose proof (Vrel_Nil_many 0 x) as H'H.
-  epose proof (H 0 ltac:(lia) (repeat VNil x) (repeat VNil x) _ H'H) as H'.
+  epose proof (Hbody 0 ltac:(lia) (repeat VNil x) (repeat VNil x) _ H'H) as H'.
   Unshelve.
   2: { now rewrite repeat_length. }
   split. 2: split.
   * apply Erel_closed_l in H'. do 2 constructor; auto.
-    pose proof (repeat_length VNil x). rewrite <- H1, Nat.add_0_r.
+    pose proof (repeat_length VNil x) as Hrep. rewrite <- Hrep, Nat.add_0_r.
     pose proof (Forall_repeat (fun v => VALCLOSED v) VNil x ltac:(constructor)) as Fr.
     now apply subst_implies_list_scope.
   * apply Erel_closed_r in H'. do 2 constructor; auto.
-    pose proof (repeat_length VNil x). rewrite <- H1, Nat.add_0_r.
+    pose proof (repeat_length VNil x) as Hrep. rewrite <- Hrep, Nat.add_0_r.
     pose proof (Forall_repeat (fun v => VALCLOSED v) VNil x ltac:(constructor)) as Fr.
     now apply subst_implies_list_scope.
-  * intros. destruct m0; inv H2. inv_result. subst.
-    destruct H0 as [_ [_ H0]].
-    eapply H0 in H5 as [x0 D]. exists (S x0). constructor. exact D.
+  * intros k Hk F1 F2 HF Hterm. destruct k; inv Hterm. inv_result. subst.
+    destruct He1 as [_ [_ He1]].
+    eapply He1 in H1 as [x0 D]. exists (S x0). constructor. exact D.
     lia.
 
     apply Erel_closed_l in H' as e1H.
     apply subst_implies_list_scope in e1H. 2: apply Forall_repeat; auto.
     apply Erel_closed_r in H' as e2H.
     apply subst_implies_list_scope in e2H. 2: apply Forall_repeat; auto.
-    destruct H1 as [[Hcl3_1 Hcl3_2] [[Hcl4_1 Hcl4_2] [H1_1 H1_2]]].
+    destruct HF as [[Hcl3_1 Hcl3_2] [[Hcl4_1 Hcl4_2] [H1_1 H1_2]]].
     rewrite repeat_length in e1H, e2H.
     split. 2: split.
     1-2: split; [ constructor; auto; now constructor |
                   constructor; simpl; now auto ].
     split. 2: split.
     - (* normal evaluation of e1 *)
-      intros. inv H2.
-      eapply biforall_impl in H1. 2: {
-        intros. eapply Vrel_downclosed. exact H2.
+      intros k' Hk' vl1 vl2 Hvl Hterm'. inv Hterm'.
+      eapply biforall_impl in Hvl. 2: {
+        intros v1 v2 Hv. eapply Vrel_downclosed. exact Hv.
       }
-      eapply (H k ltac:(lia) _ _ _ H1) in H10. 2: lia.
-      destruct H10 as [x1 D]. eexists. constructor.
-      1: now apply biforall_length in H1.
+      eapply (Hbody k0 ltac:(lia) _ _ _ Hvl) in H6. 2: lia.
+      destruct H6 as [x1 D]. eexists. constructor.
+      1: now apply biforall_length in Hvl.
       1: exact D.
-      fold (Frel k F1 F2). eapply Frel_downclosed.
+      fold (Frel k0 F1 F2). eapply Frel_downclosed.
       split. 2: split. 1-2: split; assumption.
       split; eassumption.
     - (* exception e1 *)
-      intros. inv H2.
-      eapply H1_2 in H9 as [x0 D]. 
+      intros k' Hk' ex1 ex2 Hex Hterm'. inv Hterm'.
+      eapply H1_2 in H5 as [x0 D].
       1: { eexists. constructor. reflexivity. exact D. }
       1: lia.
-      fold (Excrel k e0 e3). eapply Excrel_downclosed. apply H1.
-    - intros. inv H1.
+      eapply Excrel_downclosed. apply Hex.
+    - intros k' Hk' Hterm'. inv Hterm'.
   Unshelve.
   all: lia.
 Qed.
 
 #[global]
 Hint Resolve Erel_Let_compat_closed : core.
+
+(** Bodies related as open terms (with `x` additional variables) are related
+    as closed terms after substituting related closing substitutions and `x`
+    related values. It is used by the open `let` and `try` compatibility
+    lemmas. *)
+Lemma Erel_open_upn_list_subst :
+  forall Γ x (e e' : Exp) n ξ₁ ξ₂ m (vl vl' : list Val),
+    Erel_open (x + Γ) e e' -> Grel n Γ ξ₁ ξ₂ -> m <= n ->
+    length vl = x -> list_biforall (Vrel m) vl vl' ->
+    Erel m e.[upn x ξ₁].[list_subst vl idsubst] e'.[upn x ξ₂].[list_subst vl' idsubst].
+Proof.
+  intros Γ x e e' n ξ₁ ξ₂ m vl vl' He Hξ Hmn Hlen Hvl.
+  apply biforall_length in Hvl as Hl.
+  do 2 rewrite subst_comp_exp.
+  rewrite subst_list_extend; auto.
+  rewrite subst_list_extend. 2: now rewrite <- Hl.
+  apply He.
+  apply biforall_vrel_closed in Hvl as Hcl. destruct Hcl as [Hcl Hcl'].
+  split. 2: split.
+  1-2: apply scoped_list_subscoped_eq; auto; try lia; apply Hξ.
+  intros y Hy.
+  assert (y < x \/ y >= x) as [Hlt | Hge] by lia.
+  - rewrite list_subst_lt, list_subst_lt. 2-3: lia.
+    eapply biforall_forall in Hvl. exact Hvl. lia.
+  - rewrite list_subst_ge, list_subst_ge. 2-3: lia.
+    destruct Hξ as [_ [_ Hξ]]. rewrite Hl.
+    specialize (Hξ (y - length vl') ltac:(lia)).
+    repeat break_match_goal; try contradiction.
+    eapply Vrel_downclosed. eassumption.
+  Unshelve. lia.
+Qed.
 
 (** `let` expressions preserve relatedness (open version). *)
 Lemma Erel_Let_compat :
@@ -1767,31 +1798,11 @@ Lemma Erel_Let_compat :
     Erel_open (x + Γ) e2 e2' ->
     Erel_open Γ (ELet x e1 e2) (ELet x' e1' e2').
 Proof.
-  intros. subst.
-  unfold Erel_open.
-  intros.
-  cbn.
+  intros Γ x x' e1 e1' e2 e2' Hx He1 He2. subst.
+  intros n ξ₁ ξ₂ Hξ. cbn.
   eapply Erel_Let_compat_closed; auto.
-  intros.
-  apply biforall_length in H3 as Hl.
-  do 2 rewrite subst_comp_exp.
-  rewrite subst_list_extend; auto.
-  rewrite subst_list_extend. 2: now rewrite <- Hl.
-  apply H1.
-  apply biforall_vrel_closed in H3 as H3'. destruct H3' as [Hvl Hvl'].
-  split. 2: split.
-  1-2: apply scoped_list_subscoped_eq; auto; try lia; apply H.
-  intros.
-  assert (x < x' \/ x >= x') as [Hlia1 | Hlia2] by lia.
-  - rewrite list_subst_lt, list_subst_lt. 2-3: lia.
-    eapply biforall_forall in H3. exact H3. lia.
-  - rewrite list_subst_ge, list_subst_ge. 2-3: lia.
-    destruct H as [_ [_ H]]. rewrite Hl.
-    specialize (H (x - length vl') ltac:(lia)).
-    repeat break_match_goal; try contradiction.
-    eapply Vrel_downclosed. eassumption.
-  Unshelve.
-  lia.
+  intros m Hmn vl vl' Hlen Hvl.
+  by eapply Erel_open_upn_list_subst.
 Qed.
 
 #[global]
@@ -1804,31 +1815,32 @@ Lemma Erel_Seq_compat_closed :
     Erel m e2 e2' ->
     Erel m (ESeq e1 e2) (ESeq e1' e2').
 Proof.
-  intros. split. 2: split.
-  1-2: do 2 constructor; apply Erel_closed in H, H0; try apply H; apply H0.
-  intros. inv H2. 2: inv_result.
-  eapply H in H7 as [k1 D1]. eexists. constructor. exact D1.
+  intros m e1 e1' e2 e2' He1 He2. split. 2: split.
+  1-2: do 2 constructor; apply Erel_closed in He1, He2; try apply He1; apply He2.
+  intros k Hk F1 F2 HF Hterm. inv Hterm. 2: inv_result.
+  eapply He1 in H3 as [k1 D1]. eexists. constructor. exact D1.
   lia.
   split. 2: split.
-  1-2: split; [constructor; try apply H1; constructor; apply Erel_closed in H0; apply H0|
-               constructor; simpl; [trivial | now apply H1]].
+  1-2: split; [constructor; try apply HF; constructor; apply Erel_closed in He2; apply He2|
+               constructor; simpl; [trivial | now apply HF]].
   split. 2: split.
   {
     (* normal evaluation *)
-    intros. inv H5. inv H4. inv H10. eapply H0 in H11 as [k2 D2].
+    intros k' Hk' vl1 vl2 Hvl Hterm'. inv Hterm'. inv Hvl. inv H7.
+    eapply He2 in H6 as [k2 D2].
     eexists. constructor. exact D2.
     lia.
     eapply Frel_downclosed. eassumption.
   }
   {
     (* exception *)
-    intros. inv H5. eapply H1 in H12 as [k2 D2].
+    intros k' Hk' ex1 ex2 Hex Hterm'. inv Hterm'. eapply HF in H7 as [k2 D2].
     eexists. constructor. reflexivity. exact D2.
     lia.
     eapply Excrel_downclosed. eassumption.
   }
   {
-    intros. inv H4.
+    intros k' Hk' Hterm'. inv Hterm'.
   }
 Unshelve.
   all:lia.
@@ -1844,7 +1856,7 @@ Lemma Erel_Seq_compat :
   Erel_open Γ e2 e2' ->
   Erel_open Γ (ESeq e1 e2) (ESeq e1' e2').
 Proof.
-  unfold Erel_open. intros. simpl.
+  intros Γ e1 e1' e2 e2' He1 He2 n ξ₁ ξ₂ Hξ. simpl.
   apply Erel_Seq_compat_closed; auto.
 Qed.
 
@@ -1883,19 +1895,19 @@ Proof.
   2-3: now rewrite repeat_length.
   split. 2: split.
   * apply Erel_closed_l in H' , H''.
-    pose proof (repeat_length VNil x'). pose proof (repeat_length VNil y').
+    pose proof (repeat_length VNil x') as Hrepx. pose proof (repeat_length VNil y') as Hrepy.
     pose proof (Forall_repeat (fun v => VALCLOSED v) VNil x' ltac:(constructor)) as Fr1.
     pose proof (Forall_repeat (fun v => VALCLOSED v) VNil y' ltac:(constructor)) as Fr2.
-    do 2 constructor; auto; try rewrite <- H; try rewrite <- H0; rewrite Nat.add_0_r;
+    do 2 constructor; auto; try rewrite <- Hrepx; try rewrite <- Hrepy; rewrite Nat.add_0_r;
     now apply subst_implies_list_scope.
   * apply Erel_closed_r in H' , H''.
-    pose proof (repeat_length VNil x'). pose proof (repeat_length VNil y').
+    pose proof (repeat_length VNil x') as Hrepx. pose proof (repeat_length VNil y') as Hrepy.
     pose proof (Forall_repeat (fun v => VALCLOSED v) VNil x' ltac:(constructor)) as Fr1.
     pose proof (Forall_repeat (fun v => VALCLOSED v) VNil y' ltac:(constructor)) as Fr2.
-    do 2 constructor; auto; try rewrite <- H; try rewrite <- H0; rewrite Nat.add_0_r;
+    do 2 constructor; auto; try rewrite <- Hrepx; try rewrite <- Hrepy; rewrite Nat.add_0_r;
     now apply subst_implies_list_scope.
-  * intros. inv H0. 2: inv_result. subst.
-    eapply He1 in H8 as [x0 D]. exists (S x0). constructor. exact D.
+  * intros k Hk F1 F2 HF Hterm. inv Hterm. 2: inv_result. subst.
+    eapply He1 in H6 as [x0 D]. exists (S x0). constructor. exact D.
     lia.
 
     apply Erel_closed_l in H' as e1H.
@@ -1906,33 +1918,33 @@ Proof.
     apply subst_implies_list_scope in e1H2. 2: apply Forall_repeat; auto.
     apply Erel_closed_r in H'' as e2H2.
     apply subst_implies_list_scope in e2H2. 2: apply Forall_repeat; auto.
-    destruct H as [[Hcl3_1 Hcl3_2] [[Hcl4_1 Hcl4_2] [H1_1 H1_2]]].
+    destruct HF as [[Hcl3_1 Hcl3_2] [[Hcl4_1 Hcl4_2] [H1_1 H1_2]]].
     rewrite repeat_length in e1H, e2H, e1H2, e2H2.
     split. 2: split.
     1-2: split; constructor; auto; now constructor.
     split. 2: split.
     - (* normal evaluation of e1 *)
-      intros. inv H2.
-      eapply biforall_impl in H. 2: {
-        intros. eapply Vrel_downclosed. exact H2.
+      intros k Hk' vl1 vl2 Hvl Hterm'. inv Hterm'.
+      eapply biforall_impl in Hvl. 2: {
+        intros v1 v2 Hv. eapply Vrel_downclosed. exact Hv.
       }
-      eapply (He2 k0 ltac:(lia) _ _ _ H) in H12. 2: lia.
-      destruct H12 as [x1 D]. eexists. constructor.
-      1: now apply biforall_length in H.
+      eapply (He2 k1 ltac:(lia) _ _ _ Hvl) in H10. 2: lia.
+      destruct H10 as [x1 D]. eexists. constructor.
+      1: now apply biforall_length in Hvl.
       1: exact D.
-      fold (Frel k F1 F2). eapply Frel_downclosed.
+      fold (Frel k1 F1 F2). eapply Frel_downclosed.
       split. 2: split. 1-2: split; assumption.
       split; eassumption.
     - (* exception e1 *)
-      intros. inv H2.
-      destruct e4,p. destruct H. subst.
-      eapply He3 in H11 as [x0 D]. 
+      intros k Hk' ex1 ex2 Hex Hterm'. inv Hterm'.
+      destruct ex2 as [[class' reason'] details']. destruct Hex as [Hclass Hrel]. subst.
+      eapply He3 in H9 as [x0 D].
       1: { eexists. apply cool_try_err. exact D. }
       2: reflexivity.
       2: {
-        constructor. destruct e; simpl; apply Vrel_Lit_compat_closed.
-        constructor. apply H2. shelve.
-        constructor. apply H2. shelve.
+        constructor. destruct class'; simpl; apply Vrel_Lit_compat_closed.
+        constructor. apply Hrel. shelve.
+        constructor. apply Hrel. shelve.
         constructor.
       }
       1-2: shelve.
@@ -1941,10 +1953,10 @@ Proof.
       1: eapply H1_1; try eassumption. lia.
       1: eapply H1_2; try eassumption. lia.
       1: eapply H1_2; try eassumption. lia.
-    - intros. inv H.
+    - intros k Hk' Hterm'. inv Hterm'.
 Unshelve.
   all: try lia.
-  exact k0.
+  exact k1.
   all: lia.
 Qed.
 
@@ -1960,49 +1972,13 @@ Lemma Erel_Try_compat :
     Erel_open (y + Γ) e3 e3' ->
     Erel_open Γ (ETry e1 x e2 y e3) (ETry e1' x' e2' y' e3').
 Proof.
-  intros. subst.
-  unfold Erel_open.
-  intros.
-  cbn.
+  intros Γ x x' y y' e1 e1' e2 e2' e3 e3' Hx Hy He1 He2 He3. subst.
+  intros n ξ₁ ξ₂ Hξ. cbn.
   eapply Erel_Try_compat_closed; auto.
-  * intros.
-    apply biforall_length in H4 as Hl.
-    do 2 rewrite subst_comp_exp.
-    rewrite subst_list_extend; auto.
-    rewrite subst_list_extend. 2: now rewrite <- Hl.
-    apply H2.
-    apply biforall_vrel_closed in H4 as H4'. destruct H4' as [Hvl Hvl'].
-    split. 2: split.
-    1-2: apply scoped_list_subscoped_eq; auto; try lia; apply H.
-    intros.
-    assert (x < x' \/ x >= x') as [Hlia1 | Hlia2] by lia.
-    - rewrite list_subst_lt, list_subst_lt. 2-3: lia.
-      eapply biforall_forall in H4. exact H4. lia.
-    - rewrite list_subst_ge, list_subst_ge. 2-3: lia.
-      destruct H as [_ [_ H]]. rewrite Hl.
-      specialize (H (x - length vl') ltac:(lia)).
-      repeat break_match_goal; try contradiction.
-      eapply Vrel_downclosed. eassumption.
-  * intros.
-    apply biforall_length in H4 as Hl.
-    do 2 rewrite subst_comp_exp.
-    rewrite subst_list_extend; auto.
-    rewrite subst_list_extend. 2: now rewrite <- Hl.
-    apply H3.
-    apply biforall_vrel_closed in H4 as H4'. destruct H4' as [Hvl Hvl'].
-    split. 2: split.
-    1-2: apply scoped_list_subscoped_eq; auto; try lia; apply H.
-    intros.
-    assert (x < y' \/ x >= y') as [Hlia1 | Hlia2] by lia.
-    - rewrite list_subst_lt, list_subst_lt. 2-3: lia.
-      eapply biforall_forall in H4. exact H4. lia.
-    - rewrite list_subst_ge, list_subst_ge. 2-3: lia.
-      destruct H as [_ [_ H]]. rewrite Hl.
-      specialize (H (x - length vl') ltac:(lia)).
-      repeat break_match_goal; try contradiction.
-      eapply Vrel_downclosed. eassumption.
-Unshelve.
-  all: lia.
+  * intros m Hmn vl vl' Hlen Hvl.
+    by eapply Erel_open_upn_list_subst.
+  * intros m Hmn vl vl' Hlen Hvl.
+    by eapply Erel_open_upn_list_subst.
 Qed.
 
 #[global]
@@ -2020,39 +1996,39 @@ Lemma Erel_LetRec_compat_closed :
            e'.[list_subst (convert_to_closlist (map (fun '(x,y) => (0,x,y)) l')) idsubst] ->
     Erel m (ELetRec l e) (ELetRec l' e').
 Proof.
-  intros.
+  intros n l l' e e' m Hmn Hcl Hcl' Hbody.
   unfold Erel, exp_rel.
   (* scopes: *)
-  apply Erel_closed in H1 as HH. destruct HH as [H_1 H_2].
+  apply Erel_closed in Hbody as HH. destruct HH as [H_1 H_2].
   apply subst_implies_list_scope in H_1, H_2.
   2: {
     rewrite indexed_to_forall.
-    rewrite indexed_to_forall in H0. intros.
+    rewrite indexed_to_forall in Hcl'. intros i Hi.
     unfold convert_to_closlist in *. repeat rewrite length_map in *.
-    apply H0 in H2 as H2'.
+    apply Hcl' in Hi as Hi'.
     instantiate (1 := VClos (map (fun '(x, y) => (0, x, y)) l') 0 0 (˝VNil)).
     Unshelve. 2: exact (0, ˝VNil).
     rewrite map_map.
     rewrite map_nth with (d := (0, ˝VNil)).
     destruct nth. constructor.
-    * intros. rewrite length_map in *.
-      do 2 rewrite map_map. apply H0 in H3.
+    * intros j Hj. rewrite length_map in *.
+      do 2 rewrite map_map. apply Hcl' in Hj.
       do 2 rewrite map_nth with (d := (0, ˝VNil)). destruct nth.
       now rewrite Nat.add_0_r.
     * now rewrite length_map, Nat.add_0_r.
   }
   2: {
     rewrite indexed_to_forall.
-    rewrite indexed_to_forall in H. intros.
+    rewrite indexed_to_forall in Hcl. intros i Hi.
     unfold convert_to_closlist in *. repeat rewrite length_map in *.
-    apply H in H2 as H2'.
+    apply Hcl in Hi as Hi'.
     instantiate (1 := VClos (map (fun '(x, y) => (0, x, y)) l) 0 0 (˝VNil)).
     Unshelve. 2: exact (0, ˝VNil).
     rewrite map_map.
     rewrite map_nth with (d := (0, ˝VNil)).
     destruct nth. constructor.
-    * intros. rewrite length_map in *.
-      do 2 rewrite map_map. apply H in H3.
+    * intros j Hj. rewrite length_map in *.
+      do 2 rewrite map_map. apply Hcl in Hj.
       do 2 rewrite map_nth with (d := (0, ˝VNil)). destruct nth.
       now rewrite Nat.add_0_r.
     * now rewrite length_map, Nat.add_0_r.
@@ -2060,18 +2036,18 @@ Proof.
   unfold convert_to_closlist in H_1, H_2. do 2 rewrite length_map in *.
   split. 2: split.
   1-2: do 2 constructor; [|now rewrite Nat.add_0_r].
-  1-2: rewrite indexed_to_forall in H, H0; intros.
+  1-2: rewrite indexed_to_forall in Hcl, Hcl'; intros i Hi.
   1-2: do 2 rewrite map_nth with (d := (0, ˝VNil)).
   1-2: rewrite Nat.add_0_r.
   Unshelve. 4-7: exact (0, ˝VNil).
-  1: apply H in H2.
-  2: apply H0 in H2.
+  1: apply Hcl in Hi.
+  2: apply Hcl' in Hi.
   1-2: now destruct nth.
   (* evaluation *)
-  intros. inv H3; try inv_result.
-  eapply H1 in H9 as [x D]. exists (S x). econstructor. reflexivity. exact D.
+  intros k Hk F1 F2 HF Hterm. inv Hterm; try inv_result.
+  eapply Hbody in H4 as [x D]. exists (S x). econstructor. reflexivity. exact D.
   lia.
-  fold (Frel k F1 F2). eapply Frel_downclosed. eassumption.
+  fold (Frel k0 F1 F2). eapply Frel_downclosed. eassumption.
   Unshelve.
   lia.
 Qed.
@@ -2089,27 +2065,24 @@ Lemma Erel_LetRec_compat :
     Erel_open (length l + Γ) e e' ->
     Erel_open Γ (ELetRec l e) (ELetRec l' e').
 Proof.
-  intros.
-  unfold Erel_open.
-  intros.
+  intros Γ l l' e e' Hlen Hl He n ξ₁ ξ₂ Hξ.
   cbn.
   eapply (Erel_LetRec_compat_closed n).
   lia.
   (* scopes: *)
-  1-2: rewrite indexed_to_forall; intros; rewrite length_map in *.
-  1-2: eapply biforall_forall with (i := i) (d1 := (0, ˝VNil)) (d2 := (0, ˝VNil)) in H0; try lia.
+  1-2: rewrite indexed_to_forall; intros i Hi; rewrite length_map in *.
+  1-2: eapply biforall_forall with (i := i) (d1 := (0, ˝VNil)) (d2 := (0, ˝VNil)) in Hl; try lia.
   Unshelve.
   4-5: exact (0, ˝VNil).
   1-2: rewrite map_nth with (d := (0, ˝VNil)).
-  1-2: do 2 destruct nth; destruct H0; subst.
-  1-2: apply Erel_open_scope in H4 as [H4_1 H4_2]; try rewrite <- H.
+  1-2: do 2 destruct nth; destruct Hl as [? Hei]; subst.
+  1-2: apply Erel_open_scope in Hei as [Hei_1 Hei_2]; try rewrite <- Hlen.
   1-2: apply -> subst_preserves_scope_exp; [eassumption|].
-  1-2: rewrite <- (Nat.add_0_r (length l + n1)) at 2; apply upn_scope, H2.
+  1-2: rewrite <- (Nat.add_0_r (length l + n1)) at 2; apply upn_scope, Hξ.
   (* evaluation *)
-  unfold Erel_open in H0.
   do 2 rewrite subst_comp_exp.
-  apply H1.
-  rewrite H. apply Grel_list_subst; auto.
+  apply He.
+  rewrite Hlen. apply Grel_list_subst; auto.
   2: unfold convert_to_closlist; now repeat rewrite length_map.
   
   (* Doing some function magic (extensionality mostly) to be able to
@@ -2127,47 +2100,47 @@ Proof.
      let '(n, x0) := x in (n, x0.[upn (Datatypes.length l' + n) ξ₂]) in
      (0, x0, y)) l') 0 0 (˝VNil)).
   now do 2 rewrite length_map.
-  rewrite length_map. intros.
+  rewrite length_map. intros i Hi.
   eapply biforall_forall with (d1 := (0, ˝VNil)) (d2 := (0, ˝VNil))
-    (i := i) in H0 as H0'. 2: lia.
+    (i := i) in Hl as Hli. 2: lia.
   do 2 rewrite map_nth with (d := (0, ˝VNil)). do 2 destruct nth; simpl.
-  destruct H0'. subst.
+  destruct Hli as [? Hei]. subst.
   extract_map_fun F.
   remember (fun x : nat * Exp =>
   let
   '(x0, y) :=
    let '(n0, x0) := x in (n0, x0.[upn (Datatypes.length l' + n0) ξ₂]) in
    (0, x0, y)) as G.
-  epose proof (Vrel_Clos_compat Γ (map (fun '(a, b) => (0, a, b)) l) (map (fun '(a, b) => (0, a, b)) l') 0 0 n1 n1 e0 e1 eq_refl _ _ _ _ ξ₁ ξ₂ H2). simpl in H4.
-  repeat rewrite length_map in *. do 2 rewrite map_map in H4.
-  repeat rewrite H in H4.
-  extract_map_fun in H4 as F'.
-  assert (F = F'). {
+  epose proof (Vrel_Clos_compat Γ (map (fun '(a, b) => (0, a, b)) l) (map (fun '(a, b) => (0, a, b)) l') 0 0 n1 n1 e0 e1 eq_refl _ _ _ _ ξ₁ ξ₂ Hξ) as Hclos. simpl in Hclos.
+  repeat rewrite length_map in *. do 2 rewrite map_map in Hclos.
+  repeat rewrite Hlen in Hclos.
+  extract_map_fun in Hclos as F'.
+  assert (F = F') as HF. {
     extensionality x. subst F F'. now destruct x.
   }
-  rewrite H6 in *. clear H6 F.
+  rewrite HF in *. clear HF F.
   assert (G = (fun x : nat * Exp =>
   let
   '(y, x0) := let '(a, b) := x in (0, a, b) in
    let
-   '(i, ls) := y in (i, ls, x0.[upn (Datatypes.length l' + ls) ξ₂]))). {
+   '(i, ls) := y in (i, ls, x0.[upn (Datatypes.length l' + ls) ξ₂]))) as HG. {
       extensionality x. subst G. now destruct x.
    }
-  subst. rewrite H6.
-  apply H4.
+  subst. rewrite HG.
+  apply Hclos.
   Unshelve.
   * reflexivity.
   * clear F G HeqF HeqG.
-    intro. intros. apply H5.
-    now rewrite length_map in H4.
-  * clear F G HeqF HeqG H5 H3 i.
+    intros n' ξ₁' ξ₂' Hξ'. apply Hei.
+    now rewrite length_map in Hξ'.
+  * clear Hi i.
     eapply forall_biforall with (d1 := (0, 0, ˝VNil)) (d2 := (0, 0, ˝VNil)).
     now do 2 rewrite length_map.
-    rewrite length_map. intros.
+    rewrite length_map. intros i Hi.
     do 2 rewrite map_nth with (d := (0, ˝VNil)).
-    eapply biforall_forall with (d1 := (0, ˝VNil)) (d2 := (0, ˝VNil))in H0.
-    2: exact H3.
-    destruct nth, nth, H0; subst; split; auto.
+    eapply biforall_forall with (d1 := (0, ˝VNil)) (d2 := (0, ˝VNil)) in Hl.
+    2: exact Hi.
+    destruct nth, nth, Hl; subst; split; auto.
 Qed.
 
 #[global]
@@ -2179,7 +2152,7 @@ Lemma Erel_Cons_compat_closed :
  ->
   Erel m (ECons e1 e2) (ECons e1' e2').
 Proof.
-  intros. destruct H as [He1 [He1' HD1]], H0 as [He2 [He2' HD2]].
+  intros m e1 e1' e2 e2' [He1 [He1' HD1]] [He2 [He2' HD2]].
   split. 2: split. 1-2: constructor; auto.
   intros. destruct H as [[HF1_1 HF1_2] [[HF2_1 HF2_2] [HDF1 HDF2]]].
   inv H0; try inv_result.
@@ -2235,7 +2208,8 @@ Lemma Erel_Cons_compat :
  ->
   Erel_open Γ (ECons v1 v2) (ECons v1' v2').
 Proof.
-  unfold Erel_open. intros. simpl. apply Erel_Cons_compat_closed; [apply H | apply H0]; auto.
+  intros Γ v1 v1' v2 v2' Hv1 Hv2 n ξ₁ ξ₂ Hξ. simpl.
+  apply Erel_Cons_compat_closed; [apply Hv1 | apply Hv2]; auto.
 Qed.
 
 #[global]
@@ -2321,42 +2295,12 @@ Lemma Vrel_map_insert m l l' k1 v1 k2 v2 :
   Vrel m v1 v2 ->
   list_biforall (fun '(v1, v2) '(v1', v2') => Vrel m v1 v1' /\ Vrel m v2 v2') (map_insert k1 v1 l) (map_insert k2 v2 l').
 Proof.
-  revert l l'. induction l using list_length_ind; intros.
-  destruct l, l'; simpl in *; try inv H0.
+  intros Hl Hk Hv. induction Hl as [|[k v] [k' v'] l l' [Hkk Hvv] Hl IHl]; simpl.
   * constructor; auto.
-  * destruct p, p0, H6.
-    do 2 break_match_goal.
-    - do 2 constructor; auto.
-    - break_match_goal.
-      + apply Vrel_Val_eqb in H1, H2, H0, H3.
-        eapply Val_eqb_trans in Heqb1. 2: eassumption.
-        rewrite Val_eqb_sym in H0.
-        eapply Val_eqb_trans in H0. 2: eassumption.
-        apply Val_eqb_ltb in H0. congruence.
-      + apply Vrel_Val_eqb in H1, H2, H0, H3.
-        eapply Val_eqb_ltb_trans in Heqb. 2: rewrite Val_eqb_sym; eassumption.
-        eapply Val_ltb_eqb_trans in Heqb. 2: eassumption. congruence.
-    - break_match_goal.
-      + apply Vrel_Val_eqb in H1, H2, H0, H3.
-        eapply Val_ltb_eqb_trans in Heqb1. 2: rewrite Val_eqb_sym; eassumption.
-        eapply Val_eqb_ltb_trans in Heqb1. 2: eassumption.
-        congruence.
-      + break_match_goal.
-        ** constructor; auto.
-        ** apply Vrel_Val_eqb in H1, H2, H0, H3.
-           eapply Val_eqb_trans in Heqb0. 2: rewrite Val_eqb_sym; exact H1.
-           eapply Val_eqb_trans in H0. 2: eassumption. congruence.
-    - break_match_goal.
-      + apply Vrel_Val_eqb in H1, H2, H0, H3.
-        eapply Val_ltb_eqb_trans in Heqb1. 2: rewrite Val_eqb_sym; eassumption.
-        eapply Val_eqb_ltb_trans in Heqb1. 2: eassumption.
-        congruence.
-      + break_match_goal.
-        ** apply Vrel_Val_eqb in H1, H2, H0, H3.
-           eapply Val_eqb_trans in Heqb2. 2: exact H1.
-           rewrite Val_eqb_sym in H0.
-           eapply Val_eqb_trans in H0. 2: eassumption. congruence.
-        ** constructor; auto.
+  * apply Vrel_Val_eqb in Hk as Hk12, Hkk as Hkk'.
+    rewrite <- (Val_ltb_congr _ _ _ _ Hk12 Hkk'), <- (Val_eqb_congr _ _ _ _ Hk12 Hkk').
+    break_match_goal. 2: break_match_goal.
+    all: repeat constructor; auto.
 Qed.
 
 (** Building maps from pairwise related flattened key-value lists results in
@@ -2397,42 +2341,12 @@ Lemma Vrel_map_put_rel m l l' k1 v1 k2 v2 :
   Vrel m v1 v2 ->
   list_biforall (fun '(v1, v2) '(v1', v2') => Vrel m v1 v1' /\ Vrel m v2 v2') (map_put k1 v1 l) (map_put k2 v2 l').
 Proof.
-  revert l l'. induction l using list_length_ind; intros.
-  destruct l, l'; simpl in *; try inv H0.
+  intros Hl Hk Hv. induction Hl as [|[k v] [k' v'] l l' [Hkk Hvv] Hl IHl]; simpl.
   * constructor; auto.
-  * destruct p, p0, H6.
-    do 2 break_match_goal.
-    - do 2 constructor; auto.
-    - break_match_goal.
-      + apply Vrel_Val_eqb in H1, H2, H0, H3.
-        eapply Val_eqb_trans in Heqb1. 2: eassumption.
-        rewrite Val_eqb_sym in H0.
-        eapply Val_eqb_trans in H0. 2: eassumption.
-        apply Val_eqb_ltb in H0. congruence.
-      + apply Vrel_Val_eqb in H1, H2, H0, H3.
-        eapply Val_eqb_ltb_trans in Heqb. 2: rewrite Val_eqb_sym; eassumption.
-        eapply Val_ltb_eqb_trans in Heqb. 2: eassumption. congruence.
-    - break_match_goal.
-      + apply Vrel_Val_eqb in H1, H2, H0, H3.
-        eapply Val_ltb_eqb_trans in Heqb1. 2: rewrite Val_eqb_sym; eassumption.
-        eapply Val_eqb_ltb_trans in Heqb1. 2: eassumption.
-        congruence.
-      + break_match_goal.
-        ** constructor; auto.
-        ** apply Vrel_Val_eqb in H1, H2, H0, H3.
-           eapply Val_eqb_trans in Heqb0. 2: rewrite Val_eqb_sym; exact H1.
-           eapply Val_eqb_trans in H0. 2: eassumption. congruence.
-    - break_match_goal.
-      + apply Vrel_Val_eqb in H1, H2, H0, H3.
-        eapply Val_ltb_eqb_trans in Heqb1. 2: rewrite Val_eqb_sym; eassumption.
-        eapply Val_eqb_ltb_trans in Heqb1. 2: eassumption.
-        congruence.
-      + break_match_goal.
-        ** apply Vrel_Val_eqb in H1, H2, H0, H3.
-           eapply Val_eqb_trans in Heqb2. 2: exact H1.
-           rewrite Val_eqb_sym in H0.
-           eapply Val_eqb_trans in H0. 2: eassumption. congruence.
-        ** constructor; auto.
+  * apply Vrel_Val_eqb in Hk as Hk12, Hkk as Hkk'.
+    rewrite <- (Val_ltb_congr _ _ _ _ Hk12 Hkk'), <- (Val_eqb_congr _ _ _ _ Hk12 Hkk').
+    break_match_goal. 2: break_match_goal.
+    all: repeat constructor; auto.
 Qed.
 
 (** Putting the same related value under each of the related keys into
@@ -2445,8 +2359,9 @@ Lemma Vrel_fold_map_put m keys keys' v v' l l' :
     (fold_left (fun m k => map_put k v m) keys l)
     (fold_left (fun m k => map_put k v' m) keys' l').
 Proof.
-  intros H. revert v v' l l'. induction H; intros; simpl; auto.
-  apply IHlist_biforall; auto.
+  intros Hkeys. revert v v' l l'.
+  induction Hkeys as [|k k' ks ks' Hk Hks IHks]; intros v v' l l' Hv Hl; simpl; auto.
+  apply IHks; auto.
   now apply Vrel_map_put_rel.
 Qed.
 
@@ -2601,118 +2516,14 @@ Proof.
   all: inv H; solve_refl_Vrel_exc; simpl.
   all: inv H1; solve_refl_Vrel_exc; simpl.
   all: try inv H2; solve_refl_Vrel_exc; simpl.
-  * apply Vrel_Val_eqb in H as H0V.
-    apply Vrel_Val_eqb in H0 as HV. break_match_goal.
-    - eapply Val_eqb_trans in Heqb0. 2: rewrite Val_eqb_sym; exact HV.
-      rewrite Heqb0.
-      break_match_goal.
-      + eapply Val_eqb_trans in Heqb1. 2: rewrite Val_eqb_sym; exact H0V.
-        rewrite Heqb1. solve_complex_Vrel.
-      + eapply Val_eqb_neqb in H0V as H0V'.
-        2: rewrite Val_eqb_sym; exact Heqb1.
-        rewrite (Val_eqb_sym hd'0), H0V'. break_match_goal.
-        ** eapply Val_eqb_trans in Heqb2. 2: rewrite Val_eqb_sym; exact H0V.
-           rewrite Heqb2. solve_complex_Vrel.
-        ** eapply Val_eqb_neqb in H0V as H0V''.
-           2: rewrite Val_eqb_sym; exact Heqb2.
-           rewrite (Val_eqb_sym hd'0), H0V''. solve_complex_Excrel.
-    - eapply Val_eqb_neqb in HV as HV'.
-      2: rewrite Val_eqb_sym; exact Heqb0.
-      rewrite (Val_eqb_sym hd'), HV'. break_match_goal.
-      + eapply Val_eqb_trans in Heqb1. 2: rewrite Val_eqb_sym; exact HV.
-        rewrite Heqb1. break_match_goal.
-        ** eapply Val_eqb_trans in Heqb2. 2: rewrite Val_eqb_sym; exact H0V.
-           rewrite Heqb2. solve_complex_Vrel.
-        ** eapply Val_eqb_neqb in H0V as H0V''.
-           2: rewrite Val_eqb_sym; exact Heqb2.
-           rewrite (Val_eqb_sym hd'0), H0V''. break_match_goal.
-           -- eapply Val_eqb_trans in Heqb3. 2: rewrite Val_eqb_sym; exact H0V.
-              rewrite Heqb3. solve_complex_Vrel.
-           -- eapply Val_eqb_neqb in H0V as H0V'''.
-              2: rewrite Val_eqb_sym; exact Heqb3.
-              rewrite (Val_eqb_sym hd'0), H0V'''. solve_complex_Excrel.
-      + eapply Val_eqb_neqb in HV as HV''.
-        2: rewrite Val_eqb_sym; exact Heqb1.
-        rewrite (Val_eqb_sym hd'), HV''. solve_complex_Excrel.
-  (* NOTE: boiler plate subproof, it's the copy of the previous one *)
-  * apply Vrel_Val_eqb in H as H0V.
-    apply Vrel_Val_eqb in H0 as HV. break_match_goal.
-    - eapply Val_eqb_trans in Heqb0. 2: rewrite Val_eqb_sym; exact HV.
-      rewrite Heqb0.
-      break_match_goal.
-      + eapply Val_eqb_trans in Heqb1. 2: rewrite Val_eqb_sym; exact H0V.
-        rewrite Heqb1. solve_complex_Vrel.
-      + eapply Val_eqb_neqb in H0V as H0V'.
-        2: rewrite Val_eqb_sym; exact Heqb1.
-        rewrite (Val_eqb_sym hd'0), H0V'. break_match_goal.
-        ** eapply Val_eqb_trans in Heqb2. 2: rewrite Val_eqb_sym; exact H0V.
-          rewrite Heqb2. solve_complex_Vrel.
-        ** eapply Val_eqb_neqb in H0V as H0V''.
-          2: rewrite Val_eqb_sym; exact Heqb2.
-          rewrite (Val_eqb_sym hd'0), H0V''. solve_complex_Excrel.
-    - eapply Val_eqb_neqb in HV as HV'.
-      2: rewrite Val_eqb_sym; exact Heqb0.
-      rewrite (Val_eqb_sym hd'), HV'. break_match_goal.
-      + eapply Val_eqb_trans in Heqb1. 2: rewrite Val_eqb_sym; exact HV.
-        rewrite Heqb1. break_match_goal.
-        ** eapply Val_eqb_trans in Heqb2. 2: rewrite Val_eqb_sym; exact H0V.
-          rewrite Heqb2. solve_complex_Vrel.
-        ** eapply Val_eqb_neqb in H0V as H0V''.
-          2: rewrite Val_eqb_sym; exact Heqb2.
-          rewrite (Val_eqb_sym hd'0), H0V''. break_match_goal.
-          -- eapply Val_eqb_trans in Heqb3. 2: rewrite Val_eqb_sym; exact H0V.
-              rewrite Heqb3. solve_complex_Vrel.
-          -- eapply Val_eqb_neqb in H0V as H0V'''.
-              2: rewrite Val_eqb_sym; exact Heqb3.
-              rewrite (Val_eqb_sym hd'0), H0V'''. solve_complex_Excrel.
-      + eapply Val_eqb_neqb in HV as HV''.
-        2: rewrite Val_eqb_sym; exact Heqb1.
-        rewrite (Val_eqb_sym hd'), HV''. solve_complex_Excrel. 
-  * apply Vrel_Val_eqb in H0 as HV. break_match_goal.
-    - eapply Val_eqb_trans in Heqb0. 2: rewrite Val_eqb_sym; exact HV.
-      rewrite Heqb0. solve_complex_Vrel.
-    - eapply Val_eqb_neqb in HV as HV'.
-      2: rewrite Val_eqb_sym; exact Heqb0.
-      rewrite (Val_eqb_sym hd'), HV'. break_match_goal.
-      + eapply Val_eqb_trans in Heqb1. 2: rewrite Val_eqb_sym; exact HV.
-        rewrite Heqb1. solve_complex_Vrel.
-      + eapply Val_eqb_neqb in HV as HV''.
-        2: rewrite Val_eqb_sym; exact Heqb1.
-        rewrite (Val_eqb_sym hd'), HV''. solve_complex_Excrel.
-  (* NOTE: boiler plate subproof, it's the copy of the previous longer one *)
-  * apply Vrel_Val_eqb in H as H0V.
-    apply Vrel_Val_eqb in H0 as HV. break_match_goal.
-    - eapply Val_eqb_trans in Heqb0. 2: rewrite Val_eqb_sym; exact HV.
-      rewrite Heqb0.
-      break_match_goal.
-      + eapply Val_eqb_trans in Heqb1. 2: rewrite Val_eqb_sym; exact H0V.
-        rewrite Heqb1. solve_complex_Vrel.
-      + eapply Val_eqb_neqb in H0V as H0V'.
-        2: rewrite Val_eqb_sym; exact Heqb1.
-        rewrite (Val_eqb_sym hd'0), H0V'. break_match_goal.
-        ** eapply Val_eqb_trans in Heqb2. 2: rewrite Val_eqb_sym; exact H0V.
-           rewrite Heqb2. solve_complex_Vrel.
-        ** eapply Val_eqb_neqb in H0V as H0V''.
-           2: rewrite Val_eqb_sym; exact Heqb2.
-           rewrite (Val_eqb_sym hd'0), H0V''. solve_complex_Excrel.
-    - eapply Val_eqb_neqb in HV as HV'.
-      2: rewrite Val_eqb_sym; exact Heqb0.
-      rewrite (Val_eqb_sym hd'), HV'. break_match_goal.
-      + eapply Val_eqb_trans in Heqb1. 2: rewrite Val_eqb_sym; exact HV.
-        rewrite Heqb1. break_match_goal.
-        ** eapply Val_eqb_trans in Heqb2. 2: rewrite Val_eqb_sym; exact H0V.
-           rewrite Heqb2. solve_complex_Vrel.
-        ** eapply Val_eqb_neqb in H0V as H0V''.
-           2: rewrite Val_eqb_sym; exact Heqb2.
-           rewrite (Val_eqb_sym hd'0), H0V''. break_match_goal.
-           -- eapply Val_eqb_trans in Heqb3. 2: rewrite Val_eqb_sym; exact H0V.
-              rewrite Heqb3. solve_complex_Vrel.
-           -- eapply Val_eqb_neqb in H0V as H0V'''.
-              2: rewrite Val_eqb_sym; exact Heqb3.
-              rewrite (Val_eqb_sym hd'0), H0V'''. solve_complex_Excrel.
-      + eapply Val_eqb_neqb in HV as HV''.
-        2: rewrite Val_eqb_sym; exact Heqb1.
-        rewrite (Val_eqb_sym hd'), HV''. solve_complex_Excrel.
+  (* `Val_eqb_congr` replaces the comparisons of the right-hand side values
+     with the comparisons of the related left-hand side values, thus both sides
+     take the same branches *)
+  all: apply Vrel_Val_eqb in H0 as Hhd.
+  all: rewrite <- !(Val_eqb_congr hd hd' _ _ Hhd (Val_eqb_refl _)).
+  all: try (apply Vrel_Val_eqb in H as Hhd0;
+            rewrite <- !(Val_eqb_congr hd0 hd'0 _ _ Hhd0 (Val_eqb_refl _))).
+  all: repeat break_match_goal; try solve_complex_Vrel; solve_complex_Excrel.
 Unshelve.
   all: assumption.
 Qed.
@@ -2732,17 +2543,9 @@ Proof.
   all: inv H; solve_refl_Vrel_exc; simpl.
   all: inv H1; solve_refl_Vrel_exc; simpl.
   all: inv H2; solve_refl_Vrel_exc; simpl.
-  all: apply Vrel_Val_eqb in H as H0V;
-    apply Vrel_Val_eqb in H0 as HV; break_match_goal;
-    [eapply Val_eqb_trans in Heqb0;[|rewrite Val_eqb_sym;exact HV];
-     eapply Val_eqb_trans in H0V;[|exact Heqb0];
-     rewrite H0V; solve_complex_Vrel
-    |
-     eapply Val_eqb_neqb in Heqb0;[|exact H0V];
-     rewrite Val_eqb_sym in Heqb0;
-     eapply Val_eqb_neqb in Heqb0;[|exact HV];
-     rewrite Val_eqb_sym, Heqb0; solve_complex_Vrel
-    ].
+  all: apply Vrel_Val_eqb in H as Hv2, H0 as Hv1.
+  all: rewrite <- (Val_eqb_congr _ _ _ _ Hv1 Hv2).
+  all: break_match_goal; solve_complex_Vrel.
 Qed.
 
 (** Comparisons on related arguments give the same results. *)
@@ -2760,59 +2563,10 @@ Proof.
   all: inv H; solve_refl_Vrel_exc; simpl.
   all: inv H1; solve_refl_Vrel_exc; simpl.
   all: inv H2; solve_refl_Vrel_exc; simpl.
-  all: apply Vrel_Val_eqb in H0 as H0'.
-  all: apply Vrel_Val_eqb in H as H'.
-  all: destruct Val_ltb eqn:EQ.
-  * eapply Val_eqb_ltb_trans in EQ; [| rewrite Val_eqb_sym; eassumption].
-    eapply Val_ltb_eqb_trans in EQ; [| eassumption].
-    rewrite EQ. solve_complex_Vrel.
-  * eapply Val_eqb_geb_trans in EQ. 2: rewrite Val_eqb_sym; eassumption.
-    eapply Val_geb_eqb_trans in EQ. 2: eassumption. rewrite EQ.
-    solve_complex_Vrel.
-  * simpl. eapply Val_eqb_ltb_trans in EQ. 2: rewrite Val_eqb_sym; eassumption.
-    eapply Val_ltb_eqb_trans in EQ. 2: eassumption. rewrite EQ. simpl.
-    solve_complex_Vrel.
-  * simpl. eapply Val_eqb_geb_trans in EQ. 2: rewrite Val_eqb_sym; eassumption.
-    eapply Val_geb_eqb_trans in EQ. 2: eassumption. rewrite EQ. simpl.
-    break_match_goal.
-    - eapply Val_eqb_trans in H'. 2: eassumption.
-      eapply Val_eqb_trans in H0'. 2: rewrite Val_eqb_sym; eassumption.
-      rewrite Val_eqb_sym, H0'. solve_complex_Vrel.
-    - eapply Val_eqb_neqb in Heqb0. 2: eassumption.
-      eapply Val_eqb_neqb in H0'. 2: rewrite Val_eqb_sym; eassumption.
-      rewrite Val_eqb_sym, H0'. solve_complex_Vrel.
-  * eapply Val_eqb_ltb_trans in EQ. 2: rewrite Val_eqb_sym; eassumption.
-    eapply Val_ltb_eqb_trans in EQ. 2: eassumption.
-    rewrite EQ. solve_complex_Vrel.
-  * eapply Val_geb_eqb_trans in EQ. 2: eassumption.
-    eapply Val_eqb_geb_trans in EQ. 2: rewrite Val_eqb_sym;eassumption.
-    rewrite EQ. solve_complex_Vrel.
-  * simpl. eapply Val_eqb_ltb_trans in EQ. 2: rewrite Val_eqb_sym; eassumption.
-    eapply Val_ltb_eqb_trans in EQ. 2: eassumption. rewrite EQ. simpl.
-    solve_complex_Vrel.
-  * simpl. eapply Val_eqb_geb_trans in EQ. 2: rewrite Val_eqb_sym; eassumption.
-    eapply Val_geb_eqb_trans in EQ. 2: eassumption. rewrite EQ. simpl.
-    break_match_goal.
-    - eapply Val_eqb_trans in H'. 2: eassumption.
-      eapply Val_eqb_trans in H0'. 2: rewrite Val_eqb_sym; eassumption.
-      rewrite Val_eqb_sym, H0'. solve_complex_Vrel.
-    - eapply Val_eqb_neqb in Heqb0. 2: eassumption.
-      eapply Val_eqb_neqb in H0'. 2: rewrite Val_eqb_sym; eassumption.
-      rewrite Val_eqb_sym, H0'. solve_complex_Vrel.
-  (* max *)
-  * eapply Val_eqb_ltb_trans in EQ; [| rewrite Val_eqb_sym; eassumption].
-    eapply Val_ltb_eqb_trans in EQ; [| eassumption].
-    rewrite EQ. solve_complex_Vrel.
-  * eapply Val_eqb_geb_trans in EQ. 2: rewrite Val_eqb_sym; eassumption.
-    eapply Val_geb_eqb_trans in EQ. 2: eassumption. rewrite EQ.
-    solve_complex_Vrel.
-  (* min *)
-  * eapply Val_eqb_ltb_trans in EQ; [| rewrite Val_eqb_sym; eassumption].
-    eapply Val_ltb_eqb_trans in EQ; [| eassumption].
-    rewrite EQ. solve_complex_Vrel.
-  * eapply Val_eqb_geb_trans in EQ. 2: rewrite Val_eqb_sym; eassumption.
-    eapply Val_geb_eqb_trans in EQ. 2: eassumption. rewrite EQ.
-    solve_complex_Vrel.
+  all: apply Vrel_Val_eqb in H as Hv2, H0 as Hv1.
+  all: rewrite <- ?(Val_eqb_congr _ _ _ _ Hv1 Hv2), <- ?(Val_ltb_congr _ _ _ _ Hv1 Hv2),
+                 <- ?(Val_ltb_congr _ _ _ _ Hv2 Hv1).
+  all: break_match_goal; solve_complex_Vrel.
 Unshelve.
   all: try assumption; lia.
 Qed.
@@ -2847,27 +2601,18 @@ Lemma Rel_subtract_elem m hd hd' tl tl':
   Vrel m hd hd' -> Vrel m tl tl' ->
   Vrel m (subtract_elem tl hd) (subtract_elem tl' hd').
 Proof.
-  intros H H0. revert tl' H0 hd hd' H.
-  induction tl; intros; destruct tl';
-    try now (rewrite Vrel_Fix_eq in H0; simpl in H0; destruct_hyps;
+  intros Hhd Htl. revert tl' Htl hd hd' Hhd.
+  induction tl; intros tl' Htl hd hd' Hhd; destruct tl';
+    try now (rewrite Vrel_Fix_eq in Htl; simpl in Htl; destruct_hyps;
       contradiction).
   all: try now (simpl; unfold ErrorVal; choose_compat_lemma).
-  clear IHtl1. simpl. 
-  assert (Vrel m tl1 tl'1). {
-    rewrite Vrel_Fix_eq in H0. rewrite Vrel_Fix_eq. apply H0.
-  }
-  assert (Vrel m tl2 tl'2). {
-    rewrite Vrel_Fix_eq in H0. rewrite Vrel_Fix_eq. apply H0.
-  }
-  apply Vrel_Val_eqb in H1 as H1', H2 as H2', H as H'.
+  clear IHtl1. simpl.
+  apply Vrel_Cons_compat_rev in Htl as [Htl1 Htl2].
+  apply Vrel_Val_eqb in Htl1 as Htl1', Hhd as Hhd'.
+  rewrite <- (Val_eqb_congr _ _ _ _ Htl1' Hhd').
   break_match_goal.
-  * rewrite Val_eqb_sym in H1'.
-    pose proof (Val_eqb_trans _ _ _ H1' (Val_eqb_trans _ _ _ Heqb H')).
-    now rewrite H3.
-  * pose proof (Val_eqb_neqb _ _ _ Heqb H').
-    rewrite Val_eqb_sym in H3.
-    pose proof (Val_eqb_neqb _ _ _ H3 H1'). rewrite Val_eqb_sym, H4.
-    choose_compat_lemma; auto.
+  * assumption.
+  * choose_compat_lemma; auto.
 Qed.
 
 
@@ -3425,7 +3170,7 @@ Lemma Vrel_meta_to_cons_biforall :
   ->
     Vrel m (meta_to_cons l1) (meta_to_cons l2).
 Proof.
-  intros. induction H; simpl.
+  intros m l1 l2 Hl. induction Hl; simpl.
   * apply Vrel_Nil_compat_closed.
   * apply Vrel_Cons_compat_closed; assumption.
 Qed.
@@ -3543,110 +3288,25 @@ Proof.
   {
     inv H2. 2: inv H3; try solve_complex_Excrel.
     all: apply Vrel_possibilities in H as H'; intuition; destruct_hyps; subst; try by solve_complex_Excrel.
-    * apply Vrel_Map_compat_rev in H.
-      clear mname f.
-      induction H; simpl. solve_complex_Excrel.
-      destruct hd0 as [k1 v1].
-      destruct hd'0 as [k2 v2], H.
-      pose proof Vrel_Val_eqb _ _ _ H as EQk.
-      pose proof Vrel_Val_eqb _ _ _ H0 as EQhd.
-      rewrite Val_eqb_sym in EQk.
-      destruct Val_ltb eqn:LT.
-      - pose proof Val_eqb_ltb_trans _ _ _ EQk LT as LT2.
-        pose proof Val_ltb_eqb_trans _ _ _ LT2 EQhd as X.
-        rewrite X. assumption.
-      - pose proof Val_eqb_geb_trans _ _ _ EQk LT as LT3.
-        pose proof Val_geb_eqb_trans _ _ _ LT3 EQhd as X.
-        rewrite X.
-        destruct (Val_eqb hd k1) eqn:EQ.
-        + rewrite Val_eqb_sym in EQk, EQhd.
-          pose proof Val_eqb_trans _ _ _ EQ EQk as EQ2.
-          pose proof Val_eqb_trans _ _ _ EQhd EQ2 as EQ3.
-          rewrite EQ3.
-          solve_complex_Vrel.
-        + rewrite Val_eqb_sym in EQk.
-          pose proof Val_eqb_neqb _ _ _ EQ EQk as EQ2.
-          rewrite Val_eqb_sym in EQ2.
-          pose proof Val_eqb_neqb _ _ _ EQ2 EQhd as EQ3.
-          rewrite Val_eqb_sym in EQ3. rewrite EQ3.
-          solve_complex_Excrel.
-    (** almost the same as before, but with the
-        default value; therefore, solve_complex_Vrel is
-        used instead of solve_complex_Excrel *)
-    * apply Vrel_Map_compat_rev in H.
-      clear mname f.
-      induction H; simpl. by solve_complex_Vrel.
-      destruct hd0 as [k1 v1].
-      destruct hd'0 as [k2 v2], H.
-      pose proof Vrel_Val_eqb _ _ _ H as EQk.
-      pose proof Vrel_Val_eqb _ _ _ H0 as EQhd.
-      rewrite Val_eqb_sym in EQk.
-      destruct Val_ltb eqn:LT.
-      - pose proof Val_eqb_ltb_trans _ _ _ EQk LT as LT2.
-        pose proof Val_ltb_eqb_trans _ _ _ LT2 EQhd as X.
-        rewrite X. assumption.
-      - pose proof Val_eqb_geb_trans _ _ _ EQk LT as LT3.
-        pose proof Val_geb_eqb_trans _ _ _ LT3 EQhd as X.
-        rewrite X.
-        destruct (Val_eqb hd k1) eqn:EQ.
-        + rewrite Val_eqb_sym in EQk, EQhd.
-          pose proof Val_eqb_trans _ _ _ EQ EQk as EQ2.
-          pose proof Val_eqb_trans _ _ _ EQhd EQ2 as EQ3.
-          rewrite EQ3.
-          solve_complex_Vrel.
-        + rewrite Val_eqb_sym in EQk.
-          pose proof Val_eqb_neqb _ _ _ EQ EQk as EQ2.
-          rewrite Val_eqb_sym in EQ2.
-          pose proof Val_eqb_neqb _ _ _ EQ2 EQhd as EQ3.
-          rewrite Val_eqb_sym in EQ3. rewrite EQ3.
-          solve_complex_Vrel.
+    (* map lookup: without a default value (exception for a missing key), and
+       with a default value (no exception) *)
+    all: apply Vrel_Map_compat_rev in H.
+    all: clear mname f.
+    all: induction H as [|[k1 v1] [k2 v2] tl tl' [Hk Hv] Htl IHtl]; simpl.
+    1: solve_complex_Excrel.
+    2: by solve_complex_Vrel.
+    all: apply Vrel_Val_eqb in Hk as EQk, H0 as EQhd.
+    all: rewrite <- (Val_ltb_congr _ _ _ _ EQk EQhd), <- (Val_eqb_congr _ _ _ _ EQhd EQk).
+    all: destruct (k1 <ᵥ hd); [assumption|].
+    all: destruct (hd =ᵥ k1); solve_complex_Vrel + solve_complex_Excrel.
   }
   {
     inv H3; try solve_complex_Excrel.
     apply Vrel_possibilities in H1 as H'; intuition; destruct_hyps; subst; try by solve_complex_Excrel.
-    left.
-    apply Vrel_Map_compat_rev in H1 as IND.
-    clear mname f.
-    induction IND; simpl.
-    {
-      do 2 eexists; repeat split; try reflexivity.
-      by auto.
-    }
-    destruct hd1 as [k1 v1].
-    destruct hd'1 as [k2 v2], H2.
-    assert (Vrel m (VMap tl) (VMap tl')) as X. {
-      by apply Vrel_Map_compat_closed.
-    }
-    specialize (IHIND X). clear X.
-    pose proof Vrel_Val_eqb _ _ _ H2 as EQk.
-    pose proof Vrel_Val_eqb _ _ _ H0 as EQhd.
-    rewrite Val_eqb_sym in EQhd.
-    destruct Val_ltb eqn:LT.
-    - pose proof Val_ltb_eqb_trans _ _ _ LT EQk as LT2.
-      pose proof Val_eqb_ltb_trans _ _ _ EQhd LT2 as X.
-      rewrite X.
-      do 2 eexists; repeat split; try reflexivity.
-      constructor. 2: by auto.
-      choose_compat_lemma. by repeat constructor.
-    - pose proof Val_eqb_geb_trans _ _ _ EQhd LT as LT3.
-      pose proof Val_geb_eqb_trans _ _ _ LT3 EQk as X.
-      rewrite X.
-      destruct (Val_eqb hd k1) eqn:EQ.
-      + pose proof Val_eqb_trans _ _ _ EQhd EQ as EQ2.
-        pose proof Val_eqb_trans _ _ _ EQ2 EQk as EQ3.
-        rewrite EQ3.
-        do 2 eexists; repeat split; try reflexivity.
-        by constructor; auto.
-      + pose proof Val_eqb_neqb _ _ _ EQ EQk as EQ2.
-        rewrite Val_eqb_sym in EQ2, EQhd.
-        pose proof Val_eqb_neqb _ _ _ EQ2 EQhd as EQ3.
-        rewrite Val_eqb_sym in EQ3. rewrite EQ3.
-        destruct IHIND as [vl [vl' [Hall [Eq1 Eq2]]]].
-        do 2 eexists; repeat split; try reflexivity.
-        constructor; auto.
-        choose_compat_lemma. constructor. by auto.
-        inv Eq1.
-        inv Hall. by apply Vrel_Map_compat_rev in H7.
+    left. do 2 eexists. split; [|split; reflexivity].
+    constructor; [|constructor].
+    apply Vrel_Map_compat_closed, Vrel_map_put_rel; auto.
+    by apply Vrel_Map_compat_rev.
   }
   Unshelve.
     all: lia.
@@ -3658,7 +3318,7 @@ Lemma Vrel_fold_cons m l l' t t' :
   list_biforall (Vrel m) l l' -> Vrel m t t' ->
   Vrel m (fold_left (fun acc x => VCons x acc) l t) (fold_left (fun acc x => VCons x acc) l' t').
 Proof.
-  intros H. revert t t'. induction H; intros; simpl; auto.
+  intros Hl. revert t t'. induction Hl; intros; simpl; auto.
 Qed.
 
 (** Membership checks of related elements in related lists give the same
@@ -3667,9 +3327,9 @@ Lemma existsb_Val_eqb_related m x x' l l' :
   Vrel m x x' -> list_biforall (Vrel m) l l' ->
   existsb (Val_eqb x) l = existsb (Val_eqb x') l'.
 Proof.
-  intros Hx H. induction H; simpl; auto.
-  apply Vrel_Val_eqb in Hx, H.
-  rewrite (Val_eqb_congr _ _ _ _ Hx H), IHlist_biforall. reflexivity.
+  intros Hx Hl. induction Hl as [|y y' ys ys' Hy Hys IHys]; simpl; auto.
+  apply Vrel_Val_eqb in Hx, Hy.
+  rewrite (Val_eqb_congr _ _ _ _ Hx Hy), IHys. reflexivity.
 Qed.
 
 (** The search predicate of `find_key` gives the same result on related keys
@@ -3706,10 +3366,10 @@ Lemma find_key_related m key key' n items items' :
   (find_key key n items = None /\ find_key key' n items' = None) \/
   (exists e e', find_key key n items = Some e /\ find_key key' n items' = Some e' /\ Vrel m e e').
 Proof.
-  intros Hk H. unfold find_key. induction H; simpl.
+  intros Hk Hl. unfold find_key. induction Hl as [|e e' es es' He Hes IHes]; simpl.
   * left. auto.
-  * rewrite (key_pred_related m key key' n _ _ Hk H).
-    destruct (match hd' with
+  * rewrite (key_pred_related m key key' n _ _ Hk He).
+    destruct (match e' with
               | VTuple t => match nth_error t (Z.to_nat n - 1) with
                             | Some k => Val_eqb key' k
                             | None => false
@@ -3744,49 +3404,8 @@ Proof.
     * rewrite (existsb_Val_eqb_related _ _ _ _ _ H0 Hk).
       destruct existsb; solve_complex_Vrel.
   }
-  (* keyfind *)
-  1: {
-    inv H. solve_complex_Excrel.
-    inv H1. solve_complex_Excrel.
-    inv H2. solve_complex_Excrel.
-    inv H3. 2: solve_complex_Excrel.
-    Vrel_possibilities H.
-    all: try (right; do 2 eexists; split; [apply Excrel_badarg_args; constructor; [exact H0 | constructor; [exact H | constructor; [exact H1 | constructor]]] | split; reflexivity]; fail).
-    destruct x as [a|n].
-    1: try (right; do 2 eexists; split; [apply Excrel_badarg_args; constructor; [exact H0 | constructor; [exact H | constructor; [exact H1 | constructor]]] | split; reflexivity]; fail).
-    destruct (Rel_mk_list _ _ _ H1) as [[E1 E2]|[k [k' [E1 [E2 Hk]]]]]; rewrite E1, E2.
-    * right. do 2 eexists. split; [|split; reflexivity]. apply Excrel_badarg_args.
-      constructor; [exact H0 | constructor; [exact H | constructor; [exact H1 | constructor]]].
-    * destruct (1 <=? n)%Z eqn:C.
-      - destruct (find_key_related m _ _ n _ _ H0 Hk) as [[F1 F2]|[e [e' [F1 [F2 Hee]]]]]; rewrite F1, F2.
-        + solve_complex_Vrel.
-        + left. do 2 eexists. split; [|split; reflexivity].
-          constructor; [|constructor]. assumption.
-      - right. do 2 eexists. split; [|split; reflexivity]. apply Excrel_badarg_args.
-        constructor; [exact H0 | constructor; [exact H | constructor; [exact H1 | constructor]]].
-  }
-  (* keymember *)
-  1: {
-    inv H. solve_complex_Excrel.
-    inv H1. solve_complex_Excrel.
-    inv H2. solve_complex_Excrel.
-    inv H3. 2: solve_complex_Excrel.
-    Vrel_possibilities H.
-    all: try (right; do 2 eexists; split; [apply Excrel_badarg_args; constructor; [exact H0 | constructor; [exact H | constructor; [exact H1 | constructor]]] | split; reflexivity]; fail).
-    destruct x as [a|n].
-    1: try (right; do 2 eexists; split; [apply Excrel_badarg_args; constructor; [exact H0 | constructor; [exact H | constructor; [exact H1 | constructor]]] | split; reflexivity]; fail).
-    destruct (Rel_mk_list _ _ _ H1) as [[E1 E2]|[k [k' [E1 [E2 Hk]]]]]; rewrite E1, E2.
-    * right. do 2 eexists. split; [|split; reflexivity]. apply Excrel_badarg_args.
-      constructor; [exact H0 | constructor; [exact H | constructor; [exact H1 | constructor]]].
-    * destruct (1 <=? n)%Z eqn:C.
-      - destruct (find_key_related m _ _ n _ _ H0 Hk) as [[F1 F2]|[e [e' [F1 [F2 Hee]]]]]; rewrite F1, F2.
-        + solve_complex_Vrel.
-        + solve_complex_Vrel.
-      - right. do 2 eexists. split; [|split; reflexivity]. apply Excrel_badarg_args.
-        constructor; [exact H0 | constructor; [exact H | constructor; [exact H1 | constructor]]].
-  }
   (* reverse *)
-  1: {
+  3: {
     inv H. solve_complex_Excrel.
     inv H1.
     * destruct (Rel_mk_list _ _ _ H0) as [[E1 E2]|[k [k' [E1 [E2 Hk]]]]]; rewrite E1, E2.
@@ -3804,6 +3423,23 @@ Proof.
           apply Vrel_fold_cons; assumption.
       - solve_complex_Excrel.
   }
+  (* keyfind and keymember: they only differ in their results *)
+  all: inv H; [solve_complex_Excrel|].
+  all: inv H1; [solve_complex_Excrel|].
+  all: inv H2; [solve_complex_Excrel|].
+  all: inv H3; [|solve_complex_Excrel].
+  all: assert (Hargs : list_biforall (Vrel m) [hd; hd0; hd1] [hd'; hd'0; hd'1]) by
+         (constructor; [exact H0 | constructor; [exact H | constructor; [exact H1 | constructor]]]).
+  all: Vrel_possibilities H.
+  all: try (right; do 2 eexists; split; [|split; reflexivity]; apply Excrel_badarg_args, Hargs; fail).
+  all: destruct x as [a|n].
+  all: try (right; do 2 eexists; split; [|split; reflexivity]; apply Excrel_badarg_args, Hargs; fail).
+  all: destruct (Rel_mk_list _ _ _ H1) as [[E1 E2]|[k [k' [E1 [E2 Hk]]]]]; rewrite E1, E2.
+  all: try (right; do 2 eexists; split; [|split; reflexivity]; apply Excrel_badarg_args, Hargs; fail).
+  all: destruct (1 <=? n)%Z eqn:C.
+  all: try (right; do 2 eexists; split; [|split; reflexivity]; apply Excrel_badarg_args, Hargs; fail).
+  all: destruct (find_key_related m _ _ n _ _ H0 Hk) as [[F1 F2]|[e [e' [F1 [F2 Hee]]]]]; rewrite F1, F2.
+  all: solve_complex_Vrel.
 Unshelve.
   all: auto.
 Qed.
@@ -4234,11 +3870,97 @@ Local Ltac solve_badarg_apply :=
   constructor; [eapply Vrel_downclosed; eassumption|];
   constructor; [apply Vrel_meta_to_cons_biforall; assumption | constructor].
 
+(** `create_result` on arguments related at index `m` and frame identifiers
+    related at index `n >= m` gives related expressions (at every index
+    `k <= m` and `k < n`), related values, related exceptions, or it is
+    undefined on both sides. `Rel_create_result_relaxed` (`n = S m`) and
+    `Rel_create_result` (`n = m`) are its instances. *)
+Lemma Rel_create_result_general m n l l' ident ident' :
+  m <= n ->
+  list_biforall (Vrel m) l l' ->
+  IRel n ident ident' ->
+  (exists eff eff', (exists e e', forall k, k <= m -> k < n -> Erel k e e' /\
+    create_result ident l   = Some (RExp e, eff) /\
+    create_result ident' l' = Some (RExp e', eff')) \/
+  (exists vl vl', list_biforall (Vrel m) vl vl' /\
+    create_result ident l = Some (RValSeq vl, eff) /\
+    create_result ident' l' = Some (RValSeq vl', eff')) \/
+  (exists ex ex', Excrel m ex ex' /\
+    create_result ident l = Some (RExc ex, eff) /\
+    create_result ident' l' = Some (RExc ex', eff'))) \/
+  create_result ident' l' = None /\ create_result ident l = None.
+Proof.
+  intros Hmn Hl Hident.
+  destruct ident, ident'; simpl; destruct Hident as [Hcl1 [Hcl2 Hident]]; try contradiction.
+  * left. do 2 eexists. right. left. exists l, l'; auto.
+  * left. do 2 eexists. right. left. exists [VTuple l], [VTuple l']. auto.
+  * left. do 2 eexists. right. left. do 2 eexists. split.
+    2: split; reflexivity.
+    constructor; auto. apply Vrel_Map_compat_closed.
+    now apply Vrel_make_map.
+  * rewrite (Rel_construct_bitstring _ _ _ Hl).
+    case_match.
+    - left. do 2 eexists. right. left. exists [VBitstring b], [VBitstring b]. auto.
+    - left; do 2 eexists; right.
+      right. do 2 eexists. repeat split.
+      unfold badarg. split. reflexivity.
+      intros. split; choose_compat_lemma.
+      constructor. choose_compat_lemma.
+      constructor. 2: by auto. choose_compat_lemma.
+      by eapply Vrel_downclosed_list_biforall.
+  * destruct Hident as [Hm Hf].
+    apply Vrel_possibilities in Hm as Hvrel; intuition; destruct_hyps; subst.
+    1,3-8: solve_badarg_apply.
+    destruct x.
+    2: solve_badarg_apply.
+    apply Vrel_possibilities in Hf as Hvrel; intuition; destruct_hyps; subst.
+    1,3-8: solve_badarg_apply.
+    destruct x.
+    2: solve_badarg_apply.
+    pose proof (Rel_eval m s s s0 s0 _ _ eq_refl eq_refl Hl) as Heval.
+    intuition; destruct_hyps; subst.
+    destruct H; destruct_hyps; subst; rewrite H0, H1; left; do 2 eexists; right.
+    now solve_complex_Vrel.
+    solve_complex_Excrel.
+  * pose proof (Rel_primop_eval _ f f0 _ _ Hident Hl) as Heval.
+    intuition; destruct_hyps; subst.
+    destruct H; destruct_hyps; subst; rewrite H0, H1; left; do 2 eexists; right.
+    now solve_complex_Vrel.
+    solve_complex_Excrel.
+  * pose proof Hident as HV.
+    destruct v.
+    (* not a closure: badfun on both sides *)
+    1-8,10: rewrite Vrel_Fix_eq in Hident; destruct Hident as [Hcl3 [Hcl4 Hident]], v0; try contradiction.
+    all: try solve_badfun.
+    (* closure *)
+    - break_match_goal.
+      + rewrite Vrel_Fix_eq in Hident.
+        destruct v0, Hident as [Hcl3 [Hcl4 Hident]]; try contradiction.
+        destruct Hident as [Hvl [Hid Hbody]]. subst.
+        apply biforall_length in Hl as Hlen. rewrite Hlen in Heqb.
+        rewrite Heqb. left; do 2 eexists.
+        left. do 2 eexists; split; [|split;reflexivity].
+        apply Hbody. lia. apply Nat.eqb_eq in Heqb. rewrite Heqb.
+        now apply biforall_length in Hl.
+        eapply biforall_impl. 2: eassumption. intros.
+        eapply Vrel_downclosed; eassumption.
+      + left; do 2 eexists. right. right. rewrite Vrel_Fix_eq in Hident.
+        destruct v0, Hident as [Hcl3 [Hcl4 Hident]]; try contradiction.
+        destruct Hident as [Hvl [Hid Hbody]]. subst.
+        apply biforall_length in Hl as Hlen. rewrite Hlen in Heqb.
+        rewrite Heqb. do 2 eexists; split; [|split;reflexivity].
+        apply Excrel_badarity.
+        2: now apply Vrel_meta_to_cons_biforall.
+        eapply Vrel_downclosed; exact HV.
+  Unshelve.
+    all: try lia.
+Qed.
+
 (** `create_result` on related arguments and related frame identifiers gives
     related expressions (at every smaller index), related values, related
     exceptions, or it is undefined on both sides. The identifiers need to be
     related only at index `S m`. *)
-Lemma Rel_create_result_relaxed m l l' ident ident' :
+Corollary Rel_create_result_relaxed m l l' ident ident' :
   list_biforall (Vrel m) l l' ->
   IRel (S m) ident ident' ->
   (exists eff eff', (exists e e', forall k, k <= m -> Erel k e e' /\ 
@@ -4252,76 +3974,18 @@ Lemma Rel_create_result_relaxed m l l' ident ident' :
     create_result ident' l' = Some (RExc ex', eff'))) \/
   create_result ident' l' = None /\ create_result ident l = None.
 Proof.
-  intros. destruct ident, ident'; simpl; destruct H0 as [Hcl1 [Hcl2 H0]]; try contradiction.
-  * left. do 2 eexists. right. left. exists l, l'; auto.
-  * left. do 2 eexists. right. left. exists [VTuple l], [VTuple l']. auto.
-  * left. do 2 eexists. right. left. do 2 eexists. split.
-    2: split; reflexivity.
-    constructor; auto. apply Vrel_Map_compat_closed.
-    now apply Vrel_make_map.
-  * rewrite (Rel_construct_bitstring _ _ _ H).
-    case_match.
-    - left. do 2 eexists. right. left. exists [VBitstring b], [VBitstring b]. auto.
-    - left; do 2 eexists; right. 
-      right. do 2 eexists. repeat split.
-      unfold badarg. split. reflexivity.
-      intros. split; choose_compat_lemma.
-      constructor. choose_compat_lemma.
-      constructor. 2: by auto. choose_compat_lemma.
-      by eapply Vrel_downclosed_list_biforall.
-  * destruct H0.
-    apply Vrel_possibilities in H0 as Hvrel; intuition; destruct_hyps; subst.
-    1,3-8: solve_badarg_apply.
-    destruct x.
-    2: solve_badarg_apply.
-    apply Vrel_possibilities in H1 as Hvrel; intuition; destruct_hyps; subst.
-    1,3-8: solve_badarg_apply.
-    destruct x.
-    2: solve_badarg_apply.
-    pose proof (Rel_eval m s s s0 s0 _ _ eq_refl eq_refl H).
-    intuition; destruct_hyps; subst.
-    destruct H2; destruct_hyps; subst; rewrite H3, H4; left; do 2 eexists; right.
-    now solve_complex_Vrel.
-    solve_complex_Excrel.
-    Unshelve. all: lia.
-  * pose proof (Rel_primop_eval _ f f0 _ _ H0 H).
-    intuition; destruct_hyps; subst.
-    destruct H1; destruct_hyps; subst; rewrite H1, H2; left; do 2 eexists; right.
-    now solve_complex_Vrel.
-    solve_complex_Excrel.
-  * pose proof H0 as HV.
-    destruct v.
-    (* not a closure: badfun on both sides *)
-    1-8,10: rewrite Vrel_Fix_eq in H0; destruct H0 as [Hcl3 [Hcl4 H0]], v0; try contradiction.
-    all: try solve_badfun.
-    (* closure *)
-    - break_match_goal.
-      + rewrite Vrel_Fix_eq in H0.
-        destruct v0, H0 as [Hcl3 [Hcl4 H0]]; try contradiction.
-        destruct H0. subst.
-        apply biforall_length in H as Hlen. rewrite Hlen in Heqb.
-        rewrite Heqb. left; do 2 eexists.
-        left. do 2 eexists; split; [|split;reflexivity].
-        apply H1. lia. apply Nat.eqb_eq in Heqb. rewrite Heqb.
-        now apply biforall_length in H.
-        eapply biforall_impl. 2: eassumption. intros.
-        eapply Vrel_downclosed; eassumption.
-      + left; do 2 eexists. right. right. rewrite Vrel_Fix_eq in H0.
-        destruct v0, H0 as [Hcl3 [Hcl4 H0]]; try contradiction.
-        destruct H0. subst.
-        apply biforall_length in H as Hlen. rewrite Hlen in Heqb.
-        rewrite Heqb. do 2 eexists; split; [|split;reflexivity].
-        apply Excrel_badarity.
-        2: now apply Vrel_meta_to_cons_biforall.
-        eapply Vrel_downclosed; exact HV.
-  Unshelve.
-    all: try lia.
+  intros Hl Hident.
+  destruct (Rel_create_result_general m (S m) l l' ident ident' ltac:(lia) Hl Hident)
+    as [[eff [eff' [[e [e' He]] | Hrest]]] | Hnone].
+  * left. exists eff, eff'. left. exists e, e'. intros k Hk. apply He; lia.
+  * left. exists eff, eff'. by right.
+  * by right.
 Qed.
 
 (** `create_result` on related arguments and related frame identifiers gives
     related expressions (at every strictly smaller index), related values,
     related exceptions, or it is undefined on both sides. *)
-Lemma Rel_create_result m l l' ident ident' :
+Corollary Rel_create_result m l l' ident ident' :
   list_biforall (Vrel m) l l' ->
   IRel m ident ident' ->
   (exists eff eff', (exists e e', forall k, k < m -> Erel k e e' /\ 
@@ -4335,72 +3999,12 @@ Lemma Rel_create_result m l l' ident ident' :
     create_result ident' l' = Some (RExc ex', eff'))) \/
   create_result ident' l' = None /\ create_result ident l = None.
 Proof.
-  (* TODO: boiler plate proof, investigate whether it can be expressed with 
-     Rel_create_result_relaxed! *)
-  intros. destruct ident, ident'; simpl; destruct H0 as [Hcl1 [Hcl2 H0]]; try contradiction.
-  * left. do 2 eexists. right. left. exists l, l'; auto.
-  * left. do 2 eexists. right. left. exists [VTuple l], [VTuple l']. auto.
-  * left. do 2 eexists. right. left. do 2 eexists. split.
-    2: split; reflexivity.
-    constructor; auto. apply Vrel_Map_compat_closed.
-    now apply Vrel_make_map.
-  * rewrite (Rel_construct_bitstring _ _ _ H).
-    case_match.
-    - left. do 2 eexists. right. left. exists [VBitstring b], [VBitstring b]. auto.
-    - left; do 2 eexists; right. 
-      right. do 2 eexists. repeat split.
-      unfold badarg. split. reflexivity.
-      intros. split; choose_compat_lemma.
-      constructor. choose_compat_lemma.
-      constructor. 2: by auto. choose_compat_lemma.
-      by eapply Vrel_downclosed_list_biforall.
-  * destruct H0.
-    apply Vrel_possibilities in H0 as Hvrel; intuition; destruct_hyps; subst.
-    1,3-8: solve_badarg_apply.
-    destruct x.
-    2: solve_badarg_apply.
-    apply Vrel_possibilities in H1 as Hvrel; intuition; destruct_hyps; subst.
-    1,3-8: solve_badarg_apply.
-    destruct x.
-    2: solve_badarg_apply.
-    pose proof (Rel_eval m s s s0 s0 _ _ eq_refl eq_refl H).
-    intuition; destruct_hyps; subst.
-    destruct H2; destruct_hyps; subst; rewrite H3, H4; left; do 2 eexists; right.
-    now solve_complex_Vrel.
-    solve_complex_Excrel.
-    Unshelve. all: lia.
-  * pose proof (Rel_primop_eval _ f f0 _ _ H0 H).
-    intuition; destruct_hyps; subst.
-    destruct H1; destruct_hyps; subst; rewrite H1, H2; left; do 2 eexists; right.
-    now solve_complex_Vrel.
-    solve_complex_Excrel.
-  * pose proof H0 as HV.
-    destruct v.
-    (* not a closure: badfun on both sides *)
-    1-8,10: rewrite Vrel_Fix_eq in H0; destruct H0 as [Hcl3 [Hcl4 H0]], v0; try contradiction.
-    all: try solve_badfun.
-    (* closure *)
-    - break_match_goal.
-      + rewrite Vrel_Fix_eq in H0.
-        destruct v0, H0 as [Hcl3 [Hcl4 H0]]; try contradiction.
-        destruct H0. subst.
-        apply biforall_length in H as Hlen. rewrite Hlen in Heqb.
-        rewrite Heqb. left; do 2 eexists.
-        left. do 2 eexists; split; [|split;reflexivity].
-        apply H1. lia. apply Nat.eqb_eq in Heqb. rewrite Heqb.
-        now apply biforall_length in H.
-        eapply biforall_impl. 2: eassumption. intros.
-        eapply Vrel_downclosed; eassumption.
-      + left; do 2 eexists. right. right. rewrite Vrel_Fix_eq in H0.
-        destruct v0, H0 as [Hcl3 [Hcl4 H0]]; try contradiction.
-        destruct H0. subst.
-        apply biforall_length in H as Hlen. rewrite Hlen in Heqb.
-        rewrite Heqb. do 2 eexists; split; [|split;reflexivity].
-        apply Excrel_badarity.
-        2: now apply Vrel_meta_to_cons_biforall.
-        eapply Vrel_downclosed; exact HV.
-  Unshelve.
-    all: try lia.
+  intros Hl Hident.
+  destruct (Rel_create_result_general m m l l' ident ident' ltac:(lia) Hl Hident)
+    as [[eff [eff' [[e [e' He]] | Hrest]]] | Hnone].
+  * left. exists eff, eff'. left. exists e, e'. intros k Hk. apply He; lia.
+  * left. exists eff, eff'. by right.
+  * by right.
 Qed.
 
 (** Parameter list evaluation frames with related identifiers, related
@@ -4424,144 +4028,124 @@ Lemma Erel_Params_compat_closed :
   ⟨ FParams ident vl l :: F1, e ⟩ k ↓ ->
   ⟨ FParams ident' vl' l' :: F2, e' ⟩ ↓.
 Proof.
-  induction l; intros.
-  * inv H.
-    eapply H3 in H7 as [i D]. eexists. exact D.
+  intros m l. induction l as [|e0 l IHl];
+    intros l' Hl ident ident' vl vl' e e' Hident Hmap Hmap' He k Hk F1 F2 HF Hvl Hterm.
+  * inv Hl.
+    eapply He in Hterm as [i D]. eexists. exact D.
     lia.
-    destruct H. clear H9.
+    clear H H0.
     split. 2: split.
     1-2: split; [repeat constructor; auto |
-                 constructor; simpl; [trivial|now apply H5]].
-    1,4: apply H0.
-    2,4: apply H5.
-    1,2: now apply biforall_vrel_closed in H6.
-    split; [|split]; intros.
-    - inv H10. destruct vl2. 2: destruct vl2. all: inv H9.
-      2: { inv H15. }
-      assert (list_biforall (Vrel (S k0)) (vl ++ [v]) (vl' ++ [v0])). {
+                 constructor; simpl; [trivial|now apply HF]].
+    1,4: apply Hident.
+    2,4: apply HF.
+    1,2: now apply biforall_vrel_closed in Hvl.
+    split; [|split].
+    - intros k0 Hk0 vl1 vl2 Hvl12 Hterm'. inv Hterm'. destruct vl2. 2: destruct vl2. all: inv Hvl12.
+      2: { inv H6. }
+      assert (list_biforall (Vrel (S k1)) (vl ++ [v]) (vl' ++ [v0])) as Hargs. {
         apply biforall_app; auto.
-        eapply biforall_impl. 2: exact H6.
+        eapply biforall_impl. 2: exact Hvl.
         intros. eapply Vrel_downclosed; eassumption. Unshelve. lia.
       }
-      assert (IRel (S k0) ident ident'). {
-        destruct ident, ident'; auto.
-        * split. 2: split. 1-2: apply H0.
-          destruct H0 as [_ [_ [Hrel1 Hrel2]]].
-          split; downclose_Vrel. Unshelve. all: lia.
-        * split. 2: split. 1-2: apply H0.
-          eapply Vrel_downclosed. apply H0.
-          Unshelve. lia.
-      }
-      eapply Rel_create_result in H9.
-      2: eassumption.
-      intuition. destruct H11 as [eff0 [eff0' H11]]. intuition.
-      + edestruct H9 as [e0 [e0' [Hee' [Eq1 Eq2]]]]. instantiate (1 := k0). lia.
-        rewrite Eq1 in H16. invSome.
-        eapply Hee' in H17 as [i D]. eexists.
+      destruct (Rel_create_result_general (S k1) m _ _ ident ident' ltac:(lia) Hargs Hident)
+        as [[eff0 [eff0' [[e0 [e0' He0]] | [[vl0 [vl0' [Hvl0 [Eq1 Eq2]]]] | [ex0 [ex0' [Hex0 [Eq1 Eq2]]]]]]]] | [Eq1 Eq2]].
+      + destruct (He0 k1 ltac:(lia) ltac:(lia)) as [Hee' [Eq1 Eq2]].
+        rewrite Eq1 in H4. invSome.
+        eapply Hee' in H5 as [i D]. eexists.
         econstructor. symmetry. exact Eq2. exact D.
-        lia. fold (Frel k0 F1 F2). eapply Frel_downclosed. eassumption.
-        Unshelve. lia.
-      + destruct H11 as [vl0 [vl0' [Hvlvl' [Eq1 Eq2]]]].
-        rewrite Eq1 in H16. invSome.
-        eapply H5 in H17 as [i D]. eexists.
-        econstructor. symmetry. exact Eq2. exact D.
-        lia.
-        eapply biforall_impl. 2: eassumption.
-        intros. eapply Vrel_downclosed. eassumption.
-        Unshelve. lia.
-      + destruct H11 as [ex0 [ex0' [Hexex' [Eq1 Eq2]]]].
-        rewrite Eq1 in H16. invSome.
-        eapply H5 in H17 as [i D]. eexists.
-        econstructor. symmetry. exact Eq2. exact D.
-        lia.
-        fold (Excrel k0 ex0 ex0'). eapply Excrel_downclosed. eassumption.
-        Unshelve. lia.
-      + congruence.
-    - inv H10. eapply H5 in H16 as [i D]. eexists. constructor.
-      reflexivity.
-      exact D.
-      lia.
-      eapply Excrel_downclosed; eassumption.
-    - inv H9.
-      assert (list_biforall (Vrel (S k0)) vl vl'). {
-        eapply biforall_impl. 2: exact H6.
-        intros. eapply Vrel_downclosed; eassumption. Unshelve. all: lia.
-      }
-      assert (IRel (S k0) ident ident'). {
-        destruct ident, ident'; auto.
-        * split. 2: split. 1-2: apply H0.
-          destruct H0 as [_ [_ [Hrel1 Hrel2]]].
-          split; downclose_Vrel. Unshelve. all: lia.
-        * split. 2: split. 1-2: apply H0.
-          eapply Vrel_downclosed. apply H0.
-          Unshelve. lia.
-      }
-      eapply Rel_create_result in H9. 2: eassumption.
-      intuition. destruct H11 as [eff0 [eff0' H11]].
-      intuition; destruct_hyps; subst.
-      (* same as before *)
-      + destruct (H9 k0 ltac:(lia)) as [Hee' [Eq1 Eq2]].
-        rewrite Eq1 in H14. invSome.
-        eapply Hee' in H16 as [i D]. eexists.
-        econstructor. 2: symmetry; exact Eq2. 2: exact D.
-        1: destruct ident, ident', H0 as [_ [_ H0]]; congruence.
         lia. eapply Frel_downclosed. eassumption.
         Unshelve. lia.
-      + rewrite H11 in H14. invSome.
-        eapply H5 in H16 as [i D]. eexists.
-        econstructor.
-        1: destruct ident, ident', H0 as [_ [_ H0]]; congruence.
-        symmetry. exact H12. exact D.
+      + rewrite Eq1 in H4. invSome.
+        eapply HF in H5 as [i D]. eexists.
+        econstructor. symmetry. exact Eq2. exact D.
         lia.
         eapply biforall_impl. 2: eassumption.
         intros. eapply Vrel_downclosed. eassumption.
         Unshelve. lia.
-      + rewrite H11 in H14. invSome.
-        eapply H5 in H16 as [i D]. eexists.
-        econstructor.
-        1: destruct ident, ident', H0 as [_ [_ H0]]; congruence.
-        symmetry. exact H12. exact D.
+      + rewrite Eq1 in H4. invSome.
+        eapply HF in H5 as [i D]. eexists.
+        econstructor. symmetry. exact Eq2. exact D.
         lia.
         eapply Excrel_downclosed. eassumption.
         Unshelve. lia.
       + congruence.
-  * inv H.
-    eapply H3 in H7 as [i D]. eexists. exact D. lia.
-    destruct H. clear H9.
+    - intros k0 Hk0 ex1 ex2 Hex Hterm'. inv Hterm'.
+      eapply HF in H4 as [i D]. eexists. constructor.
+      reflexivity.
+      exact D.
+      lia.
+      eapply Excrel_downclosed; eassumption.
+    - intros k0 Hk0 Hterm'. inv Hterm'.
+      assert (list_biforall (Vrel (S k1)) vl vl') as Hargs. {
+        eapply biforall_impl. 2: exact Hvl.
+        intros. eapply Vrel_downclosed; eassumption. Unshelve. all: lia.
+      }
+      assert (ident' <> IMap) as Hident'.
+      { destruct ident, ident', Hident as [_ [_ Hident]]; congruence. }
+      destruct (Rel_create_result_general (S k1) m _ _ ident ident' ltac:(lia) Hargs Hident)
+        as [[eff0 [eff0' [[e0 [e0' He0]] | [[vl0 [vl0' [Hvl0 [Eq1 Eq2]]]] | [ex0 [ex0' [Hex0 [Eq1 Eq2]]]]]]]] | [Eq1 Eq2]].
+      (* same as before *)
+      + destruct (He0 k1 ltac:(lia) ltac:(lia)) as [Hee' [Eq1 Eq2]].
+        rewrite Eq1 in H3. invSome.
+        eapply Hee' in H5 as [i D]. eexists.
+        econstructor. 2: symmetry; exact Eq2. 2: exact D.
+        1: assumption.
+        lia. eapply Frel_downclosed. eassumption.
+        Unshelve. lia.
+      + rewrite Eq1 in H3. invSome.
+        eapply HF in H5 as [i D]. eexists.
+        econstructor. 1: assumption.
+        symmetry. exact Eq2. exact D.
+        lia.
+        eapply biforall_impl. 2: eassumption.
+        intros. eapply Vrel_downclosed. eassumption.
+        Unshelve. lia.
+      + rewrite Eq1 in H3. invSome.
+        eapply HF in H5 as [i D]. eexists.
+        econstructor. 1: assumption.
+        symmetry. exact Eq2. exact D.
+        lia.
+        eapply Excrel_downclosed. eassumption.
+        Unshelve. lia.
+      + congruence.
+  * inv Hl.
+    eapply He in Hterm as [i D]. eexists. exact D. lia.
+    clear H H0. rename H1 into Hhd, H3 into Htl.
     split. 2: split.
-    1-2: split; [constructor; auto|constructor; simpl; [ assumption | now apply H5]].
-    2,4: apply H5.
+    1-2: split; [constructor; auto|constructor; simpl; [ assumption | now apply HF]].
+    2,4: apply HF.
     1-2: constructor; auto.
-    1,4: apply H0.
-    1,3: now apply biforall_vrel_closed in H6.
-    1-2: apply Erel_closed in H10.
-    1-2: apply biforall_erel_closed in H12.
-    1-2: constructor; auto; try apply H12; apply H10.
+    1,4: apply Hident.
+    1,3: now apply biforall_vrel_closed in Hvl.
+    1-2: apply Erel_closed in Hhd.
+    1-2: apply biforall_erel_closed in Htl.
+    1-2: constructor; auto; try apply Htl; apply Hhd.
     split. 2: split.
-    - intros. inv H11. destruct vl2. 2: destruct vl2. all: inv H9.
-      2: inv H17.
-      eapply IHl in H20 as [i D].
+    - intros k0 Hk0 vl1 vl2 Hvl12 Hterm'. inv Hterm'. destruct vl2. 2: destruct vl2. all: inv Hvl12.
+      2: inv H4.
+      eapply IHl in H6 as [i D].
       eexists. econstructor. exact D.
       all: auto.
-      + intros. apply H1 in H9 as [n L]. simpl in L.
+      + intros Heq. apply Hmap in Heq as [n L]. simpl in L.
         exists n. rewrite length_app. slia.
-      + intros. apply H2 in H9 as [n L]. simpl in L.
+      + intros Heq. apply Hmap' in Heq as [n L]. simpl in L.
         exists n. rewrite length_app. slia.
       + lia.
       + eapply Frel_downclosed; eassumption.
       + apply biforall_app. 2: constructor.
-        eapply biforall_impl. 2: exact H6.
+        eapply biforall_impl. 2: exact Hvl.
         intros.
         1-2: eapply Vrel_downclosed; eassumption.
         constructor.
-    - intros. inv H11. eapply H5 in H18 as [i D].
+    - intros k0 Hk0 ex1 ex2 Hex Hterm'. inv Hterm'. eapply HF in H4 as [i D].
       eexists. constructor. reflexivity. exact D. lia.
       eapply Excrel_downclosed; eassumption.
-    - intros. inv H9.
-      assert (ident' <> IMap). {
-        destruct ident, ident', H0 as [_ [_ H0]]; congruence.
+    - intros k0 Hk0 Hterm'. inv Hterm'.
+      assert (ident' <> IMap) as Hident'. {
+        destruct ident, ident', Hident as [_ [_ Hident]]; congruence.
       }
-      eapply IHl in H19 as [i D]. eexists. econstructor. 2: exact D.
+      eapply IHl in H6 as [i D]. eexists. econstructor. 2: exact D.
       all: auto.
       1-2: intros; congruence.
       lia.
@@ -4589,15 +4173,16 @@ Lemma Vrel_Params_compat_closed :
   ⟨ FParams ident vl l :: F1, RValSeq vl0 ⟩ k ↓ ->
   ⟨ FParams ident' vl' l' :: F2, RValSeq vl0' ⟩ ↓.
 Proof.
-  intros. inv H7.
-  * simpl in *. inv H3. inv H11. inv H.
-    eapply Erel_Params_compat_closed in H14 as [k D].
+  intros m l l' Hl ident ident' vl vl' vl0 vl0' Hident Hmap Hmap' Hvl0 k Hk F1 F2 HF Hvl Hterm.
+  inv Hterm.
+  * simpl in *. inv Hvl0. inv H3. inv Hl.
+    eapply Erel_Params_compat_closed in H5 as [k D].
     - exists (S k). constructor. exact D.
     - eassumption.
     - assumption.
-    - intros. apply H1 in H as [n Eq]. simpl. exists n.
+    - intros Heq. apply Hmap in Heq as [n Eq]. simpl. exists n.
       rewrite length_app; slia.
-    - intros. apply H2 in H as [n Eq]. simpl in *. exists n.
+    - intros Heq. apply Hmap' in Heq as [n Eq]. simpl in *. exists n.
       rewrite length_app; slia.
     - assumption.
     - lia.
@@ -4605,32 +4190,27 @@ Proof.
     - apply biforall_app.
       eapply biforall_impl. 2: eassumption. intros. downclose_Vrel.
       constructor; auto. downclose_Vrel.
-  * inv H3. inv H11. inv H.
-    epose proof (Rel_create_result (S k0) (vl ++ [v]) (vl' ++ [hd']) ident ident' _ _).
-    intuition. destruct H3 as [eff0 [eff0' H3]].
-    intuition; destruct_hyps; subst.
-    - specialize (H k0 ltac:(lia)) as [Hrel [Eq1 Eq2]]. rewrite Eq1 in H14. invSome.
-      eapply Hrel in H15 as [k1 D]. eexists. econstructor.
+  * inv Hvl0. inv H3. inv Hl.
+    assert (list_biforall (Vrel (S k0)) (vl ++ [v]) (vl' ++ [hd'])) as Hargs. {
+      apply biforall_app; auto.
+      constructor; auto. downclose_Vrel.
+    }
+    destruct (Rel_create_result_general (S k0) m _ _ ident ident' ltac:(lia) Hargs Hident)
+      as [[eff0 [eff0' [[e0 [e0' He0]] | [[vl1 [vl1' [Hvl1 [Eq1 Eq2]]]] | [ex0 [ex0' [Hex0 [Eq1 Eq2]]]]]]]] | [Eq1 Eq2]].
+    - destruct (He0 k0 ltac:(lia) ltac:(lia)) as [Hrel [Eq1 Eq2]]. rewrite Eq1 in H5. invSome.
+      eapply Hrel in H6 as [k1 D]. eexists. econstructor.
       symmetry; eassumption. exact D. lia. eapply Frel_downclosed; eassumption.
-    - rewrite H3 in H14. invSome.
-      eapply H5 in H15 as [k1 D]. eexists. econstructor.
+    - rewrite Eq1 in H5. invSome.
+      eapply HF in H6 as [k1 D]. eexists. econstructor.
       symmetry; eassumption. exact D. lia.
       eapply biforall_impl. 2: eassumption. intros. downclose_Vrel.
-    - rewrite H3 in H14. invSome.
-      eapply H5 in H15 as [k1 D]. eexists. econstructor.
+    - rewrite Eq1 in H5. invSome.
+      eapply HF in H6 as [k1 D]. eexists. econstructor.
       symmetry; eassumption. exact D. lia.
       eapply Excrel_downclosed; eassumption.
     - congruence.
   Unshelve.
-    all: try lia.
-    eapply biforall_app; auto.
-    constructor; auto. downclose_Vrel.
-    destruct ident, ident'; auto.
-    1-2: constructor. 2, 4: constructor. 1-2,4,6: apply H0.
-    + destruct H0 as [_ [_ [Hrel1 Hrel2]]].
-      split; downclose_Vrel. Unshelve. all: lia.
-    + eapply Vrel_downclosed. apply H0.
-      Unshelve. lia.
+    all: lia.
 Qed.
 
 (** The variant of `Erel_Params_compat_closed` where the frames are
@@ -4651,46 +4231,39 @@ Corollary Erel_Params_compat_closed_box :
   ⟨ FParams ident vl l :: F1, RBox ⟩ k ↓ ->
   ⟨ FParams ident' vl' l' :: F2, RBox ⟩ ↓.
 Proof.
-  intros. inv H6.
-  * inv H. eapply Erel_Params_compat_closed in H13 as [i D].
-    - eexists. econstructor. destruct ident, ident'; inv H0; try congruence.
-      1-6: now inv H6.
-      exact D.
-    - exact H10.
+  intros m l l' Hl ident ident' vl vl' Hident Hmap Hmap' k Hk F1 F2 HF Hvl Hterm.
+  inv Hterm.
+  * inv Hl.
+    assert (ident' <> IMap) as Hident'.
+    { destruct ident, ident', Hident as [_ [_ Hident]]; congruence. }
+    eapply Erel_Params_compat_closed in H5 as [i D].
+    - eexists. econstructor. exact Hident'. exact D.
+    - exact H3.
     - assumption.
-    - intros. apply H1 in H as [n H]. simpl in H. exists (pred n). lia.
-    - intros. apply H2 in H as [n H]. simpl in H. exists (pred n). lia.
+    - intros Heq. apply Hmap in Heq as [n Hn]. simpl in Hn. exists (pred n). lia.
+    - intros Heq. apply Hmap' in Heq as [n Hn]. simpl in Hn. exists (pred n). lia.
     - assumption.
     - lia.
-    - eapply Frel_downclosed in H4. eassumption.
-    - eapply biforall_impl. 2: exact H5. intros.
+    - eapply Frel_downclosed in HF. eassumption.
+    - eapply biforall_impl. 2: exact Hvl. intros.
       eapply Vrel_downclosed; eassumption.
-  * destruct l'. 2: inv H.
-    assert (IRel (S k0) ident ident'). {
-      destruct ident, ident', H0 as [? [? ?]]; split; auto.
-      * split. 2: split. all: auto. all: destruct H7; downclose_Vrel.
-        Unshelve. all: lia.
-      * split. auto. downclose_Vrel.
-        Unshelve. lia.
-    }
-    assert (ident' <> IMap) as ID. {
-      destruct ident, ident'; try congruence; destruct H0 as [_ [_ H0]]; congruence.
-    }
-    epose proof (Rel_create_result _ _ _ _ _ H5 H6).
-    intuition. destruct H8 as [eff0 [eff0' H8]].
-    intuition; destruct_hyps.
-    + specialize (H7 k0 ltac:(lia)). destruct_hyps.
-      rewrite H8 in *. invSome.
-      eapply H7 in H14; auto. 2: eapply Frel_downclosed; eassumption.
-      destruct H14 as [k1 D].
+  * destruct l'. 2: inv Hl.
+    assert (ident' <> IMap) as Hident'.
+    { destruct ident, ident', Hident as [_ [_ Hident]]; congruence. }
+    destruct (Rel_create_result_general (S k0) m _ _ ident ident' ltac:(lia) Hvl Hident)
+      as [[eff0 [eff0' [[e0 [e0' He0]] | [[vl1 [vl1' [Hvl1 [Eq1 Eq2]]]] | [ex0 [ex0' [Hex0 [Eq1 Eq2]]]]]]]] | [Eq1 Eq2]].
+    + destruct (He0 k0 ltac:(lia) ltac:(lia)) as [Hrel [Eq1 Eq2]].
+      rewrite Eq1 in *. invSome.
+      eapply Hrel in H6; auto. 2: eapply Frel_downclosed; eassumption.
+      destruct H6 as [k1 D].
       eexists. econstructor; try eassumption; eauto.
-    + rewrite H8 in *. invSome. eapply H4 in H14. 2: lia.
+    + rewrite Eq1 in *. invSome. eapply HF in H6. 2: lia.
       2: eapply biforall_impl; try eassumption; intros; downclose_Vrel.
-      destruct H14 as [k1 D].
+      destruct H6 as [k1 D].
       eexists. econstructor; try eassumption; eauto.
-    + rewrite H8 in *. invSome. eapply H4 in H14. 2: lia.
+    + rewrite Eq1 in *. invSome. eapply HF in H6. 2: lia.
       2: eapply Excrel_downclosed; eassumption.
-      destruct H14 as [k1 D].
+      destruct H6 as [k1 D].
       eexists. econstructor; try eassumption; eauto.
     + congruence.
   Unshelve.
@@ -4833,8 +4406,8 @@ Lemma Erel_Seg_compat_closed :
   Erel m (seg_size seg) (seg_size seg') ->
   Erel m (ESeg seg) (ESeg seg').
 Proof.
-  intros. destruct seg, seg'; simpl in *; subst.
-  rename H3 into HErel1. rename H4 into HErel2.
+  intros m seg seg' Htype Hunit Hsign Hendian HErel1 HErel2.
+  destruct seg, seg'; simpl in *; subst.
   split. 2: split.
   1-2: apply Erel_closed in HErel1 as []; apply Erel_closed in HErel2 as []; scope_solver.
   intros. destruct H as [[HF1_1 HF1_2] [[HF2_1 HF2_2] [HDF1 [HDF2 HDF3]]]].
@@ -5082,31 +4655,31 @@ Lemma Erel_Call_compat_closed :
   list_biforall (Erel m) l l' ->
   Erel m (ECall mname f l) (ECall mname' f' l').
 Proof.
-  intros. apply biforall_erel_closed in H1 as Hcl.
-  apply Erel_closed in H as Hclm.
-  apply Erel_closed in H0 as Hclf.
-  destruct Hclm, Hcl, Hclf.
+  intros m mname mname' l l' f f' Hm Hf Hl.
+  pose proof (biforall_erel_closed _ _ _ Hl) as [Hcl Hcl'].
+  pose proof (Erel_closed Hm) as [Hclm Hclm'].
+  pose proof (Erel_closed Hf) as [Hclf Hclf'].
   split. 2: split.
   1-2: do 2 constructor; try apply indexed_to_forall; auto.
-  intros.
-  inv H9. 2: { inv H10. }
-  eapply H in H15 as [k1 D1]. 2: lia.
+  intros k Hk F1 F2 HF Hterm.
+  inv Hterm. 2: { inv H. }
+  eapply Hm in H4 as [k1 D1]. 2: lia.
   eexists. constructor. exact D1.
-  clear H9 H10 H15. split. 2: split.
-  1-2: split; [ constructor; try apply H8; constructor; auto |
-                constructor; [simpl; trivial | apply H8] ].
+  clear H4. split. 2: split.
+  1-2: split; [ constructor; try apply HF; constructor; auto |
+                constructor; [simpl; trivial | apply HF] ].
   split. 2: split.
-  * intros. inv H10. inv H9. inv H14.
-    eapply H0 in H16 as [k2 D2]. 2: lia.
+  * intros k' Hk' vl1 vl2 Hvl Hterm'. inv Hterm'. inv Hvl. inv H5.
+    eapply Hf in H6 as [k2 D2]. 2: lia.
     eexists. constructor. exact D2.
-    clear H9 H10. apply Vrel_closed in H12 as H12'. destruct H12'.
+    apply Vrel_closed in H3 as Hclv. destruct Hclv.
     split. 2: split.
-    1-2: split; [ constructor; try apply H8; constructor; auto| 
-                  constructor; simpl; [trivial | apply H8]].
+    1-2: split; [ constructor; try apply HF; constructor; auto|
+                  constructor; simpl; [trivial | apply HF]].
     split. 2: split.
-    - intros. inv H13. inv H11. inv H18.
-      apply Vrel_closed in H15 as H15'. destruct H15'.
-      eapply Erel_Params_compat_closed_box in H20 as [i D].
+    - intros k'' Hk'' vl1 vl2 Hvl Hterm'. inv Hterm'. inv Hvl. inv H11.
+      apply Vrel_closed in H9 as Hclf0. destruct Hclf0.
+      eapply Erel_Params_compat_closed_box in H12 as [i D].
       + eexists. constructor. exact D.
       + eapply biforall_impl. 2: eassumption.
         intros. eapply Erel_downclosed. eassumption.
@@ -5116,14 +4689,14 @@ Proof.
       + reflexivity.
       + eapply Frel_downclosed; eassumption.
       + auto.
-    - intros. inv H13. eapply H8 in H20 as [k2 D2]. 2: lia.
+    - intros k'' Hk'' ex1 ex2 Hex Hterm'. inv Hterm'. eapply HF in H12 as [k2 D2]. 2: lia.
       eexists. constructor. reflexivity. exact D2.
-      eapply Excrel_downclosed in H11. exact H11.
-    - intros. inv H11.
-  * intros. inv H10. eapply H8 in H16 as [k1 D1]. 2: lia.
+      eapply Excrel_downclosed in Hex. exact Hex.
+    - intros k'' Hk'' Hterm'. inv Hterm'.
+  * intros k' Hk' ex1 ex2 Hex Hterm'. inv Hterm'. eapply HF in H6 as [k1 D1]. 2: lia.
     eexists. constructor. reflexivity. exact D1.
-    eapply Excrel_downclosed in H9. exact H9.
-  * intros. inv H9.
+    eapply Excrel_downclosed in Hex. exact Hex.
+  * intros k' Hk' Hterm'. inv Hterm'.
   Unshelve. all: try lia.
 Qed.
 
@@ -5205,47 +4778,41 @@ Lemma Erel_App_compat_closed :
 ->
   Erel n (EApp e es) (EApp e' es').
 Proof.
-  intros. apply biforall_erel_closed in H0 as Hcl.
+  intros n e es e' es' He Hes. apply biforall_erel_closed in Hes as Hcl.
   split. 2: split.
   1-2: do 2 constructor; try apply indexed_to_forall, Hcl;
-  apply Erel_closed in H; apply H.
-  intros.
-  inv H2. 2: inv H3.
-  eapply H in H7. 2: lia. destruct H7 as [k1 D1].
+  apply Erel_closed in He; apply He.
+  intros k Hk F1 F2 HF Hterm.
+  inv Hterm. 2: inv H.
+  eapply He in H3. 2: lia. destruct H3 as [k1 D1].
   eexists. constructor. exact D1.
   split. 2: split.
-  1-2: split; [ constructor; try apply H1; constructor; apply Hcl |
-                constructor; simpl; [trivial | apply H1] ].
+  1-2: split; [ constructor; try apply HF; constructor; apply Hcl |
+                constructor; simpl; [trivial | apply HF] ].
   split. 2: split.
   { (* normal *)
-    intros. inv H5. inv H4. inv H10. 
-    eapply Erel_Params_compat_closed_box in H11 as [k2 D2].
-    eexists. econstructor. exact D2.
-    - shelve.
-    - split. 2: split. 1-2: constructor; apply Vrel_closed in H8; apply H8. downclose_Vrel.
+    intros k' Hk' vl1 vl2 Hvl Hterm'. inv Hterm'. inv Hvl. inv H7.
+    eapply (Erel_Params_compat_closed_box (S k)) in H6 as [k2 D2].
+    - eexists. econstructor. exact D2.
+    - eapply biforall_impl. 2: exact Hes. intros. eapply Erel_downclosed; eassumption.
+    - split. 2: split. 1-2: constructor; apply Vrel_closed in H4; apply H4. assumption.
     - congruence.
     - congruence.
-    - shelve.
+    - lia.
     - eapply Frel_downclosed; eassumption.
     - auto.
   }
   { (* exception *)
-    intros. inv H5. eapply H1 in H12 as [k2 D2].
+    intros k' Hk' ex1 ex2 Hex Hterm'. inv Hterm'. eapply HF in H7 as [k2 D2].
     eexists. constructor. 2: exact D2. reflexivity.
     lia.
     eapply Excrel_downclosed; eassumption.
   }
   {
-    intros. inv H4.
+    intros k' Hk' Hterm'. inv Hterm'.
   }
 Unshelve.
-  all: try lia.
-  exact k0.
-  2-3: lia.
-  eapply biforall_impl. 2: eassumption.
-  intros. eapply Erel_downclosed; eassumption.
-Unshelve.
-  lia.
+  all: lia.
 Qed.
 
 #[global]
@@ -5466,6 +5033,30 @@ Hint Resolve Prel_Bin_compat : core.
 
 (** * The fundamental property *)
 
+(** Instantiates the induction hypotheses of list elements (quantified over
+    the scope) with the scoping of the elements. *)
+Local Lemma Forall_IH_indexed {A} (P Q : nat -> A -> Prop) (d : A) Γ l :
+  Forall (fun x => forall Γ, P Γ x -> Q Γ x) l ->
+  (forall i, i < length l -> P Γ (nth i l d)) ->
+  Forall (Q Γ) l.
+Proof.
+  intros HIH Hscope. induction HIH as [|x l Hx Hl IHl]; constructor.
+  * apply Hx, (Hscope 0). simpl. lia.
+  * apply IHl. intros i Hi. apply (Hscope (S i)). simpl. lia.
+Qed.
+
+(** The same for lists of pairs (e.g., key-value pairs of maps). *)
+Local Lemma Forall_IH_indexed_pair {A} (P Q : nat -> A -> Prop) (d : A) Γ l :
+  Forall (PBoth (fun x => forall Γ, P Γ x -> Q Γ x)) l ->
+  (forall i, i < length l -> P Γ (nth i (map fst l) d)) ->
+  (forall i, i < length l -> P Γ (nth i (map snd l) d)) ->
+  Forall (fun '(x, y) => Q Γ x /\ Q Γ y) l.
+Proof.
+  intros HIH Hscope1 Hscope2. induction HIH as [|[x y] l [Hx Hy] Hl IHl]; constructor.
+  * split; [apply Hx, (Hscope1 0) | apply Hy, (Hscope2 0)]; simpl; lia.
+  * apply IHl; intros i Hi; [apply (Hscope1 (S i)) | apply (Hscope2 (S i))]; simpl; lia.
+Qed.
+
 (** Every well-scoped expression, value and pattern is related to itself
     (the combined statement for the mutual induction). *)
 Theorem Rel_Fundamental_helper :
@@ -5498,17 +5089,10 @@ Proof.
   - now apply H.
   - apply Vrel_Cons_compat; auto.
   - apply Vrel_Tuple_compat, forall_biforall_refl.
-    induction H; constructor; auto.
-    apply H. apply (H3 0). simpl. lia.
-    apply IHForall. intros. apply (H3 (S i)). slia.
+    by eapply Forall_IH_indexed in H.
   - apply Vrel_Map_compat, forall_biforall_refl.
-    induction H; constructor; auto.
-    destruct x. inv H. split.
-    apply H1. apply (H2 0). slia.
-    apply H3. apply (H4 0). slia.
-    apply IHForall.
-    intros. apply (H2 (S i)). slia.
-    intros. apply (H4 (S i)). slia.
+    eapply Forall_IH_indexed_pair in H; [|exact H2|exact H4].
+    eapply Forall_impl; [|exact H]. by intros [].
   - now apply Vrel_Var_compat.
   - destruct n. now apply Vrel_FunId_compat.
   - apply Vrel_Clos_compat; auto.
@@ -5522,34 +5106,19 @@ Proof.
     intuition.
   - apply Erel_Fun_compat; auto.
   - apply Erel_Values_compat, forall_biforall_refl.
-    induction H; constructor; auto.
-    apply H. apply (H3 0). simpl. lia.
-    apply IHForall. intros. apply (H3 (S i)). slia.
+    by eapply Forall_IH_indexed in H.
   - apply Erel_Cons_compat; auto.
   - apply Erel_Tuple_compat, forall_biforall_refl.
-    induction H; constructor; auto.
-    apply H. apply (H3 0). simpl. lia.
-    apply IHForall. intros. apply (H3 (S i)). slia.
+    by eapply Forall_IH_indexed in H.
   - apply Erel_Map_compat, forall_biforall_refl.
-    induction H; constructor; auto.
-    destruct x. inv H. split.
-    apply H1. apply (H2 0). slia.
-    apply H3. apply (H4 0). slia.
-    apply IHForall.
-    intros. apply (H2 (S i)). slia.
-    intros. apply (H4 (S i)). slia.
+    eapply Forall_IH_indexed_pair in H; [|exact H2|exact H4].
+    eapply Forall_impl; [|exact H]. by intros [].
   - apply Erel_Call_compat, forall_biforall_refl; auto.
-    induction H1; constructor; auto.
-    apply H1. apply (H7 0). simpl. lia.
-    apply IHForall. intros. apply (H7 (S i)). slia.
+    by eapply Forall_IH_indexed in H1.
   - apply Erel_PrimOp_compat, forall_biforall_refl; auto.
-    induction H; constructor; auto.
-    apply H. apply (H3 0). simpl. lia.
-    apply IHForall. intros. apply (H3 (S i)). slia.
+    by eapply Forall_IH_indexed in H.
   - apply Erel_App_compat, forall_biforall_refl; auto.
-    induction H0; constructor; auto.
-    apply H0. apply (H6 0). simpl. lia.
-    apply IHForall. intros. apply (H6 (S i)). slia.
+    by eapply Forall_IH_indexed in H0.
   - apply Erel_Case_compat; auto.
     apply forall_biforall_refl. rewrite indexed_to_forall. intros.
     apply H5 in H1 as H1'. apply H7 in H1 as H1''.
@@ -5577,25 +5146,16 @@ Proof.
     do 2 rewrite map_nth with (d := (0, ˝VNil)) in H1'.
     destruct nth. split; auto.
   - apply Erel_Try_compat; auto.
-  - apply Erel_Bin_compat.
-    induction H; constructor; auto.
-    apply H. apply (H3 0). simpl. lia.
-    apply IHForall. intros. apply (H3 (S i)). slia.
+  - apply Erel_Bin_compat, forall_biforall_refl.
+    by eapply Forall_IH_indexed in H.
   - apply Erel_Seg_compat; try reflexivity.
     by apply H. by apply H0.
   - apply Prel_Cons_compat. by apply H. by apply H0.
-  - apply Prel_Tuple_compat.
-    induction H; constructor; auto.
-    apply H. apply (H3 0). simpl. lia.
-    apply IHForall. intros. apply (H3 (S i)). slia.
-  - apply Prel_Map_compat.
-    induction H; constructor; auto.
-    destruct x. inv H. split.
-    apply H1. apply (H2 0). slia.
-    apply H3. apply (H4 0). slia.
-    apply IHForall.
-    intros. apply (H2 (S i)). slia.
-    intros. apply (H4 (S i)). slia.
+  - apply Prel_Tuple_compat, forall_biforall_refl.
+    by eapply Forall_IH_indexed in H.
+  - apply Prel_Map_compat, forall_biforall_refl.
+    eapply Forall_IH_indexed_pair in H; [|exact H2|exact H4].
+    eapply Forall_impl; [|exact H]. by intros [].
   - apply Prel_Bin_compat.
     induction H; constructor; auto.
     destruct x. inv H. repeat split; simpl in *; try reflexivity.
@@ -5642,15 +5202,6 @@ Qed.
 #[global]
 Hint Resolve Prel_Fundamental : core.
 
-(** The identity substitution is related to itself in the empty context. *)
-Lemma Grel_ids : forall n, Grel n 0 idsubst idsubst.
-Proof.
-  intros.
-  unfold Grel.
-  intuition auto using scope_idsubst.
-  exfalso; auto. inversion H.
-Qed.
-
 (** Every closed value is related to itself. *)
 Theorem Vrel_Fundamental_closed :
   forall (v : Val),
@@ -5659,7 +5210,7 @@ Theorem Vrel_Fundamental_closed :
 Proof.
   intros.
   replace v with (v.[idsubst]ᵥ).
-  eapply Vrel_Fundamental; eauto using Grel_ids. apply idsubst_is_id.
+  eapply Vrel_Fundamental; eauto using Grel_idsubst. apply idsubst_is_id.
 Qed.
 
 #[global]
@@ -5673,7 +5224,7 @@ Theorem Erel_Fundamental_closed :
 Proof.
   intros.
   replace e with (e.[idsubst]).
-  eapply Erel_Fundamental; eauto using Grel_ids.
+  eapply Erel_Fundamental; eauto using Grel_idsubst.
   apply idsubst_is_id.
 Qed.
 
@@ -5688,12 +5239,25 @@ Theorem Prel_Fundamental_closed :
 Proof.
   intros.
   replace p with (p.[idsubst]ₚ).
-  eapply Prel_Fundamental; eauto using Grel_ids.
+  eapply Prel_Fundamental; eauto using Grel_idsubst.
   apply idsubst_is_id.
 Qed.
 
 #[global]
 Hint Resolve Prel_Fundamental_closed : core.
+
+(** Substituting related values into a well-scoped expression results in
+    related expressions. *)
+Corollary Erel_Fundamental_list_subst :
+  forall e vl1 vl2 m,
+    EXP length vl1 ⊢ e ->
+    list_biforall (Vrel m) vl1 vl2 ->
+    Erel m e.[list_subst vl1 idsubst] e.[list_subst vl2 idsubst].
+Proof.
+  intros e vl1 vl2 m He Hvl.
+  eapply Erel_Fundamental; [|eapply Grel_list; [apply Grel_idsubst|exact Hvl]].
+  by rewrite Nat.add_0_r.
+Qed.
 
 (** Every closing substitution of `Γ` is related to itself. *)
 Theorem Grel_Fundamental :
@@ -5701,11 +5265,10 @@ Theorem Grel_Fundamental :
     SUBSCOPE Γ ⊢ ξ ∷ 0 ->
     forall n, Grel n Γ ξ ξ.
 Proof.
-  intros.
-  unfold Grel.
-  intuition. break_match_goal. apply Vrel_Fundamental_closed.
-  specialize (H x H0). rewrite Heqs in H. auto.
-  specialize (H x H0). rewrite Heqs in H. inversion H.
+  intros ξ Γ Hξ n. split. 2: split. 1-2: assumption.
+  intros x Hx. specialize (Hξ x Hx). destruct (ξ x).
+  * by apply Vrel_Fundamental_closed.
+  * by inv Hξ.
 Qed.
 
 #[global]
@@ -5731,59 +5294,6 @@ Qed.
 (** The following `Frel_*` lemmas state that each frame preserves the
     relatedness of frame stacks, if its components are related. *)
 
-(** Module-evaluation frames of calls. *)
-Lemma Frel_CallMod :
-  forall n (f1 f2 : Exp) (l1 l2 : list Exp),
-  Erel n f1 f2 ->
-  list_biforall (Erel n) l1 l2 ->
-  forall m F1 F2, m <= n -> Frel m F1 F2 -> Frel m (FCallMod f1 l1 :: F1) (FCallMod f2 l2 :: F2).
-Proof.
-  intros. eapply biforall_erel_closed in H0 as H0'.
-  apply Erel_closed in H as H'.
-  split. 2: split.
-  1-2: split; [ constructor; try apply H2; constructor; try apply H'; try apply H0' |
-                constructor; simpl; [trivial | apply H2]].
-  split. 2: split.
-  {
-    intros. inv H4. inv H3. inv H8.
-    eapply H in H10 as [k1 D1]. 2: lia.
-    eexists. constructor. eassumption.
-    clear H3 H4.
-    apply Vrel_closed in H6 as H6'.
-    split. 2: split.
-    1-2: split; [ constructor; try apply H2; constructor; try apply H0'; try apply H6' |
-                  constructor; simpl; [trivial | apply H2]].
-    split. 2: split.
-      * intros. inv H4. inv H3. inv H9.
-        apply Vrel_closed in H7 as H7'. destruct_hyps.
-        eapply Erel_Params_compat_closed_box in H12 as [k1 D1].
-        eexists. econstructor. eassumption.
-        eapply biforall_impl. 2: eassumption.
-        intros. eapply Erel_downclosed;  eassumption.
-        do 2 constructor; auto.
-        split; downclose_Vrel.
-        1-2: congruence.
-        2: eapply Frel_downclosed; eassumption.
-        reflexivity.
-        auto.
-    * intros. inv H4. eapply H2 in H12 as [k1 D1]. 2: lia.
-      eexists. constructor. reflexivity. eassumption.
-      eapply Excrel_downclosed. eassumption.
-    * intros. inv H3.
-  }
-  {
-    intros. inv H4. eapply H2 in H10 as [k1 D1].
-    eexists. constructor. reflexivity. exact D1.
-    lia.
-    eapply Excrel_downclosed; eassumption.
-  }
-  {
-    intros. inv H3.
-  }
-Unshelve.
-  all: lia.
-Qed.
-
 (** Function-name-evaluation frames of calls. *)
 Lemma Frel_CallFun :
   forall n (m1 m2 : Val) (l1 l2 : list Exp),
@@ -5791,84 +5301,60 @@ Lemma Frel_CallFun :
   list_biforall (Erel n) l1 l2 ->
   forall m F1 F2, m <= n -> Frel m F1 F2 -> Frel m (FCallFun m1 l1 :: F1) (FCallFun m2 l2 :: F2).
 Proof.
-  intros. eapply biforall_erel_closed in H0 as H0'.
-  apply Vrel_closed in H as H'.
+  intros n m1 m2 l1 l2 Hm Hl m F1 F2 Hmn HF.
+  pose proof (biforall_erel_closed _ _ _ Hl) as [Hcl1 Hcl2].
+  pose proof (Vrel_closed Hm) as [Hmcl1 Hmcl2].
   split. 2: split.
-  1-2: split; [ constructor; try apply H2; constructor; try apply H'; try apply H0' |
-                constructor; simpl; [trivial | apply H2]].
+  1-2: split; [ constructor; try apply HF; constructor; assumption |
+                constructor; simpl; [trivial | apply HF]].
   split. 2: split.
-  * intros. inv H4. inv H3. inv H8.
-    apply Vrel_closed in H6 as H6'. destruct_hyps.
-    eapply Erel_Params_compat_closed_box in H10 as [k1 D1].
-    eexists. econstructor. eassumption.
-    eapply biforall_impl. 2: eassumption.
-    intros. eapply Erel_downclosed;  eassumption.
-    do 2 constructor; auto.
-    split; downclose_Vrel.
-    1-2: congruence.
-    2: eapply Frel_downclosed; eassumption.
-    reflexivity.
-    auto.
-  * intros. inv H4. eapply H2 in H10 as [k1 D1]. 2: lia.
-    eexists. constructor. reflexivity. eassumption.
-    eapply Excrel_downclosed. eassumption.
-  * intros. inv H3.
+  * intros k Hk vl1 vl2 Hvl Hterm. inv Hterm. inv Hvl. inv H3.
+    eapply (Erel_Params_compat_closed_box k0) in H4 as [k1 D1].
+    - eexists. econstructor. exact D1.
+    - eapply biforall_impl; [|exact Hl]. intros. eapply Erel_downclosed; eassumption.
+    - pose proof (Vrel_closed H1) as [Hfcl1 Hfcl2].
+      split; [|split]. 1-2: by constructor. split; downclose_Vrel.
+    - congruence.
+    - congruence.
+    - reflexivity.
+    - eapply Frel_downclosed; eassumption.
+    - constructor.
+  * intros k Hk e1 e2 He Hterm. inv Hterm. eapply HF in H4 as [k1 D1].
+    - eexists. constructor. reflexivity. exact D1.
+    - lia.
+    - eapply Excrel_downclosed. eassumption.
+  * intros k Hk Hterm. inv Hterm.
 Unshelve. all: lia.
 Qed.
 
-
-(** Tail-evaluation frames of list construction. *)
-Lemma Frel_Cons_tail :
-    forall n (e2 e2' : Exp),
-    (forall m, m <= n -> Erel m e2 e2') ->
-    forall m F1 F2, m <= n -> Frel m F1 F2 -> Frel m (FCons1 e2::F1) (FCons1 e2'::F2).
+(** Module-evaluation frames of calls. *)
+Lemma Frel_CallMod :
+  forall n (f1 f2 : Exp) (l1 l2 : list Exp),
+  Erel n f1 f2 ->
+  list_biforall (Erel n) l1 l2 ->
+  forall m F1 F2, m <= n -> Frel m F1 F2 -> Frel m (FCallMod f1 l1 :: F1) (FCallMod f2 l2 :: F2).
 Proof.
-  intros. destruct H1, H2, H1, H2. specialize (H m H0) as H'.
-  apply Erel_closed in H' as v. destruct v. split. 2: split.
-  1-2: split; [ constructor; auto; now constructor |
-                constructor; simpl; [trivial | assumption]].
+  intros n f1 f2 l1 l2 Hf Hl m F1 F2 Hmn HF.
+  pose proof (biforall_erel_closed _ _ _ Hl) as [Hcl1 Hcl2].
+  pose proof (Erel_closed Hf) as [Hfcl1 Hfcl2].
   split. 2: split.
-  {
-    intros.
-    inv H9. inv H8. inv H13.
-    eapply H' in H14 as [k1 D1].
-    eexists. econstructor. eassumption. lia.
-  
-    split. 2: split.
-    1-2: split; [constructor; auto; eapply Vrel_closed in H11; constructor; apply H11 | 
-                 constructor; simpl; [trivial | assumption ]].
-    split. 2: split.
-    {
-      intros. inv H12. inv H10. inv H17.
-      eapply H3 in H18 as [k2 D2]. eexists. constructor. eassumption.
-      lia.
-      constructor; auto.
-      eapply Vrel_Cons_compat_closed; downclose_Vrel. 
-    }
-    {
-      intros. inv H12.
-      eapply H3 in H19 as [k2 D2]. eexists. constructor.
-      reflexivity. eassumption.
-      lia.
-      eapply Excrel_downclosed. eassumption.
-    }
-    {
-      intros. inv H10.
-    }
-  } 
-  {
-    intros. inv H9. eapply H3 in H15 as [k1 D1].
-    eexists. constructor.
-    reflexivity. eassumption.
-    lia.
-    eapply Excrel_downclosed. eassumption.
-  }
-  {
-    intros. inv H8.
-  }
-Unshelve.
-  all: lia.
+  1-2: split; [ constructor; try apply HF; constructor; assumption |
+                constructor; simpl; [trivial | apply HF]].
+  split. 2: split.
+  * intros k Hk vl1 vl2 Hvl Hterm. inv Hterm. inv Hvl. inv H3.
+    eapply Hf in H4 as [k1 D1].
+    - eexists. constructor. exact D1.
+    - lia.
+    - eapply (Frel_CallFun (S k0)); [exact H1| |lia|eapply Frel_downclosed; eassumption].
+      eapply biforall_impl; [|exact Hl]. intros. eapply Erel_downclosed; eassumption.
+  * intros k Hk e1 e2 He Hterm. inv Hterm. eapply HF in H4 as [k1 D1].
+    - eexists. constructor. reflexivity. exact D1.
+    - lia.
+    - eapply Excrel_downclosed. eassumption.
+  * intros k Hk Hterm. inv Hterm.
+Unshelve. all: lia.
 Qed.
+
 
 (** Head-evaluation frames of list construction. *)
 Lemma Frel_Cons_head :
@@ -5876,30 +5362,56 @@ Lemma Frel_Cons_head :
     (forall m, m <= n -> Vrel m v1 v1') ->
     forall m F1 F2, m <= n -> Frel m F1 F2 -> Frel m (FCons2 v1::F1) (FCons2 v1'::F2).
 Proof.
-  intros. destruct H1, H2, H1, H2. specialize (H m H0) as H'.
-  apply Vrel_closed in H' as v. destruct v. split. 2: split.
+  intros n v1 v1' Hv m F1 F2 Hmn HF.
+  pose proof (Vrel_closed (Hv m Hmn)) as [Hcl1 Hcl2].
+  destruct HF as [[HFcl1 HFwf1] [[HFcl2 HFwf2] [HFval [HFexc _]]]].
+  split. 2: split.
   1-2: split; [ constructor; auto; now constructor |
                 constructor; simpl; [trivial | assumption]].
   split. 2: split.
-  {
-    intros. inv H9. inv H8. inv H13.
-    eapply H3 in H14 as [k1 D1].
-    eexists. econstructor. eassumption.
-    lia.
-    constructor; auto. choose_compat_lemma; downclose_Vrel. 
-  }
-  {
-    intros. inv H9.
-    eapply H3 in H15 as [k1 D1].
-    eexists. econstructor. reflexivity. eassumption.
-    lia.
-    eapply Excrel_downclosed. eassumption.
-  }
-  {
-    intros. inv H8.
-  }
-Unshelve.
-  all: lia.
+  * intros k Hk vl1 vl2 Hvl Hterm. inv Hterm.
+    inversion Hvl as [|v2 v2' ? ? Hv2 Hnil]; subst. inv Hnil.
+    eapply HFval in H3 as [k1 D1].
+    - eexists. econstructor. exact D1.
+    - lia.
+    - constructor; auto.
+      apply Vrel_Cons_compat_closed; [downclose_Vrel | apply Hv; lia].
+  * intros k Hk e1 e2 Hexc Hterm. inv Hterm.
+    eapply HFexc in H4 as [k1 D1].
+    - eexists. econstructor. reflexivity. exact D1.
+    - lia.
+    - eapply Excrel_downclosed. eassumption.
+  * intros k Hk Hterm. inv Hterm.
+Unshelve. all: lia.
+Qed.
+
+(** Tail-evaluation frames of list construction. *)
+Lemma Frel_Cons_tail :
+    forall n (e2 e2' : Exp),
+    (forall m, m <= n -> Erel m e2 e2') ->
+    forall m F1 F2, m <= n -> Frel m F1 F2 -> Frel m (FCons1 e2::F1) (FCons1 e2'::F2).
+Proof.
+  intros n e2 e2' He m F1 F2 Hmn HF.
+  pose proof (He m Hmn) as Hem. pose proof (Erel_closed Hem) as [Hcl1 Hcl2].
+  pose proof HF as [[HFcl1 HFwf1] [[HFcl2 HFwf2] [_ [HFexc _]]]].
+  split. 2: split.
+  1-2: split; [ constructor; auto; now constructor |
+                constructor; simpl; [trivial | assumption]].
+  split. 2: split.
+  * intros k Hk vl1 vl2 Hvl Hterm. inv Hterm.
+    inversion Hvl as [|v1 v1' ? ? Hv1 Hnil]; subst. inv Hnil.
+    eapply Hem in H3 as [k1 D1].
+    - eexists. econstructor. exact D1.
+    - lia.
+    - eapply (Frel_Cons_head (S k0)); [intros; downclose_Vrel|lia|].
+      eapply Frel_downclosed; eassumption.
+  * intros k Hk e1 e0 Hexc Hterm. inv Hterm.
+    eapply HFexc in H4 as [k1 D1].
+    - eexists. econstructor. reflexivity. exact D1.
+    - lia.
+    - eapply Excrel_downclosed. eassumption.
+  * intros k Hk Hterm. inv Hterm.
+Unshelve. all: lia.
 Qed.
 
 (** `let` frames. *)
@@ -6218,6 +5730,54 @@ Unshelve.
   all: lia.
 Qed.
 
+(** Guard-evaluation frames of `case` are related, if the clause-selection
+    frames of the remaining clauses are related (shared part of
+    `Frel_Case1` and `Frel_Case2`). *)
+Local Lemma Frel_Case2_from_Case1 :
+  forall m l l' vl vl' e e' F1 F2,
+  list_biforall (Vrel m) vl vl' ->
+  Erel m e e' ->
+  Frel m F1 F2 ->
+  Frel m (FCase1 l :: F1) (FCase1 l' :: F2) ->
+  Frel m (FCase2 vl e l :: F1) (FCase2 vl' e' l' :: F2).
+Proof.
+  intros m l l' vl vl' e e' F1 F2 Hvl He HF HF1.
+  pose proof (biforall_vrel_closed _ _ _ Hvl) as [Hvcl1 Hvcl2].
+  pose proof (Erel_closed He) as [Hecl1 Hecl2].
+  pose proof (Frel_closed HF1) as [Hcl1 Hcl2].
+  inv Hcl1. inv Hcl2. inv H1. inv H3.
+  split. 2: split.
+  1-2: split; [constructor; [constructor|]; assumption | constructor; simpl; [trivial | apply HF]].
+  split. 2: split.
+  * intros k Hk vl1 vl2 Hvl12 Hterm. inv Hterm.
+    - (* guard is true *)
+      inv Hvl12. inv H5.
+      destruct hd'; destruct H3 as [_ Htrue]; try contradiction. subst. inv H7.
+      eapply He in H9 as [k1 D1].
+      + eexists. econstructor. exact D1.
+      + lia.
+      + eapply Frel_downclosed; eassumption.
+    - (* guard is not true *)
+      inversion Hvl12 as [|? v' ? ? Hvv Hnil]; subst. inversion Hnil; subst.
+      (* the related guard value is not true either *)
+      assert (v' <> VLit "true"%string) as Hneq. {
+        intro. subst v'. rewrite Vrel_Fix_eq in Hvv.
+        destruct v; destruct Hvv as [_ [_ Hvv]]; try contradiction.
+        subst. contradiction.
+      }
+      destruct HF1 as [_ [_ [HF1 _]]].
+      eapply HF1 in H10 as [k1 D1].
+      + eexists. eapply step_case_false. exact Hneq. exact D1.
+      + lia.
+      + eapply biforall_impl; [|exact Hvl]. intros. downclose_Vrel.
+  * intros k Hk e1 e2 He12 Hterm. inv Hterm. eapply HF in H8 as [k1 D1].
+    - eexists. econstructor. reflexivity. exact D1.
+    - lia.
+    - eapply Excrel_downclosed. eassumption.
+  * intros k Hk Hterm. inv Hterm.
+Unshelve. all: lia.
+Qed.
+
 (** Clause-selection frames of `case`, with related clauses. *)
 Lemma Frel_Case1 :
   forall n l l',
@@ -6284,87 +5844,26 @@ Proof.
     (* evaluation *)
     split. 2: split.
     {
-      intros. inv H3.
-      * eapply match_pattern_list_Vrel in H11 as H11'. 2: eassumption.
-        eapply match_pattern_list_length in H11 as H11''.
-        destruct H11' as [vs'' [Eq1 Eq2]].
-        eapply H in H12 as [k1 D1].
-        eexists. econstructor. 2: exact D1. eassumption.
-        { shelve. }
-        { lia. }
-        { eapply biforall_impl;[|eassumption]; intros; downclose_Vrel. }
-        { shelve. }
-        2: { apply H. lia. }
-        apply biforall_vrel_closed in H2 as H2'.
-        split. 2: split.
-        (* scopes *)
-        1-2: split; [ constructor; try apply H1; constructor; try apply H2'; clear H3 H4 H5 |
-                      constructor; simpl; [trivial| apply H1]].
-        1: {
-          eapply Erel_closed_l.
-          apply H. 2: by auto.
-          2: apply Eq2.
-          lia.
-        }
-        1: {
-          specialize (IHIH m _ _ ltac:(lia) H1) as [Cl _].
-          inv Cl. inv H3. inv H8. by auto.
-        }
-        1: {
-          specialize (H (S k) ltac:(lia)) as [Hpat Hrest].
-          pose proof PatListVars_Prel_biforall _ _ _ Hpat as X. rewrite X in *.
-          eapply Erel_closed_r.
-          apply Hrest. 1: symmetry; eassumption.
-          eassumption.
-        }
-        1: {
-          specialize (IHIH m _ _ ltac:(lia) H1) as [_ [Cl _]].
-          inv Cl. inv H3. inv H8. by auto.
-        }
-        split. 2: split.
-        {
-          clear H3 H4 H5. intros. inv H4.
-          - inv H3. inv H9. apply Vrel_possibilities in H7.
-            intuition; destruct_hyps; subst; try congruence.
-            inv H5.
-            eapply H in H14 as [k1 D1].
-            eexists. econstructor. exact D1.
-            3: eassumption. 3: lia. lia. lia.
-            eapply Frel_downclosed; eassumption.
-          - (* guard is not true *)
-            inversion H3 as [|? v' ? ? Hvv Hnil]; subst. inversion Hnil; subst.
-            (* the related guard value is not true either *)
-            assert (v' <> VLit "true"%string) as Hneq. {
-              intro. subst v'. rewrite Vrel_Fix_eq in Hvv.
-              destruct v; destruct Hvv as [_ [_ Hvv]]; try contradiction.
-              subst. contradiction.
-            }
-            edestruct (IHIH (S k)) as [_ [_ [Hval _]]].
-            1: lia.
-            1: eapply Frel_downclosed; eassumption.
-            edestruct Hval as [k1 D1].
-            3: eassumption.
-            1: lia.
-            1: { eapply biforall_impl. 2: eassumption. intros. downclose_Vrel. }
-            eexists. eapply step_case_false. exact Hneq. exact D1.
-        }
-        {
-          intros. inv H8. eapply H1 in H16 as [k1 D1].
-          eexists. constructor. reflexivity. exact D1.
-          lia.
-          eapply Excrel_downclosed; eassumption.
-        }
-        {
-          intros. inv H7.
-        }
-      * eapply nomatch_pattern_list_Vrel in H11.
-        2: eassumption. 2: apply H; lia.
-        eapply IHIH in H12 as [k1 D1].
-        eexists. constructor. assumption. exact D1.
-        3: reflexivity. lia.
-        eapply Frel_downclosed; eassumption.
-        eapply biforall_impl. 2: eassumption.
-        intros. downclose_Vrel.
+      intros k Hk vl1 vl2 Hvl Hterm.
+      pose proof (H k ltac:(lia)) as [Hpat _].
+      inv Hterm.
+      * pose proof (match_pattern_list_Vrel _ _ _ _ _ Hvl Hpat _ H9) as [vs'' [Hmatch Hvs]].
+        pose proof (match_pattern_list_length _ _ _ H9) as Hlen.
+        destruct (H k0 ltac:(lia)) as [_ Hrest].
+        specialize (Hrest vs' vs'' (eq_sym Hlen)) as [Hg Hb].
+        { eapply biforall_impl; [|exact Hvs]. intros. downclose_Vrel. }
+        eapply Hg in H10 as [k1 D1].
+        - eexists. econstructor. exact Hmatch. exact D1.
+        - lia.
+        - apply Frel_Case2_from_Case1; [|exact Hb|eapply Frel_downclosed; eassumption|].
+          + eapply biforall_impl; [|exact Hvl]. intros. downclose_Vrel.
+          + apply IHIH; [lia|]. eapply Frel_downclosed; eassumption.
+      * pose proof (nomatch_pattern_list_Vrel _ _ _ _ _ Hvl Hpat H9) as Hnomatch.
+        destruct (IHIH k0 F1 F2) as (_ & _ & HFtl & _); [lia|eapply Frel_downclosed; eassumption|].
+        eapply HFtl in H10 as [k1 D1].
+        - eexists. constructor. exact Hnomatch. exact D1.
+        - reflexivity.
+        - eapply biforall_impl; [|exact Hvl]. intros. downclose_Vrel.
     }
     {
       intros. inv H3. eapply H1 in H9 as [k1 D1].
@@ -6376,8 +5875,7 @@ Proof.
       intros. inv H2.
     }
   Unshelve.
-    all: try lia.
-    exact k. all: lia.
+    all: lia.
 Qed.
 
 (** Guard-evaluation frames of `case`, with related matched values,
@@ -6401,82 +5899,9 @@ Lemma Frel_Case2 :
       Frel m (FCase2 vl e l :: F1) (FCase2 vl' e' l' :: F2) 
 .
 Proof.
-  intros. subst.
-  specialize (H0 _ H2) as Hcl1. apply biforall_vrel_closed in Hcl1.
-  specialize (H1 _ H2) as Hcl2. apply Erel_closed in Hcl2.
-  split. 2: split.
-  1-2: split; [constructor; try apply H3; constructor; try apply Hcl1; try apply Hcl2|
-               constructor; simpl; [trivial|apply H3]].
-  * rewrite indexed_to_forall with (def := ([], ˝VNil, ˝VNil)).
-    intros i Hi.
-    rewrite indexed_to_biforall with (d1 := ([], ˝VNil, ˝VNil)) (d2 := ([], ˝VNil, ˝VNil)) in H.
-    destruct H as [Hnth Hlen].
-    specialize (Hnth i Hi).
-    destruct (nth i l ([], ˝VNil, ˝VNil)) as [[p g] b].
-    destruct (nth i l' ([], ˝VNil, ˝VNil)) as [[p' g'] b'].
-    specialize (Hnth m H2) as [Hpat Hrest].
-    specialize (Hrest (repeat VNil (PatListVars p)) (repeat VNil (PatListVars p)) (repeat_length _ _) ltac:(auto)) as [H_1 H_2].
-    constructor.
-    - by apply biforall_prel_closed in Hpat as [].
-    - split.
-      + rewrite <- (repeat_length VNil (PatListVars p)).
-        apply Erel_closed_l in H_1. apply subst_implies_list_scope in H_1; auto.
-      + rewrite <- (repeat_length VNil (PatListVars p)).
-        apply Erel_closed_l in H_2. apply subst_implies_list_scope in H_2; auto.
-  * rewrite indexed_to_forall with (def := ([], ˝VNil, ˝VNil)).
-    intros i Hi.
-    rewrite indexed_to_biforall with (d1 := ([], ˝VNil, ˝VNil)) (d2 := ([], ˝VNil, ˝VNil)) in H.
-    destruct H as [Hnth Hlen].
-    rewrite <- Hlen in Hi.
-    specialize (Hnth i Hi).
-    destruct (nth i l ([], ˝VNil, ˝VNil)) as [[p g] b].
-    destruct (nth i l' ([], ˝VNil, ˝VNil)) as [[p' g'] b'].
-    specialize (Hnth m H2) as [Hpat Hrest].
-    pose proof PatListVars_Prel_biforall _ _ _ Hpat as X. rewrite X in *.
-    specialize (Hrest (repeat VNil (PatListVars p')) (repeat VNil (PatListVars p')) (repeat_length _ _) ltac:(auto)) as [H_1 H_2].
-    constructor.
-    - by apply biforall_prel_closed in Hpat as [].
-    - split.
-      + rewrite <- (repeat_length VNil (PatListVars p')).
-        apply Erel_closed_r in H_1. apply subst_implies_list_scope in H_1; auto.
-      + rewrite <- (repeat_length VNil (PatListVars p')).
-        apply Erel_closed_r in H_2. apply subst_implies_list_scope in H_2; auto.
-  * split. 2: split.
-  {
-    intros. inv H5.
-    * inv H4. inv H9. apply Vrel_possibilities in H7.
-      intuition; destruct_hyps; subst; try congruence.
-      inv H7.
-      eapply H1 in H12 as [k1 D1].
-      eexists. econstructor. exact D1. exact H2. lia.
-      eapply Frel_downclosed; eassumption.
-    * (* guard is not true *)
-      inversion H4 as [|? v' ? ? Hvv Hnil]; subst. inversion Hnil; subst.
-      (* the related guard value is not true either *)
-      assert (v' <> VLit "true"%string) as Hneq. {
-        intro. subst v'. rewrite Vrel_Fix_eq in Hvv.
-        destruct v; destruct Hvv as [_ [_ Hvv]]; try contradiction.
-        subst. contradiction.
-      }
-      edestruct (Frel_Case1 n l l' H k F1 F2) as [_ [_ [Hval _]]].
-      1: lia.
-      1: eapply Frel_downclosed; eassumption.
-      edestruct Hval as [k1 D1].
-      3: eassumption.
-      1: lia.
-      1: { eapply biforall_impl. 2: apply (H0 m); lia. intros. downclose_Vrel. }
-      eexists. eapply step_case_false. exact Hneq. exact D1.
-  }
-  {
-    intros. inv H5. eapply H3 in H11 as [k1 D1].
-    eexists. econstructor. reflexivity. exact D1. lia.
-    eapply Excrel_downclosed. eassumption.
-  }
-  {
-    intros. inv H4.
-  }
-Unshelve.
-  all: lia.
+  intros n l l' Hl vl vl' e e' Hvl He m F1 F2 Hmn HF.
+  apply Frel_Case2_from_Case1; auto.
+  by apply (Frel_Case1 n).
 Qed.
 
 (** Every closed, well-formed frame stack is related to itself. *)
@@ -6528,9 +5953,8 @@ Proof.
         split; auto.
         { intros. clear -H3. destruct H3 as [H _].
           induction H; constructor; by auto. }
-        { intros.
-          split; eapply Erel_Fundamental; try apply H2; try apply H3.
-        all: rewrite <- H1; replace (length vl) with (length vl + 0) by lia; eapply Grel_list; auto. }
+        { intros vl vl' Hlen Hvl. rewrite <- Hlen in H3.
+          split; apply Erel_Fundamental_list_subst; by try apply H3. }
       + eapply Frel_Case2. 8: eassumption.
         all: auto.
         ** clear H0 H4 IHF. induction le; constructor.
@@ -6540,25 +5964,16 @@ Proof.
           destruct a, p. inv H3. inv H8. split; auto.
           { intros. clear -H3. destruct H3 as [H _].
           { induction H; constructor; by auto. } }
-          split; eapply Erel_Fundamental; try apply H3; try apply H6.
-          all: rewrite <- H1; replace (length vl) with (length vl + 0) by lia; eapply Grel_list; auto.
+          intros vl vl' Hlen Hvl. rewrite <- Hlen in H3.
+          split; apply Erel_Fundamental_list_subst; by try apply H3.
         ** inv H3. by auto.
         ** inv H3. by auto.
       + eapply Frel_Let; try eassumption; auto.
-        intros. eapply Erel_Fundamental. 
-        2: eapply Grel_list; auto.
-        rewrite Nat.add_0_r. now inv H3.
+        intros. inv H3. by apply Erel_Fundamental_list_subst.
       + eapply Frel_Seq; try eassumption; auto.
         intros. apply Erel_Fundamental_closed. now inv H3.
-      + eapply Frel_Try; try eassumption; auto.
-        ** intros. apply biforall_length in H7 as H7'.
-           eapply Grel_list in H7. 2: apply Grel_ids.
-           rewrite Nat.add_0_r in H7.
-           eapply Erel_Fundamental. 2: exact H7. now inv H3.
-        ** intros. apply biforall_length in H7 as H5'.
-           eapply Grel_list in H7. 2: apply Grel_ids.
-           rewrite Nat.add_0_r in H7.
-           eapply Erel_Fundamental. 2: exact H7. now inv H3.
+      + inv H3. eapply Frel_Try; try eassumption; auto.
+        all: intros m' vl vl' Hm' Hlen Hvl; subst; by apply Erel_Fundamental_list_subst.
       + eapply Frel_Seg1; try eassumption; auto.
         intros. apply Erel_Fundamental_closed. now inv H3.
       + eapply Frel_Seg2; try eassumption; auto.
@@ -6567,16 +5982,9 @@ Proof.
     - intros. destruct a.
       all: try (inv H0; eapply IHF in H10 as [k1 D1]; auto;
         try eexists; try constructor; try congruence; try exact D1; eapply Excrel_downclosed; eassumption).
-      + eapply Frel_Try in H0. exact H0.
+      + inv H3. eapply Frel_Try in H0. exact H0.
         all: auto.
-        ** intros. apply biforall_length in H11 as Hlen.
-           eapply Grel_list in H11. 2: apply Grel_ids.
-           rewrite Nat.add_0_r in H11.
-           eapply Erel_Fundamental. 2: exact H11. now inv H3.
-        ** intros. apply biforall_length in H11 as Hlen.
-           eapply Grel_list in H11. 2: apply Grel_ids.
-           rewrite Nat.add_0_r in H11.
-           eapply Erel_Fundamental. 2: exact H11. now inv H3.
+        all: intros m' vl vl' Hm' Hlen Hvl; subst; by apply Erel_Fundamental_list_subst.
     - intros. inv H.
       + inv H3. inv H10.
         eapply Erel_Params_compat_closed in H7 as [i D].
