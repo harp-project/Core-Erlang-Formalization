@@ -48,8 +48,8 @@ Proof.
       | ι selfι links reason Hlookup | ?????
       | ι fs mb ext id vars e l flag links Hlen | ι fs mb ext id vars e l flag links Hlen
       | fs mb msg links flag Hpeek | fs mb links flag Hpeek | fs mb links flag mb' Hnext
-      | fs mb mb' links flag Hrem | ?????? | ????
-      | fs mb links flag v Hzero Hinf | fs mb flag y v links Hy | fs mb flag v links Hy
+      | fs mb mb' links flag Hrem | ?????? | ?????
+      | fs scanned remaining links flag v Hzero Hinf | fs mb flag y v links Hy | fs mb flag v links Hy
       | ???? | ????]; simpl.
     + (* p_local *)
       apply sequential_step_equiv in Hstep. by rewrite Hstep.
@@ -113,12 +113,13 @@ Proof.
       done.
     + (* p_terminate_exc *)
       done.
-  * destruct a as [ιs ιd [v|reason b| |] | ιs ιd [v|reason b| |] | ι | ι v1 v2 link | |].
+  * destruct p as [[[[[fs r] [scanned remaining]] links] flag]|dead].
+    all: destruct a as [ιs ιd [v|reason b| |] | ιs ιd [v|reason b| |] | ι | ι v1 v2 link | |].
     all: unfold processLocalStepFunc, processLocalStepASend, plsASendSExit,
       processLocalStepAArrive, plsAArriveSExit, processLocalStepASelf, processLocalStepASpawn,
       plsASpawnSpawn, plsASpawnSpawnLink, processLocalStepTau, processLocalStepEps,
       pids_member in H.
-    all: repeat (case_match; simplify_eq/=).
+    all: simplify_eq/=; repeat (case_match; simplify_eq/=).
     all: rewrite <- ?not_true_iff_false in *.
     all: rewrite ?andb_true_iff, ?String.eqb_eq, ?Nat.eqb_eq, ?eqb_strict_eq_val in *.
     all: destruct_and?; subst.

@@ -347,7 +347,8 @@ Proof.
   (* message *)
   * inv H1; simpl in Ha; try done.
     all: eexists; split; [apply p_arrive|left]; try by constructor.
-    all: destruct mb as [? []]; simpl in *; simplify_eq; constructor; simpl; by rewrite <- ?app_assoc.
+    all: try destruct mb as [? []]; simpl in *; simplify_eq; rewrite <- ?app_assoc.
+    all: constructor; simpl; by rewrite <- ?app_assoc.
   (* exit signal - dropped *)
   * inv H1; simpl in Ha; try done.
     all: eexists; split; [apply p_exit_drop|left; by constructor]; set_solver.
@@ -365,7 +366,8 @@ Proof.
   (* exit signal - converted *)
   * inv H1; simpl in Ha; try done.
     all: eexists; split; [apply p_exit_convert; set_solver|left]; try by constructor.
-    all: destruct mb as [? []]; simpl in *; simplify_eq; constructor; simpl; by rewrite <- ?app_assoc.
+    all: try destruct mb as [? []]; simpl in *; simplify_eq; rewrite <- ?app_assoc.
+    all: constructor; simpl; by rewrite <- ?app_assoc.
   (* link *)
   * inv H1; simpl in Ha; try done.
     all: eexists; split; [apply p_link_arrived|left]; try by constructor.
@@ -1571,6 +1573,8 @@ Proof.
     rewrite flat_union_app in Hp'. set_solver.
   * (* remove_message *) destruct mb as [? []]; simpl in *; simplify_eq; simpl in *.
     rewrite flat_union_app in Hp'. set_solver.
+  * (* recv_wait_timeout_0 *) rewrite flat_union_app in Hp'. set_solver.
+  * (* recv_wait_timeout_invalid *) rewrite flat_union_app in Hp'. set_solver.
   * (* set_flag *) destruct flag; set_solver.
   * (* exceptional termination *) destruct exc as [[[] r] d]; set_solver.
 Qed.

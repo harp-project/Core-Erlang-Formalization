@@ -150,6 +150,8 @@ Proof.
   all: try by inv Hfs.
   all: try by eapply recvNext_closed.
   all: try by eapply removeMessage_closed.
+  (* the timeouts move the scanned messages back to the unscanned part *)
+  all: try (destruct Hmb as [Hscanned Hremaining]; split; [constructor|by apply Forall_app]).
   all: try by apply gset_to_gmap_closed.
   all: try (apply mailboxPush_closed; [done|by scope_solver]).
   all: try by scope_solver.

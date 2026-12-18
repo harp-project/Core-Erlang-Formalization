@@ -937,8 +937,10 @@ Proof.
     constructor. by rewrite recvNext_renamePID, H.
   * (* p_remove_message *)
     constructor. by rewrite removeMessage_renamePID, H.
+  * (* p_recv_wait_timeout_0 *)
+    unfold renamePIDMb. simpl. rewrite map_app. constructor.
   * (* p_recv_wait_timeout_invalid *)
-    constructor; by rewrite Hlit.
+    unfold renamePIDMb. simpl. rewrite map_app. constructor; by rewrite Hlit.
   * (* p_set_flag *)
     rewrite <- (bool_from_lit_rename from to) in H. destruct flag; by constructor.
   * (* p_set_flag_exc *)
