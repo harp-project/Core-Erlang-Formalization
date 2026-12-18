@@ -102,7 +102,7 @@ Proof.
     - subst. exists (e, Π' ∪ Π2'), [(a, ι)]. split_and!.
       + split.
         ** destruct a; auto. simpl. constructor; auto. intro.
-           eapply (no_spawn_unTaken (eth, Π ∪ Π2)). eapply n_trans. eassumption.
+           eapply (no_spawn_untaken (eth, Π ∪ Π2)). eapply n_trans. eassumption.
            apply n_refl. 2: cbn; left; reflexivity.
            apply isUntaken_comp in H5 as [? ?]. apply H0 in H5.
            apply isUntaken_comp; split; auto.
@@ -121,7 +121,7 @@ Proof.
            admit.
       + split.
         ** destruct a; auto. simpl. constructor; auto. intro.
-           eapply (no_spawn_unTaken (eth, Π ∪ Π2)). eapply n_trans. eassumption.
+           eapply (no_spawn_untaken (eth, Π ∪ Π2)). eapply n_trans. eassumption.
            apply n_refl. 2: cbn; left; reflexivity.
            apply isUntaken_comp in H5 as [? ?].
            apply isUntaken_comp; split; auto.
@@ -138,7 +138,7 @@ Proof.
 (*     - subst. exists (e, Π ∪ Π2'), [(a, ι)]. split_and!.
       split.
       + destruct a; auto. simpl. constructor; auto. intro.
-        eapply (no_spawn_unTaken (eth, Π ∪ Π2)). eapply n_trans. eassumption.
+        eapply (no_spawn_untaken (eth, Π ∪ Π2)). eapply n_trans. eassumption.
         apply n_refl. 2: cbn; left; reflexivity.
         apply isUntaken_comp in H5 as [? ?]. apply H0 in H5.
         apply isUntaken_comp; split; auto.

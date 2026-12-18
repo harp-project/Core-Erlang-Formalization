@@ -12,54 +12,58 @@ import Data.List
 import GHC.Base
 import Control.DeepSeq
 
-import qualified CoqExtractionRaw
-import qualified CoqExtractionReplaced
+-- RocqExtractionRaw: the unoptimised extraction (HaskellExtractionQuickCheck.v),
+--   which uses the maps and sets of stdpp
+-- RocqExtraction: the extraction of the interpreter (exe/RocqExtraction.hs), in
+--   which maps and sets are replaced by HashMaps and HashSets
+import qualified RocqExtractionRaw
+import qualified RocqExtraction
 
 import Test.QuickCheck
 
-constructUnoptimisedGmap :: CoqExtractionRaw.RelDecision a a -> CoqExtractionRaw.Countable a -> [(a,b)] -> CoqExtractionRaw.Gmap a b
-constructUnoptimisedGmap eqdec count ((x,y):xs) = CoqExtractionRaw.insert (CoqExtractionRaw.map_insert0 (CoqExtractionRaw.gmap_partial_alter eqdec count)) x y (constructUnoptimisedGmap eqdec count xs)
-constructUnoptimisedGmap _ _ _ = CoqExtractionRaw.GEmpty
+constructUnoptimisedGmap :: RocqExtractionRaw.RelDecision a a -> RocqExtractionRaw.Countable a -> [(a,b)] -> RocqExtractionRaw.Gmap a b
+constructUnoptimisedGmap eqdec count ((x,y):xs) = RocqExtractionRaw.insert (RocqExtractionRaw.map_insert0 (RocqExtractionRaw.gmap_partial_alter eqdec count)) x y (constructUnoptimisedGmap eqdec count xs)
+constructUnoptimisedGmap _ _ _ = RocqExtractionRaw.GEmpty
 
-constructOptimisedGmap :: (Data.Hashable.Hashable a) => [(a,b)] -> CoqExtractionReplaced.Gmap a b
+constructOptimisedGmap :: (Data.Hashable.Hashable a) => [(a,b)] -> RocqExtraction.Gmap a b
 constructOptimisedGmap ((x,y):xs) = Data.HashMap.Strict.insert x y (constructOptimisedGmap xs)
 constructOptimisedGmap _ = Data.HashMap.Strict.empty
 
-constructUnoptimisedGset :: CoqExtractionRaw.RelDecision a a -> CoqExtractionRaw.Countable a -> CoqExtractionRaw.Singleton a (CoqExtractionRaw.Gset a) -> [a] -> CoqExtractionRaw.Gset a
-constructUnoptimisedGset eqdec count sing (x:xs) = CoqExtractionRaw.union (CoqExtractionRaw.gset_union eqdec count) (constructUnoptimisedGset eqdec count sing xs) (CoqExtractionRaw.singleton sing x) 
-constructUnoptimisedGset eqdec count _ _ = CoqExtractionRaw.gset_empty eqdec count
+constructUnoptimisedGset :: RocqExtractionRaw.RelDecision a a -> RocqExtractionRaw.Countable a -> RocqExtractionRaw.Singleton a (RocqExtractionRaw.Gset a) -> [a] -> RocqExtractionRaw.Gset a
+constructUnoptimisedGset eqdec count sing (x:xs) = RocqExtractionRaw.union (RocqExtractionRaw.gset_union eqdec count) (constructUnoptimisedGset eqdec count sing xs) (RocqExtractionRaw.singleton sing x) 
+constructUnoptimisedGset eqdec count _ _ = RocqExtractionRaw.gset_empty eqdec count
 
-constructOptimisedGset :: (Data.Hashable.Hashable a) => [a] -> CoqExtractionReplaced.Gset a
+constructOptimisedGset :: (Data.Hashable.Hashable a) => [a] -> RocqExtraction.Gset a
 constructOptimisedGset (x:xs) = Data.HashSet.insert x (constructOptimisedGset xs)
 constructOptimisedGset _ = Data.HashSet.empty
 
 
 mapEquiv :: (Data.Hashable.Hashable a) =>
-            CoqExtractionRaw.Countable a ->
-            CoqExtractionRaw.RelDecision a a ->
+            RocqExtractionRaw.Countable a ->
+            RocqExtractionRaw.RelDecision a a ->
             (b1 -> b2 -> Bool) ->
-            CoqExtractionRaw.Gmap a b1 -> CoqExtractionReplaced.Gmap a b2 -> Bool
+            RocqExtractionRaw.Gmap a b1 -> RocqExtraction.Gmap a b2 -> Bool
 mapEquiv c1a d1a eqb m1 m2 = all (\(k, v) -> case Data.HashMap.Strict.lookup k m2 of Nothing -> False; Just v2 -> eqb v v2) items1 &&
-                         all (\(k, v) -> case CoqExtractionRaw.gmap_lookup d1a c1a k m1 of Nothing -> False; Just v2 -> eqb v2 v) items2
+                         all (\(k, v) -> case RocqExtractionRaw.gmap_lookup d1a c1a k m1 of Nothing -> False; Just v2 -> eqb v2 v) items2
   where
-    items1 = CoqExtractionRaw.map_to_list (\_ -> CoqExtractionRaw.gmap_fold d1a c1a) m1
+    items1 = RocqExtractionRaw.map_to_list (\_ -> RocqExtractionRaw.gmap_fold d1a c1a) m1
     items2 = Data.HashMap.Strict.toList m2
 
-intMapEquiv = mapEquiv CoqExtractionRaw.nat_countable CoqExtractionRaw.eq_dec1 (==)
+intMapEquiv = mapEquiv RocqExtractionRaw.nat_countable RocqExtractionRaw.eq_dec1 (==)
 
 listEquiv xs ys = all (\y -> y `elem` xs) ys && all (\x -> x `elem` ys) xs
 
 setEquiv :: (Data.Hashable.Hashable a) =>
-            CoqExtractionRaw.Countable a ->
-            CoqExtractionRaw.RelDecision a a ->
-            CoqExtractionRaw.Gset a -> CoqExtractionReplaced.Gset a -> Bool
+            RocqExtractionRaw.Countable a ->
+            RocqExtractionRaw.RelDecision a a ->
+            RocqExtractionRaw.Gset a -> RocqExtraction.Gset a -> Bool
 setEquiv ac ad xs ys = all (\k -> Data.HashSet.member k ys) items1 &&
-                       all (\k -> CoqExtractionRaw.gset_elem_of_dec ad ac k xs) items2
+                       all (\k -> RocqExtractionRaw.gset_elem_of_dec ad ac k xs) items2
   where
-    items1 = CoqExtractionRaw.elements (CoqExtractionRaw.gset_elements ad ac) xs
+    items1 = RocqExtractionRaw.elements (RocqExtractionRaw.gset_elements ad ac) xs
     items2 = Data.HashSet.toList ys
 
-intSetEquiv= setEquiv CoqExtractionRaw.nat_countable CoqExtractionRaw.eq_dec1
+intSetEquiv= setEquiv RocqExtractionRaw.nat_countable RocqExtractionRaw.eq_dec1
 {-
   For maps:
   insert - all tests are based on it - DONE
@@ -77,37 +81,37 @@ intSetEquiv= setEquiv CoqExtractionRaw.nat_countable CoqExtractionRaw.eq_dec1
 -}
 --- MAPS ---
 prop_lookup_map :: [(NonNegative Prelude.Integer,  NonNegative Prelude.Integer)] -> NonNegative Prelude.Integer -> Bool
-prop_lookup_map dn kn = CoqExtractionRaw.lookup (CoqExtractionRaw.gmap_lookup CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable) k umap == Data.HashMap.Strict.lookup k omap
+prop_lookup_map dn kn = RocqExtractionRaw.lookup (RocqExtractionRaw.gmap_lookup RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable) k umap == Data.HashMap.Strict.lookup k omap
   where
     k = getNonNegative kn
     d = map (\(x, y) -> (getNonNegative x, getNonNegative y)) dn
-    umap = constructUnoptimisedGmap CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable d
+    umap = constructUnoptimisedGmap RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable d
     omap = constructOptimisedGmap d
 
 prop_delete_map :: [(NonNegative Prelude.Integer,  NonNegative Prelude.Integer)] -> NonNegative Prelude.Integer -> Bool
 prop_delete_map dn kn = intMapEquiv
-                             (CoqExtractionRaw.delete (CoqExtractionRaw.map_delete (CoqExtractionRaw.gmap_partial_alter CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable)) k umap)
+                             (RocqExtractionRaw.delete (RocqExtractionRaw.map_delete (RocqExtractionRaw.gmap_partial_alter RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable)) k umap)
                              (Data.HashMap.Strict.delete k omap)
   where
     k = getNonNegative kn
     d = map (\(x, y) -> (getNonNegative x, getNonNegative y)) dn
-    umap = constructUnoptimisedGmap CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable d
+    umap = constructUnoptimisedGmap RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable d
     omap = constructOptimisedGmap d
 
 prop_domain_map :: [(NonNegative Prelude.Integer,  NonNegative Prelude.Integer)] -> Bool
-prop_domain_map dn = intSetEquiv (CoqExtractionRaw.dom (CoqExtractionRaw.gset_dom CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable) umap)
+prop_domain_map dn = intSetEquiv (RocqExtractionRaw.dom (RocqExtractionRaw.gset_dom RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable) umap)
                            (Data.HashMap.Strict.keysSet omap)
   where
     d = map (\(x, y) -> (getNonNegative x, getNonNegative y)) dn
-    umap = constructUnoptimisedGmap CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable d
+    umap = constructUnoptimisedGmap RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable d
     omap = constructOptimisedGmap d
 
 prop_size_map :: [(NonNegative Prelude.Integer,  NonNegative Prelude.Integer)] -> Bool
-prop_size_map dn = CoqExtractionRaw.map_size (\_ -> CoqExtractionRaw.gmap_fold CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable) umap ==
+prop_size_map dn = RocqExtractionRaw.map_size (\_ -> RocqExtractionRaw.gmap_fold RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable) umap ==
                                          (Prelude.fromIntegral (Data.HashMap.Strict.size omap))
   where
     d = map (\(x, y) -> (getNonNegative x, getNonNegative y)) dn
-    umap = constructUnoptimisedGmap CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable d
+    umap = constructUnoptimisedGmap RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable d
     omap = constructOptimisedGmap d
 
 
@@ -115,39 +119,39 @@ prop_size_map dn = CoqExtractionRaw.map_size (\_ -> CoqExtractionRaw.gmap_fold C
 
 prop_delete_set :: [(NonNegative Prelude.Integer)] -> NonNegative Prelude.Integer -> Bool
 prop_delete_set dn kn = intSetEquiv
-                             (CoqExtractionRaw.difference (CoqExtractionRaw.gset_difference CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable) uset (CoqExtractionRaw.singleton CoqExtractionRaw.singleton_PID k))
+                             (RocqExtractionRaw.difference (RocqExtractionRaw.gset_difference RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable) uset (RocqExtractionRaw.singleton (RocqExtractionRaw.gset_singleton RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable) k))
                              (Data.HashSet.delete k oset)
   where
     k = getNonNegative kn
     d = map (\x -> getNonNegative x) dn
-    uset = constructUnoptimisedGset CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable CoqExtractionRaw.singleton_PID d
+    uset = constructUnoptimisedGset RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable (RocqExtractionRaw.gset_singleton RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable) d
     oset = constructOptimisedGset d
 
 prop_member_set :: [(NonNegative Prelude.Integer)] -> NonNegative Prelude.Integer -> Bool
-prop_member_set dn kn = CoqExtractionRaw.gset_elem_of_dec CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable k uset == Data.HashSet.member k oset
+prop_member_set dn kn = RocqExtractionRaw.gset_elem_of_dec RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable k uset == Data.HashSet.member k oset
   where
     k = getNonNegative kn
     d = map (\x -> getNonNegative x) dn
-    uset = constructUnoptimisedGset CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable CoqExtractionRaw.singleton_PID d
+    uset = constructUnoptimisedGset RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable (RocqExtractionRaw.gset_singleton RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable) d
     oset = constructOptimisedGset d
 
 prop_union_set :: [(NonNegative Prelude.Integer)] -> [(NonNegative Prelude.Integer)] -> Bool
-prop_union_set dn1 dn2 = intSetEquiv (CoqExtractionRaw.union (CoqExtractionRaw.gset_union CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable) uset1 uset2)
+prop_union_set dn1 dn2 = intSetEquiv (RocqExtractionRaw.union (RocqExtractionRaw.gset_union RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable) uset1 uset2)
                                      (Data.HashSet.union oset1 oset2)
   where
     d1 = map (\x -> getNonNegative x) dn1
     d2 = map (\x -> getNonNegative x) dn2
-    uset1 = constructUnoptimisedGset CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable CoqExtractionRaw.singleton_PID d1
-    uset2 = constructUnoptimisedGset CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable CoqExtractionRaw.singleton_PID d2
+    uset1 = constructUnoptimisedGset RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable (RocqExtractionRaw.gset_singleton RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable) d1
+    uset2 = constructUnoptimisedGset RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable (RocqExtractionRaw.gset_singleton RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable) d2
     oset1 = constructOptimisedGset d1
     oset2 = constructOptimisedGset d2
 
 prop_fresh :: [(NonNegative Prelude.Integer)] -> Bool
-prop_fresh dn = CoqExtractionRaw.fresh (CoqExtractionRaw.set_fresh (CoqExtractionRaw.gset_elements CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable) (CoqExtractionRaw.infinite_fresh CoqExtractionRaw.nat_infinite)) uset ==
+prop_fresh dn = RocqExtractionRaw.fresh (RocqExtractionRaw.set_fresh (RocqExtractionRaw.gset_elements RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable) (RocqExtractionRaw.infinite_fresh RocqExtractionRaw.nat_infinite)) uset ==
                 (\pids -> if Data.HashSet.null pids then 0 else (Prelude.maximum (Data.HashSet.toList pids) Prelude.+ 1)) oset
   where
     d = map (\x -> getNonNegative x) dn
-    uset = constructUnoptimisedGset CoqExtractionRaw.eq_dec1 CoqExtractionRaw.nat_countable CoqExtractionRaw.singleton_PID d
+    uset = constructUnoptimisedGset RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable (RocqExtractionRaw.gset_singleton RocqExtractionRaw.eq_dec1 RocqExtractionRaw.nat_countable) d
     oset = constructOptimisedGset d
 
 

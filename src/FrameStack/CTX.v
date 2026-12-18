@@ -9,19 +9,69 @@ From CoreErlang.FrameStack Require Export CIU.
 
 Import ListNotations.
 
+(** * Properties of expression relations
+
+    The relations below are indexed by the number of free variables (`Γ`).
+    The `Compatible*` properties express that a relation is preserved by the
+    corresponding syntactic construct (for well-scoped subexpressions). *)
+
+(** A relation is adequate, if the termination of closed expressions is
+    preserved from left to right. *)
 Definition Adequate (R : nat -> Exp -> Exp -> Prop) :=
-  forall p1 p2, R 0 p1 p2 -> |[], p1| ↓ -> |[], p2| ↓.
+  forall e1 e2, R 0 e1 e2 -> ⟨[], e1⟩ ↓ -> ⟨[], e2⟩ ↓.
 
+(** A relation is reflexive on well-scoped expressions. *)
 Definition IsReflexive (R : nat -> Exp -> Exp -> Prop) :=
-  forall Γ p,
-  EXP Γ ⊢ p -> R Γ p p.
+  forall Γ e,
+  EXP Γ ⊢ e -> R Γ e e.
 
+(** A reflexive relation relates every list of well-scoped expressions to
+    itself pairwise. *)
+Lemma biforall_IsReflexive :
+  forall (R : nat -> Exp -> Exp -> Prop), IsReflexive R ->
+  forall l Γ, Forall (fun e : Exp => EXP Γ ⊢ e) l -> list_biforall (R Γ) l l.
+Proof.
+  induction l; constructor; auto.
+  inv H0. now apply H. inv H0. now apply IHl.
+Qed.
+
+(** A reflexive relation relates every list of well-scoped `case` clauses to
+    itself pairwise (in the shape of `CompatibleCase`). *)
+Local Lemma biforall_IsReflexive_case :
+  forall (R : nat -> Exp -> Exp -> Prop), IsReflexive R ->
+  forall l Γ,
+    Forall (fun '(p, g, e) => Forall (PatScoped Γ) p /\
+      EXP PatListVars p + Γ ⊢ g /\ EXP PatListVars p + Γ ⊢ e) l ->
+    list_biforall (fun '(p, g, e) '(p', g', e') =>
+      Forall (PatScoped Γ) p /\ p = p' /\
+      R (PatListVars p + Γ) g g' /\ R (PatListVars p + Γ) e e') l l.
+Proof.
+  intros R HR l Γ Hl. apply forall_biforall_refl.
+  eapply Forall_impl; [|exact Hl].
+  intros [[p g] e] (Hp & Hg & He). by split_and!; try apply HR.
+Qed.
+
+(** A reflexive relation relates every list of well-scoped `letrec`
+    definitions to itself pairwise (in the shape of `CompatibleLetRec`). *)
+Local Lemma biforall_IsReflexive_letrec :
+  forall (R : nat -> Exp -> Exp -> Prop), IsReflexive R ->
+  forall l k Γ,
+    Forall (fun '(vl, e) => EXP k + vl + Γ ⊢ e) l ->
+    list_biforall (fun '(v, e) '(v', e') => v = v' /\ R (k + v + Γ) e e') l l.
+Proof.
+  intros R HR l k Γ Hl. apply forall_biforall_refl.
+  eapply Forall_impl; [|exact Hl].
+  intros [vl e] He. by split; [|apply HR].
+Qed.
+
+(** Compatibility with function expressions *)
 Definition CompatibleFun (R : nat -> Exp -> Exp -> Prop) :=
   forall Γ vl vl' e1 e2, vl = vl' ->
     EXP (vl + Γ) ⊢ e1 -> EXP (vl' + Γ) ⊢ e2 -> 
     R (vl + Γ) e1 e2 ->
     R Γ (EFun vl e1) (EFun vl' e2).
 
+(** Compatibility with value sequence expressions *)
 Definition CompatibleValues (R : nat -> Exp -> Exp -> Prop) :=
   forall Γ el el',
     Forall (fun e => EXP Γ ⊢ e) el ->
@@ -29,6 +79,7 @@ Definition CompatibleValues (R : nat -> Exp -> Exp -> Prop) :=
     list_biforall (R Γ) el el' ->
     R Γ (EValues el) (EValues el').
 
+(** Compatibility with list construction *)
 Definition CompatibleCons (R : nat -> Exp -> Exp -> Prop) :=
   forall Γ e1 e1' e2 e2',
     EXP Γ ⊢ e1 -> EXP Γ ⊢ e1' -> 
@@ -37,6 +88,7 @@ Definition CompatibleCons (R : nat -> Exp -> Exp -> Prop) :=
     R Γ e2 e2' ->
     R Γ (ECons e1 e2) (ECons e1' e2').
 
+(** Compatibility with tuple expressions *)
 Definition CompatibleTuple (R : nat -> Exp -> Exp -> Prop) :=
   forall Γ el el',
     Forall (fun e => EXP Γ ⊢ e) el ->
@@ -44,6 +96,7 @@ Definition CompatibleTuple (R : nat -> Exp -> Exp -> Prop) :=
     list_biforall (R Γ) el el' ->
     R Γ (ETuple el) (ETuple el').
 
+(** Compatibility with map expressions *)
 Definition CompatibleMap (R : nat -> Exp -> Exp -> Prop) :=
   forall Γ l l',
     Forall (PBoth (fun e => EXP Γ ⊢ e)) l ->
@@ -51,6 +104,7 @@ Definition CompatibleMap (R : nat -> Exp -> Exp -> Prop) :=
     list_biforall (fun '(v1, v2) '(v1', v2') => R Γ v1 v1' /\ R Γ v2 v2') l l' ->
     R Γ (EMap l) (EMap l').
 
+(** Compatibility with inter-module calls *)
 Definition CompatibleCall (R : nat -> Exp -> Exp -> Prop) :=
   forall Γ m m' f f' el el',
   EXP Γ ⊢ m -> EXP Γ ⊢ m' ->
@@ -61,6 +115,7 @@ Definition CompatibleCall (R : nat -> Exp -> Exp -> Prop) :=
   list_biforall (R Γ) el el' ->
     R Γ (ECall m f el) (ECall m' f' el').
 
+(** Compatibility with primop calls *)
 Definition CompatiblePrimOp (R : nat -> Exp -> Exp -> Prop) :=
   forall Γ f f' el el', f = f' ->
     Forall (fun e => EXP Γ ⊢ e) el ->
@@ -68,6 +123,7 @@ Definition CompatiblePrimOp (R : nat -> Exp -> Exp -> Prop) :=
     list_biforall (R Γ) el el' ->
     R Γ (EPrimOp f el) (EPrimOp f' el').
 
+(** Compatibility with function applications *)
 Definition CompatibleApp (R : nat -> Exp -> Exp -> Prop) :=
   forall Γ e e' el el',
     EXP Γ ⊢ e ->
@@ -78,20 +134,26 @@ Definition CompatibleApp (R : nat -> Exp -> Exp -> Prop) :=
     list_biforall (R Γ) el el' ->
     R Γ (EApp e el) (EApp e' el').
 
+(** Compatibility with `case` expressions (with syntactically equal
+    patterns; see `CompatibleCaseGen` for related patterns) *)
 Definition CompatibleCase (R : nat -> Exp -> Exp -> Prop) :=
   forall Γ e e' l l',
     EXP Γ ⊢ e ->
     EXP Γ ⊢ e' ->
-    Forall (fun '(p, g, e) => EXP PatListScope p + Γ ⊢ g /\ EXP PatListScope p + Γ ⊢ e) l ->
-    Forall (fun '(p, g, e) => EXP PatListScope p + Γ ⊢ g /\ EXP PatListScope p + Γ ⊢ e) l' ->
+    Forall (fun '(p, g, e) => 
+      Forall (PatScoped Γ) p /\ EXP PatListVars p + Γ ⊢ g /\ EXP PatListVars p + Γ ⊢ e) l ->
+    Forall (fun '(p, g, e) =>
+      Forall (PatScoped Γ) p /\ EXP PatListVars p + Γ ⊢ g /\ EXP PatListVars p + Γ ⊢ e) l' ->
     R Γ e e' ->
     list_biforall (
       fun '(p, g, e) '(p', g', e') =>
-        p = p' /\ R (PatListScope p + Γ) g g' /\
-        R (PatListScope p + Γ) e e'
+        Forall (PatScoped Γ) p /\ p = p' /\
+        R (PatListVars p + Γ) g g' /\
+        R (PatListVars p + Γ) e e'
     ) l l' ->
     R Γ (ECase e l) (ECase e' l').
 
+(** Compatibility with `let` expressions *)
 Definition CompatibleLet (R : nat -> Exp -> Exp -> Prop) :=
   forall Γ l e1 e2 l' e1' e2', l = l' ->
     EXP Γ ⊢ e1  ->
@@ -102,6 +164,7 @@ Definition CompatibleLet (R : nat -> Exp -> Exp -> Prop) :=
     R (l + Γ) e2 e2' ->
     R Γ (ELet l e1 e2) (ELet l' e1' e2').
 
+(** Compatibility with sequencing *)
 Definition CompatibleSeq (R : nat -> Exp -> Exp -> Prop) :=
   forall Γ e1 e2 e1' e2',
     EXP Γ ⊢ e1  ->
@@ -112,6 +175,7 @@ Definition CompatibleSeq (R : nat -> Exp -> Exp -> Prop) :=
     R Γ e2 e2' ->
     R Γ (ESeq e1 e2) (ESeq e1' e2').
 
+(** Compatibility with `letrec` expressions *)
 Definition CompatibleLetRec (R : nat -> Exp -> Exp -> Prop) :=
   forall Γ e l e' l',
     EXP (length l  + Γ) ⊢ e  ->
@@ -124,6 +188,7 @@ Definition CompatibleLetRec (R : nat -> Exp -> Exp -> Prop) :=
     R (length l + Γ) e e' ->
     R Γ (ELetRec l e) (ELetRec l' e').
 
+(** Compatibility with `try` expressions *)
 Definition CompatibleTry (R : nat -> Exp -> Exp -> Prop) :=
   forall Γ e1 vl1 e2 vl2 e3 e1' vl1' e2' vl2' e3', 
     vl1 = vl1' -> vl2 = vl2' ->
@@ -138,7 +203,31 @@ Definition CompatibleTry (R : nat -> Exp -> Exp -> Prop) :=
     R (vl2 + Γ) e3 e3' ->
     R Γ (ETry e1 vl1 e2 vl2 e3) (ETry e1' vl1' e2' vl2' e3').
 
+(** Compatibility with bitstring construction *)
+Definition CompatibleBin (R : nat -> Exp -> Exp -> Prop) :=
+  forall Γ el el',
+    Forall (fun e => EXP Γ ⊢ e) el ->
+    Forall (fun e => EXP Γ ⊢ e) el' ->
+    list_biforall (R Γ) el el' ->
+    R Γ (EBin el) (EBin el').
 
+(** Compatibility with bitstring segments (with equal specifiers) *)
+Definition CompatibleSeg (R : nat -> Exp -> Exp -> Prop) :=
+  forall Γ seg seg',
+    EXP Γ ⊢ (seg_val seg)  ->
+    EXP Γ ⊢ (seg_val seg') ->
+    EXP Γ ⊢ (seg_size seg)  ->
+    EXP Γ ⊢ (seg_size seg') ->
+    seg_type seg = seg_type seg' ->
+    seg_unit seg = seg_unit seg' ->
+    seg_sign seg = seg_sign seg' ->
+    seg_endian seg = seg_endian seg' ->
+    R Γ (seg_val seg) (seg_val seg') ->
+    R Γ (seg_size seg) (seg_size seg') ->
+    R Γ (ESeg seg) (ESeg seg').
+
+(** A pre-contextual relation relates well-scoped expressions, and it is
+    adequate, reflexive, transitive and compatible with every construct. *)
 Definition IsPreCtxRel (R : nat -> Exp -> Exp -> Prop) :=
   (forall Γ p1 p2, R Γ p1 p2 -> EXP Γ ⊢ p1 /\ EXP Γ ⊢ p2) /\
   Adequate R /\ IsReflexive R /\
@@ -155,13 +244,18 @@ Definition IsPreCtxRel (R : nat -> Exp -> Exp -> Prop) :=
   CompatibleLet R /\
   CompatibleSeq R /\
   CompatibleLetRec R /\
-  CompatibleTry R.
+  CompatibleTry R /\
+  CompatibleBin R /\
+  CompatibleSeg R.
 
+(** A contextual relation is the largest pre-contextual relation. *)
 Definition IsCtxRel (R : nat -> Exp -> Exp -> Prop) :=
   IsPreCtxRel R /\
   forall R', IsPreCtxRel R' ->
     forall Γ p1 p2, R' Γ p1 p2 -> R Γ p1 p2.
 
+(** A pre-contextual relation that includes a contextual relation is also
+    contextual. *)
 Lemma bigger_implies_IsCtxRel : forall E R,
     IsCtxRel R ->
     IsPreCtxRel E ->
@@ -178,167 +272,64 @@ Proof.
   - auto.
 Qed.
 
+(** The logical relation is pre-contextual. *)
 Theorem Erel_IsPreCtxRel : IsPreCtxRel Erel_open.
 Proof.
-  unfold IsPreCtxRel.
-  intuition.
+  unfold IsPreCtxRel. intuition.
+  (* Compatibility, except for letrec *)
+  6-20: intros ?; intros; auto using Erel_Case_compat_eq, Erel_Let_compat.
   1-2: apply Erel_open_scope in H; apply H.
-  * unfold Adequate.
-    intros.
-    assert (Rrel_open 0 p1 p2). { auto. }
-    apply CIU_iff_Rrel in H1.
-    unfold CIU_open, CIU in H1.
-    specialize (H1 idsubst (scope_idsubst 0)).
-    destruct H1 as [_ [_ H1]]. simpl in H1. do 2 rewrite idsubst_is_id_exp in H1.
-    apply H1.
-    split; now constructor. auto.
-  * unfold IsReflexive.
-    intros.
-    apply Erel_Fundamental.
-    auto.
-  * unfold Transitive.
-    intros.
-    assert (Rrel_open Γ x y). { auto. }
-    assert (Rrel_open Γ y z). { auto. }
-    apply Rrel_exp_compat_reverse.
-    apply CIU_iff_Rrel.
-    apply CIU_iff_Rrel in H1.
-    apply CIU_iff_Rrel in H2.
-    unfold CIU_open in *.
-    intros.
-    specialize (H1 ξ H3).
-    specialize (H2 ξ H3).
-    unfold CIU in *.
-    intuition idtac.
-    specialize (H7 F (conj H10 H11) H9).
-    specialize (H8 F (conj H10 H11) H7).
-    auto.
-  * unfold CompatibleFun.
-    intros.
-    auto.
-  * unfold CompatibleValues.
-    intros.
-    auto.
-  * unfold CompatibleCons.
-    intros.
-    auto.
-  * unfold CompatibleTuple.
-    intros.
-    auto.
-  * unfold CompatibleMap.
-    intros.
-    auto.
-  * unfold CompatibleCall.
-    intros.
-    auto.
-  * unfold CompatiblePrimOp.
-    intros.
-    auto.
-  * unfold CompatibleApp.
-    intros.
-    auto.
-  * unfold CompatibleCase.
-    intros.
-    auto.
-  * unfold CompatibleLet.
-    intros.
-    apply Erel_Let_compat; auto.
-  * unfold CompatibleSeq.
-    intros.
-    auto.
-  * unfold CompatibleLetRec.
-    intros.
-    apply Erel_LetRec_compat; auto.
-    now apply biforall_length in H3.
-  * unfold CompatibleTry.
-    intros.
-    auto.
+  * intros e1 e2 He Hterm.
+    apply CIU_iff_Erel in He.
+    specialize (He idsubst (scope_idsubst 0)) as [_ [_ He]].
+    simpl in He. rewrite !idsubst_is_id_exp in He.
+    apply He; [split; constructor|exact Hterm].
+  * intros Γ e He. by apply Erel_Fundamental.
+  * intros x y z Hxy Hyz. apply CIU_iff_Erel in Hxy, Hyz.
+    apply CIU_iff_Erel. by eapply CIU_transitive.
+  * apply Erel_LetRec_compat; auto. by apply biforall_length in H3.
 Qed.
 
+(** CIU equivalence is pre-contextual. *)
 Corollary CIU_IsPreCtxRel : IsPreCtxRel CIU_open.
 Proof.
-  unfold IsPreCtxRel.
-  intuition.
+  unfold IsPreCtxRel. intuition.
+  (* Compatibility, via the logical relation; what remains are the lists of
+     related subexpressions *)
+  6-20: intros ?; intros; apply CIU_iff_Erel, Erel_IsPreCtxRel;
+    try apply CIU_iff_Erel; try assumption.
+  6-7,9-11,14: eapply biforall_impl; [|eassumption]; intros; by apply CIU_iff_Erel.
   * apply CIU_open_scope_l in H. now destruct_scopes.
   * apply CIU_open_scope_r in H. now destruct_scopes.
-  * intros ?; intros.
-    eapply Erel_IsPreCtxRel; eauto.
-    apply CIU_iff_Rrel in H; now apply Rrel_exp_compat_reverse in H.
-  * intros ?; intros.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat. now apply Erel_IsPreCtxRel.
-  * intros ?; intros.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat.
-    apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H, H0.
-    assert (Transitive (Erel_open Γ)) by apply Erel_IsPreCtxRel.
-    eapply H1; eauto.
-  * intros ?; intros.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat.
-    apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H2. now apply Erel_IsPreCtxRel.
-  * intros ?; intros.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat.
-    eapply biforall_impl in H1. 2: { intros; apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H2. exact H2. }
-    now apply Erel_IsPreCtxRel.
-  * intros ?; intros.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat.
-    apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H3, H4. now apply Erel_IsPreCtxRel.
-  * intros ?; intros.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat.
-    eapply biforall_impl in H1. 2: { intros; apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H2. exact H2. }
-    now apply Erel_IsPreCtxRel.
-  * intros ?; intros.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat.
-    apply biforall_impl with (Q := fun '(v1, v2) '(v1', v2') => Erel_open Γ v1 v1' /\ Erel_open Γ v2 v2') in H1. 2: { intros. destruct x, y, H2.
-    apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H2, H3.
-    pose proof (conj H2 H3). exact H4. }
-    now apply Erel_IsPreCtxRel.
-  * intros ?; intros.
-    apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H3, H4.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat.
-    eapply biforall_impl in H7. 2: { intros. apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H8. exact H8. }
-    now apply Erel_IsPreCtxRel.
-  * intros ?; intros.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat.
-    eapply biforall_impl in H2. 2: { intros; apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H3. exact H3. }
-    now apply Erel_IsPreCtxRel.
-  * intros ?; intros.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat.
-    apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H3.
-    eapply biforall_impl in H4. 2: { intros; apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H5. exact H5. }
-    now apply Erel_IsPreCtxRel.
-  * intros ?; intros.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat.
-    apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H3.
-    apply biforall_impl with (Q := fun '(p, g, e) '(p', g', e') =>
-        p = p' /\ Erel_open (PatListScope p + Γ) g g' /\ Erel_open (PatListScope p + Γ) e e') in H4. 2: { intros. destruct x, p, y, p, H5, H6.
-    apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H6, H7.
-    intuition. }
-    now apply Erel_IsPreCtxRel.
-  * intros ?; intros.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat.
-    apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H5, H4. now apply Erel_IsPreCtxRel.
-  * intros ?; intros.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat.
-    apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H3, H4. now apply Erel_IsPreCtxRel.
-  * intros ?; intros.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat.
-    apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H4.
-    apply biforall_impl with (Q := fun '(v, e) '(v', e') => v = v' /\ Erel_open (Datatypes.length l + v + Γ) e e') in H3. 2: { intros. destruct x, y, H5.
-    apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H6. intuition. }
-    now apply Erel_IsPreCtxRel.
-  * intros ?; intros.
-    apply CIU_iff_Rrel. apply Rrel_exp_compat.
-    apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H7, H8, H9.
-    now apply Erel_IsPreCtxRel.
+  * intros e1 e2 He. apply CIU_iff_Erel in He. by apply Erel_IsPreCtxRel.
+  * intros Γ e He. apply CIU_iff_Erel. by apply Erel_IsPreCtxRel.
+  * intros x y z. by apply CIU_transitive.
+  (* map *)
+  * eapply biforall_impl; [|eassumption].
+    intros [] [] []. split; by apply CIU_iff_Erel.
+  (* case *)
+  * eapply biforall_impl; [|eassumption].
+    intros [[]] [[]] (? & ? & ? & ?). split_and!; try apply CIU_iff_Erel; assumption.
+  (* letrec *)
+  * eapply biforall_impl; [|eassumption].
+    intros [] [] []. split; [|apply CIU_iff_Erel]; assumption.
 Qed.
 
+(** * Contexts *)
+
+(** Identifiers of the constructs with a parameter list, which can contain a
+    hole (similar to `FrameIdent`). *)
 Inductive CtxIdent :=
 | CValues
 | CTuple
 | CMap
 | CCall (e1 e2 : Exp)
 | CPrimOp (f : string)
-| CApp (e : Exp).
+| CApp (e : Exp)
+| CBin.
 
+(** Expression contexts: expressions with exactly one hole (`CHole`), which
+    can be in any subexpression position. *)
 Inductive Ctx :=
 | CHole
 | CFun      (vl : nat) (c : Ctx)
@@ -362,8 +353,13 @@ Inductive Ctx :=
 | CTry1     (c : Ctx) (vl1 : nat) (e2 : Exp) (vl2 : nat) (e3 : Exp)
 | CTry2     (e1 : Exp) (vl1 : nat) (c : Ctx) (vl2 : nat) (e3 : Exp)
 | CTry3     (e1 : Exp) (vl1 : nat) (e2 : Exp) (vl2 : nat) (c : Ctx)
+| CSeg1     (val : Ctx) (size : Exp) (type : BinType)
+            (unit : nat) (sign : BinSign) (endian : BinEnd)
+| CSeg2     (val : Exp) (size : Ctx) (type : BinType)
+            (unit : nat) (sign : BinSign) (endian : BinEnd)
 .
 
+(** Builds the expression identified by `ident` from its parameter list. *)
 Definition create_exp (ident : CtxIdent) (l : list Exp) :=
 match ident with
  | CValues => EValues l
@@ -372,9 +368,10 @@ match ident with
  | CCall e1 e2 => ECall e1 e2 l
  | CPrimOp f => EPrimOp f l
  | CApp e => EApp e l
+ | CBin => EBin l
 end.
 
-
+(** Plugs an expression into the hole of a context. *)
 Fixpoint plug (C : Ctx) (p : Exp) :=
 match C with
 | CHole              => p
@@ -398,8 +395,15 @@ match C with
 | CTry1   c vl1 e2 vl2 e3  => EExp ( ETry (plug c p) vl1 e2 vl2 e3 )
 | CTry2   e1 vl1 c vl2 e3  => EExp ( ETry e1 vl1 (plug c p) vl2 e3 )
 | CTry3   e1 vl1 e2 vl2 c  => EExp ( ETry e1 vl1 e2 vl2 (plug c p) )
+| CSeg1   c size type unit sign endian => ESeg {| seg_val := plug c p; seg_size := size;
+                                                  seg_type := type; seg_unit := unit;
+                                                  seg_sign := sign; seg_endian := endian |}
+| CSeg2   val c type unit sign endian => ESeg {| seg_val := val; seg_size := plug c p;
+                                                  seg_type := type; seg_unit := unit;
+                                                  seg_sign := sign; seg_endian := endian |}
 end.
 
+(** Plugs a context into the hole of another context (context composition). *)
 Fixpoint plugc (C : Ctx) (p : Ctx) :=
 match C with
 | CHole             => p
@@ -422,9 +426,11 @@ match C with
 | CTry1   c vl1 e2 vl2 e3  => CTry1 (plugc c p) vl1 e2 vl2 e3
 | CTry2   e1 vl1 c vl2 e3  => CTry2 e1 vl1 (plugc c p) vl2 e3
 | CTry3   e1 vl1 e2 vl2 c  => CTry3 e1 vl1 e2 vl2 (plugc c p)
+| CSeg1   c size type unit sign endian => CSeg1 (plugc c p) size type unit sign endian
+| CSeg2   val c type unit sign endian  => CSeg2 val (plugc c p) type unit sign endian
 end.
 
-
+(** Plugging into composed contexts is the same as plugging twice. *)
 Lemma plug_assoc : forall C1 C2 e,
     plug C1 (plug C2 e) =
     plug (plugc C1 C2) e.
@@ -440,6 +446,8 @@ Qed.
 Reserved Notation "'EECTX' Γh ⊢ C ∷ Γ" (at level 60).
 Reserved Notation "'EECTXID' Γh ⊢ C ∷ Γ" (at level 60).
 
+(** Scoping of context identifiers: the expressions they contain are scoped
+    in `Γ`. *)
 Inductive EECtxIdentScope (Γh : nat) : CtxIdent -> nat -> Prop :=
 
 | CEScope_CValues Γ : EECTXID Γh ⊢ CValues ∷ Γ
@@ -455,8 +463,13 @@ Inductive EECtxIdentScope (Γh : nat) : CtxIdent -> nat -> Prop :=
 
 | CEScope_CApp Γ e : EXP Γ ⊢ e -> EECTXID Γh ⊢ CApp e ∷ Γ
 
+| CEScope_CBin Γ : EECTXID Γh ⊢ CBin ∷ Γ
+
 where "'EECTXID' Γh ⊢ C ∷ Γ" := (EECtxIdentScope Γh C Γ).
 
+(** Scoping of contexts: `EECTX Γh ⊢ C ∷ Γ` means that the context `C` is
+    scoped in `Γ`, and its hole is scoped in `Γh` (i.e., expressions scoped
+    in `Γh` can be plugged into it). *)
 Inductive EECtxScope (Γh : nat) : nat -> Ctx -> Prop :=
 
 | CEScope_Hole : (EECTX Γh ⊢ CHole ∷ Γh)
@@ -502,24 +515,25 @@ Inductive EECtxScope (Γh : nat) : nat -> Ctx -> Prop :=
 
 | CEScope_CCase1 : forall Γ c l,
   EECTX Γh ⊢ c ∷ Γ ->
-  Forall (fun '(p, g, e) => EXP PatListScope p + Γ ⊢ g /\ EXP PatListScope p + Γ ⊢ e) l ->
+  Forall (fun '(p, g, e) => Forall (PatScoped Γ) p /\ EXP PatListVars p + Γ ⊢ g /\ EXP PatListVars p + Γ ⊢ e) l ->
   EECTX Γh ⊢ (CCase1 c l) ∷ Γ
-
 
 | CEScope_CCase2 : forall Γ e l lp c e2 l',
   EXP Γ ⊢ e ->
-  EXP PatListScope lp + Γ ⊢ e2 ->
-  Forall (fun '(p, g, e) => EXP PatListScope p + Γ ⊢ g /\ EXP PatListScope p + Γ ⊢ e) l ->
-  Forall (fun '(p, g, e) => EXP PatListScope p + Γ ⊢ g /\ EXP PatListScope p + Γ ⊢ e) l' ->
-  EECTX Γh ⊢ c ∷ ((PatListScope lp) + Γ) ->
+  EXP PatListVars lp + Γ ⊢ e2 ->
+  Forall (fun '(p, g, e) => Forall (PatScoped Γ) p /\ EXP PatListVars p + Γ ⊢ g /\ EXP PatListVars p + Γ ⊢ e) l ->
+  Forall (fun '(p, g, e) => Forall (PatScoped Γ) p /\ EXP PatListVars p + Γ ⊢ g /\ EXP PatListVars p + Γ ⊢ e) l' ->
+  Forall (PatScoped Γ) lp ->
+  EECTX Γh ⊢ c ∷ ((PatListVars lp) + Γ) ->
   EECTX Γh ⊢ (CCase2 e l lp c e2 l') ∷ Γ
 
 | CEScope_CCase3 : forall Γ e l lp e1 c l',
   EXP Γ ⊢ e ->
-  EXP (PatListScope lp + Γ) ⊢ e1 ->
-  Forall (fun '(p, g, e) => EXP PatListScope p + Γ ⊢ g /\ EXP PatListScope p + Γ ⊢ e) l ->
-  Forall (fun '(p, g, e) => EXP PatListScope p + Γ ⊢ g /\ EXP PatListScope p + Γ ⊢ e) l' ->
-  EECTX Γh ⊢ c ∷ ((PatListScope lp) + Γ) ->
+  EXP (PatListVars lp + Γ) ⊢ e1 ->
+  Forall (fun '(p, g, e) => Forall (PatScoped Γ) p /\ EXP PatListVars p + Γ ⊢ g /\ EXP PatListVars p + Γ ⊢ e) l ->
+  Forall (fun '(p, g, e) => Forall (PatScoped Γ) p /\ EXP PatListVars p + Γ ⊢ g /\ EXP PatListVars p + Γ ⊢ e) l' ->
+  Forall (PatScoped Γ) lp ->
+  EECTX Γh ⊢ c ∷ ((PatListVars lp) + Γ) ->
   EECTX Γh ⊢ (CCase3 e l lp e1 c l') ∷ Γ
 
 | CEScope_CLet1 : forall Γ l c e2,
@@ -572,16 +586,28 @@ Inductive EECtxScope (Γh : nat) : nat -> Ctx -> Prop :=
   EECTX Γh ⊢ c ∷ (vl2 + Γ) ->
   EECTX Γh ⊢ (CTry3 e1 vl1 e2 vl2 c) ∷ Γ
 
+| CEScope_CSeg1 : forall Γ size type unit sign endian c,
+  EECTX Γh ⊢ c ∷ Γ ->
+  EXP Γ ⊢ size ->
+  EECTX Γh ⊢ (CSeg1 c size type unit sign endian) ∷ Γ
+
+| CEScope_CSeg2 : forall Γ val type unit sign endian c,
+  EECTX Γh ⊢ c ∷ Γ ->
+  EXP Γ ⊢ val ->
+  EECTX Γh ⊢ (CSeg2 val c type unit sign endian) ∷ Γ
+
 where
 "'EECTX' Γh ⊢ C ∷ Γ" := (EECtxScope Γh Γ C)
 .
 
-
+(** Solves the goal by inverting a contradictory hypothesis. *)
 Ltac solve_inversion :=
   match goal with
   | [ H : _ |- _ ] => solve [inv H]
   end.
 
+(** Plugging a well-scoped expression into a well-scoped context results in
+    a well-scoped expression. *)
 Lemma plug_preserves_scope_exp : forall {Γh C Γ e},
     (EECTX Γh ⊢ C ∷ Γ ->
      EXP Γh ⊢ e ->
@@ -597,58 +623,20 @@ Proof.
   * do 2 constructor. apply indexed_to_forall. all: auto.
   * do 2 constructor. apply indexed_to_forall. all: auto.
   * do 2 constructor. 2: apply indexed_to_forall. all: auto.
-  * do 2 constructor.
-    - now apply IHC.
-    - rewrite indexed_to_forall with (def := ([], ˝VNil, ˝VNil)) in H5.
-      intros. rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
-      extract_map_fun F. replace [] with (F ([], ˝VNil, ˝VNil)) at 1 by now subst F.
-      rewrite map_nth. subst F. apply H5 in H. destruct nth, p. cbn. apply H.
-    - rewrite indexed_to_forall with (def := ([], ˝VNil, ˝VNil)) in H5.
-      intros. rewrite map_nth with (d := ([], ˝VNil, ˝VNil)).
-      extract_map_fun F. replace [] with (F ([], ˝VNil, ˝VNil)) at 1 by now subst F.
-      rewrite map_nth. subst F. apply H5 in H. destruct nth, p. cbn. apply H.
-  * do 2 constructor; auto; rewrite indexed_to_forall with (def := ([], ˝VNil, ˝VNil)) in H11, H10.
-    all: intros; rewrite map_nth with (d := ([], ˝VNil, ˝VNil));
-    extract_map_fun F; replace [] with (F ([], ˝VNil, ˝VNil)) at 1 by now subst F.
-    rewrite map_nth. 2: rewrite map_nth.
-    all: subst F.
-    all: apply nth_possibilities with (def := ([], ˝VNil, ˝VNil)) in H; intuition.
-    - apply H10 in H2. destruct nth, p, nth, p. inv H. cbn. apply H2.
-    - simpl in H1. rewrite app_nth2; auto. remember (i - length l) as i'.
-      destruct i'; cbn. now apply IHC.
-      specialize (H11 i' ltac:(lia)). destruct nth, p. apply H11.
-    - rewrite app_nth1; auto. specialize (H10 i ltac:(lia)). destruct nth, p. apply H10.
-    - simpl in H1. rewrite app_nth2; auto. remember (i - length l) as i'.
-      destruct i'; cbn. auto. 
-      specialize (H11 i' ltac:(lia)). destruct nth, p. apply H11.
-  * do 2 constructor; auto; rewrite indexed_to_forall with (def := ([], ˝VNil, ˝VNil)) in H11, H10.
-    all: intros; rewrite map_nth with (d := ([], ˝VNil, ˝VNil));
-    extract_map_fun F; replace [] with (F ([], ˝VNil, ˝VNil)) at 1 by now subst F.
-    rewrite map_nth. 2: rewrite map_nth.
-    all: subst F.
-    all: apply nth_possibilities with (def := ([], ˝VNil, ˝VNil)) in H; intuition.
-    - apply H10 in H2. destruct nth, p, nth, p. inv H. cbn. apply H2.
-    - simpl in H1. rewrite app_nth2; auto. remember (i - length l) as i'.
-      destruct i'; cbn. auto.
-      specialize (H11 i' ltac:(lia)). destruct nth, p. apply H11.
-    - rewrite app_nth1; auto. specialize (H10 i ltac:(lia)). destruct nth, p. apply H10.
-    - simpl in H1. rewrite app_nth2; auto. remember (i - length l) as i'.
-      destruct i'; cbn. now apply IHC.
-      specialize (H11 i' ltac:(lia)). destruct nth, p. apply H11.
-  * do 2 constructor; auto; rewrite indexed_to_forall with (def := (0, ˝VNil)) in H6, H9.
-    2: rewrite length_app; simpl; assumption.
-    intros. do 2 rewrite map_nth with (d := (0, ˝VNil)).
-    apply nth_possibilities with (def := (0, ˝VNil)) in H; intuition.
-    - rewrite app_nth1; auto. apply H6 in H2. rewrite length_app. simpl.
-      now destruct (nth i l (0, ˝VNil)).
-    - simpl in H1. rewrite app_nth2; auto. remember (i - length l) as i'.
-      destruct i'; cbn. rewrite length_app. now apply IHC.
-      specialize (H9 i' ltac:(lia)). rewrite length_app. destruct nth. apply H9.
-  * do 2 constructor. 2: now apply IHC.
-    intros. rewrite indexed_to_forall with (def := (0, ˝VNil)) in H4. apply H4 in H.
-    do 2 rewrite map_nth with (d := (0, ˝VNil)). now destruct nth.
+  * apply scoped_case_Forall; auto.
+  * apply scoped_case_Forall; auto.
+    apply Forall_app; split; auto.
+  * apply scoped_case_Forall; auto.
+    apply Forall_app; split; auto.
+  * apply scoped_letrec_Forall; rewrite length_app; simpl.
+    - apply Forall_app; split; [exact H6|constructor; [by apply IHC|exact H9]].
+    - exact H10.
+  * apply scoped_letrec_Forall; [exact H4|by apply IHC].
+  * do 2 constructor; simpl; auto.
+  * do 2 constructor; simpl; auto.
 Qed.
 
+(** Composing well-scoped contexts results in a well-scoped context. *)
 Lemma plugc_preserves_scope_exp : forall {Γh Couter Γ Cinner Γ'},
     (EECTX Γ' ⊢ Couter ∷ Γ ->
      EECTX Γh ⊢ Cinner ∷ Γ' ->
@@ -664,285 +652,198 @@ Proof.
   inv H10; now constructor.
 Qed.
 
+(** * Contextual equivalence *)
 
-(* In CTX, we only care about syntax, thus only expressions can be considered as
-   equivalent. However, in CIU/LogRel, we have the possibility to do that for exceptions
-   too. This also can be expressed with CTX by ECall "erlang" "error" [reason;details] *)
+(** Two well-scoped expressions are contextually related, if plugging the
+    first into any closing context terminates, then plugging the second one
+    also terminates.
+
+    In CTX, we only care about syntax, thus only expressions can be
+    considered as equivalent. However, in CIU/LogRel, we have the possibility
+    to do that for exceptions too. This also can be expressed with CTX by
+    `ECall "erlang" "error" [reason;details]`. *)
 Definition CTX (Γ : nat) (e1 e2 : Exp) :=
   (EXP Γ ⊢ e1 /\ EXP Γ ⊢ e2) /\
   (forall (C : Ctx),
-      EECTX Γ ⊢ C ∷ 0 -> | [], RExp (plug C e1) | ↓ -> | [], RExp (plug C e2) | ↓).
+      EECTX Γ ⊢ C ∷ 0 -> ⟨ [], RExp (plug C e1) ⟩ ↓ -> ⟨ [], RExp (plug C e2) ⟩ ↓).
 
-Lemma IsReflexiveList : forall R' l Γ',
-  IsReflexive R' -> Forall (fun r => EXP Γ' ⊢ r) l ->
-  Forall (fun '(e0, e3) => R' Γ' e0 e3) (combine l l).
-Proof.
-  induction l; intros; constructor.
-  * apply H. inversion H0. auto.
-  * inversion H0. apply IHl; auto.
-Qed.
-
-Lemma biforall_IsReflexive :
-  forall (R : nat -> Exp -> Exp -> Prop), IsReflexive R ->
-  forall l Γ, Forall (fun e : Exp => EXP Γ ⊢ e) l -> list_biforall (R Γ) l l.
-Proof.
-  induction l; constructor; auto.
-  inv H0. now apply H. inv H0. now apply IHl.
-Qed.
-
+(** Every pre-contextual relation is included in CTX. *)
 Lemma CTX_bigger : forall R' : nat -> Exp -> Exp -> Prop,
     IsPreCtxRel R' -> forall (Γ : nat) (e1 e2 : Exp), R' Γ e1 e2 -> CTX Γ e1 e2.
 Proof.
-  intros R' HR.
-  destruct HR as [Rscope [Radequate [Rrefl [Rtrans [RFun [ RValues [RCons [RTuple [RMap  [ RCall [ RPrimOp [RApp [RCase [RLet [RSeq [RLetRec RTry ] ] ] ] ] ] ] ] ] ] ] ] ] ] ] ].
-  unfold CTX.
-  intros.
-  destruct (Rscope _ _ _ H) as [Hscope_e1 Hscope_e2].
-  intuition idtac. eapply Radequate; eauto.
-  assert (forall Γ', EECTX Γ ⊢ C ∷ Γ' -> 
-                     R' Γ' (plug C e1) (plug C e2)).
-  { clear H0 H1.
-    induction C;
-      intros;
-      inv H0;
-      cbn;
-      try solve_inversion;
-      auto.
-    - apply RFun. reflexivity.
-      1-2: eapply plug_preserves_scope_exp; eauto.
-      apply IHC; auto.
-    - inv H10; [apply RValues | apply RTuple | apply RMap | apply RPrimOp | apply RCall | apply RApp ]; auto.
-      all: try (try apply deflatten_keeps_prop; apply Forall_app; split; auto; constructor; auto).
-      all: try (eapply plug_preserves_scope_exp; eauto).
-      3: apply deflatten_keeps_biprop_match.
-      all: apply biforall_app; [now apply biforall_IsReflexive | constructor; [|now apply biforall_IsReflexive]].
-      all: now apply IHC.
-    - apply RCons; auto.
-      + eapply @plug_preserves_scope_exp with (e := e1) in H4; eauto 2.
-      + eapply @plug_preserves_scope_exp with (e := e2) in H4; eauto 2.
-    - apply RCons; auto.
-      + eapply @plug_preserves_scope_exp with (e := e1) in H5; eauto 2.
-      + eapply @plug_preserves_scope_exp with (e := e2) in H5; eauto 2.
-    - apply RCall; auto.
-      1-2: eapply plug_preserves_scope_exp; eauto.
-      apply forall_biforall_refl, Forall_forall. intros.
-      rewrite Forall_forall in H7. now apply Rrefl, H7.
-    - apply RCall; auto.
-      1-2: eapply plug_preserves_scope_exp; eauto.
-      apply forall_biforall_refl, Forall_forall. intros.
-      rewrite Forall_forall in H7. now apply Rrefl, H7.
-    - apply RApp; auto.
-      + eapply @plug_preserves_scope_exp with (e := e1) in H4; eauto 2.
-      + eapply @plug_preserves_scope_exp with (e := e2) in H4; eauto 2.
-      + apply forall_biforall_refl.
-        apply Forall_forall. rewrite Forall_forall in H5. intros. apply Rrefl. auto.
-    - apply RCase; auto.
-      + eapply @plug_preserves_scope_exp with (e := e1) in H4; eauto 2.
-      + eapply @plug_preserves_scope_exp with (e := e2) in H4; eauto 2.
-      + apply forall_biforall_refl.
-        apply Forall_forall. rewrite Forall_forall in H5. intros.
-        destruct x, p. split. 2: split. reflexivity.
-        all: apply Rrefl; now apply H5 in H0.
-    - apply RCase; auto.
-      1-2: apply Forall_app; split; auto; constructor; auto.
-      1-2: simpl; split; try eapply plug_preserves_scope_exp; eauto.
-      apply biforall_app. 2: constructor.
-      + apply forall_biforall_refl, Forall_forall. intros.
-        rewrite Forall_forall in H10. destruct x, p. split. 2: split.
-        reflexivity.
-        all: apply Rrefl; now apply H10 in H0.
-      + split; auto.
-      + apply forall_biforall_refl, Forall_forall. intros.
-        rewrite Forall_forall in H11. destruct x, p. split. 2: split.
-        reflexivity.
-        all: apply Rrefl; now apply H11 in H0.
-    - apply RCase; auto.
-      1-2: apply Forall_app; split; auto; constructor; auto.
-      1-2: simpl; split; try eapply plug_preserves_scope_exp; eauto.
-      apply biforall_app. 2: constructor.
-      + apply forall_biforall_refl, Forall_forall. intros.
-        rewrite Forall_forall in H10. destruct x, p. split. 2: split.
-        reflexivity.
-        all: apply Rrefl; now apply H10 in H0.
-      + split; auto.
-      + apply forall_biforall_refl, Forall_forall. intros.
-        rewrite Forall_forall in H11. destruct x, p. split. 2: split.
-        reflexivity.
-        all: apply Rrefl; now apply H11 in H0.
-    - apply RLet; auto.
-      + eapply @plug_preserves_scope_exp with (e := e1) in H4; eauto 2.
-      + eapply @plug_preserves_scope_exp with (e := e2) in H4; eauto 2.
-    - apply RLet; auto.
-      + eapply @plug_preserves_scope_exp with (e := e1) in H6; eauto 2.
-      + eapply @plug_preserves_scope_exp with (e := e2) in H6; eauto 2.
-    - apply RSeq; auto.
-      + eapply @plug_preserves_scope_exp with (e := e1) in H4; eauto 2.
-      + eapply @plug_preserves_scope_exp with (e := e2) in H4; eauto 2.
-    - apply RSeq; auto.
-      + eapply @plug_preserves_scope_exp with (e := e1) in H5; eauto 2.
-      + eapply @plug_preserves_scope_exp with (e := e2) in H5; eauto 2.
-    - apply RLetRec; auto.
-      + rewrite length_app. eauto.
-      + rewrite length_app. eauto.
-      + apply Forall_app. split. rewrite length_app. exact H6.
-        constructor. eapply plug_preserves_scope_exp. rewrite length_app.
-        exact H8. auto.
-        rewrite length_app. exact H9.
-      + apply Forall_app. split. rewrite length_app. exact H6.
-        constructor. eapply plug_preserves_scope_exp. rewrite length_app.
-        exact H8. auto.
-        rewrite length_app. exact H9.
-      + rewrite length_app in *. apply biforall_app. 2: constructor.
-        ** apply forall_biforall_refl, Forall_forall. intros.
-           rewrite Forall_forall in H6. destruct x. split. reflexivity.
-           apply Rrefl; now apply H6 in H0.
-        ** split; auto.
-        ** apply forall_biforall_refl, Forall_forall. intros.
-           rewrite Forall_forall in H9. destruct x. split. reflexivity.
-           apply Rrefl; now apply H9 in H0.
-      + apply Rrefl. rewrite length_app; auto.
-    - apply RLetRec; auto.
-      + eapply @plug_preserves_scope_exp with (e := e1) in H5; eauto 2.
-      + eapply @plug_preserves_scope_exp with (e := e2) in H5; eauto 2.
-      + apply forall_biforall_refl, Forall_forall. intros.
-        rewrite Forall_forall in H4. destruct x. split. reflexivity.
-        apply Rrefl; now apply H4 in H0.
-    - apply RTry; auto.
-      + eapply @plug_preserves_scope_exp with (e := e1) in H5; eauto 2.
-      + eapply @plug_preserves_scope_exp with (e := e2) in H5; eauto 2.
-    - apply RTry; auto.
-      + eapply @plug_preserves_scope_exp with (e := e1) in H8; eauto 2.
-      + eapply @plug_preserves_scope_exp with (e := e2) in H8; eauto 2.
-    - apply RTry; auto.
-      + eapply @plug_preserves_scope_exp with (e := e1) in H9; eauto 2.
-      + eapply @plug_preserves_scope_exp with (e := e2) in H9; eauto 2.
-  }
-  now apply H2.
+  intros R' HR Γ e1 e2 HR12.
+  destruct HR as (Rscope & Radequate & Rrefl & Rtrans & RFun & RValues & RCons & RTuple & RMap & RCall & RPrimOp & RApp & RCase & RLet & RSeq & RLetRec & RTry & RBin & RSeg).
+  destruct (Rscope _ _ _ HR12) as [Hscope_e1 Hscope_e2].
+  assert (Hplug : forall C Γ', EECTX Γ ⊢ C ∷ Γ' -> R' Γ' (plug C e1) (plug C e2)).
+  2: { split; [by split|]. intros C HC. apply Radequate. by apply Hplug. }
+  induction C; intros Γ' HC; inv HC; cbn; try solve_inversion; auto.
+  - apply RFun; auto; eapply plug_preserves_scope_exp; eauto.
+  - inv H8; [apply RValues | apply RTuple | apply RMap | apply RPrimOp | apply RCall | apply RApp | apply RBin ]; auto.
+    all: try (try apply deflatten_keeps_prop; apply Forall_app; split; auto; constructor; auto).
+    all: try (eapply plug_preserves_scope_exp; eauto).
+    3: apply deflatten_keeps_biprop_match.
+    all: apply biforall_app; [now apply biforall_IsReflexive | constructor; [|now apply biforall_IsReflexive]].
+    all: now apply IHC.
+  - apply RCons; auto; eapply plug_preserves_scope_exp; eauto.
+  - apply RCons; auto; eapply plug_preserves_scope_exp; eauto.
+  - apply RCall; auto; try (eapply plug_preserves_scope_exp; eauto). by apply biforall_IsReflexive.
+  - apply RCall; auto; try (eapply plug_preserves_scope_exp; eauto). by apply biforall_IsReflexive.
+  - apply RApp; auto; try (eapply plug_preserves_scope_exp; eauto). by apply biforall_IsReflexive.
+  - apply RCase; auto; try (eapply plug_preserves_scope_exp; eauto). by apply biforall_IsReflexive_case.
+  - apply RCase; auto.
+    1-2: apply Forall_app; split; auto; constructor; auto.
+    1-2: split_and!; auto; eapply plug_preserves_scope_exp; eauto.
+    apply biforall_app; [|constructor]; try by apply biforall_IsReflexive_case.
+    split_and!; [assumption|reflexivity|by apply IHC|by apply Rrefl].
+  - apply RCase; auto.
+    1-2: apply Forall_app; split; auto; constructor; auto.
+    1-2: split_and!; auto; eapply plug_preserves_scope_exp; eauto.
+    apply biforall_app; [|constructor]; try by apply biforall_IsReflexive_case.
+    split_and!; [assumption|reflexivity|by apply Rrefl|by apply IHC].
+  - apply RLet; auto; eapply plug_preserves_scope_exp; eauto.
+  - apply RLet; auto; eapply plug_preserves_scope_exp; eauto.
+  - apply RSeq; auto; eapply plug_preserves_scope_exp; eauto.
+  - apply RSeq; auto; eapply plug_preserves_scope_exp; eauto.
+  - apply RLetRec; rewrite length_app; simpl; auto.
+    1-2: apply Forall_app; split; auto; constructor; auto; eapply plug_preserves_scope_exp; eauto.
+    apply biforall_app; [|constructor]; try by apply biforall_IsReflexive_letrec.
+    split; [reflexivity|by apply IHC].
+  - apply RLetRec; auto; try (eapply plug_preserves_scope_exp; eauto). by apply biforall_IsReflexive_letrec.
+  - apply RTry; auto; eapply plug_preserves_scope_exp; eauto.
+  - apply RTry; auto; eapply plug_preserves_scope_exp; eauto.
+  - apply RTry; auto; eapply plug_preserves_scope_exp; eauto.
+  - apply RSeg; simpl; auto; eapply plug_preserves_scope_exp; eauto.
+  - apply RSeg; simpl; auto; eapply plug_preserves_scope_exp; eauto.
 Qed.
 
+(** CIU-related expressions are contextually related. *)
 Corollary CIU_implies_CTX :
   forall Γ (e1 e2 : Exp), CIU_open Γ e1 e2 -> CTX Γ e1 e2.
 Proof.
   intros. eapply CTX_bigger. apply CIU_IsPreCtxRel. assumption.
 Qed.
 
-
+(** CTX is reflexive on well-scoped expressions. *)
 Theorem CTX_refl Γ e : EXP Γ ⊢ e -> CTX Γ e e.
 Proof.
   unfold CTX. intros. split; auto.
 Qed.
 
+(** The left components of pairwise related lists satisfy every property
+    implied by the relation. *)
+Local Lemma biforall_Forall_l {A B} (P : A -> B -> Prop) (Q : A -> Prop) l1 l2 :
+  (forall x y, P x y -> Q x) -> list_biforall P l1 l2 -> Forall Q l1.
+Proof.
+  intros HPQ Hl. induction Hl; constructor; eauto.
+Qed.
+
+(** The following three theorems are the inductive steps of the
+    compatibility proofs of CTX for constructs with lists of subexpressions:
+    related elements of the lists can be replaced one by one. *)
+
+(** Parameter lists *)
 Theorem CTX_isPreCtxRel_CParams Γ tl tl' hd hds :
   EXP Γ ⊢ hd ->
   list_biforall
        (fun e1 e2 : Exp =>
         (EXP Γ ⊢ e1 /\ EXP Γ ⊢ e2) /\
         (forall C : Ctx,
-         EECTX Γ ⊢ C ∷ 0 -> | [], plug C e1 | ↓ -> | [], plug C e2 | ↓)) tl tl' ->
+         EECTX Γ ⊢ C ∷ 0 -> ⟨ [], plug C e1 ⟩ ↓ -> ⟨ [], plug C e2 ⟩ ↓)) tl tl' ->
   Forall (ExpScoped Γ) hds ->
   forall C ident, EECTX Γ ⊢ C ∷ 0 ->
   (ident = CMap ->
    exists n : nat, Datatypes.length hds + Datatypes.length tl = 1 + 2 * n) ->
    EECTXID Γ ⊢ ident ∷ Γ ->
-  | [], plug (plugc C (CParams ident hds CHole tl)) hd | ↓ ->
-  | [], plug (plugc C (CParams ident hds CHole tl')) hd | ↓.
+  ⟨ [], plug (plugc C (CParams ident hds CHole tl)) hd ⟩ ↓ ->
+  ⟨ [], plug (plugc C (CParams ident hds CHole tl')) hd ⟩ ↓.
 Proof.
-  intros H IH. revert hds hd H. induction IH; intros.
+  intros Hhd IH. revert hds hd Hhd.
+  induction IH as [|e1 e2 tl tl' [[Hcl1 Hcl2] Hrel] IH IHIH];
+    intros hds hd Hhd Hhds C ident HC Hmap Hident Hterm.
   * assumption.
-  * replace (plug (plugc C (CParams ident hds CHole (hd :: tl))) hd0) with
-            (plug (plugc C (CParams ident (hds ++ [hd0]) CHole tl)) hd) in H5.
-    2: {
-      do 2 rewrite <- plug_assoc. simpl. rewrite <- app_assoc. now simpl.
-    }
-    replace (plug (plugc C (CParams ident hds CHole (hd' :: tl'))) hd0) with
-            (plug (plugc C (CParams ident (hds ++ [hd0]) CHole tl')) hd').
-    2: {
-      do 2 rewrite <- plug_assoc. simpl. rewrite <- app_assoc. now simpl.
-    }
-    destruct H as [[Hcl1 Hcl2] IHH].
-    eapply IHIH. 6: { 
-      apply IHH. 2: eassumption.
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto.
-      * intros P; apply H3 in P; destruct P; rewrite length_app.
-        simpl. exists x. simpl in H. lia.
-      * apply Forall_app; auto.
-      * constructor.
-      * clear -IH. induction IH; constructor; intuition; auto.
-    } all: auto.
-    2: { intros P; apply H3 in P; destruct P; rewrite length_app.
-         simpl. exists x. simpl in H. lia.
-       }
-    apply Forall_app; auto.
+  * assert (Hmap' : ident = CMap -> exists n, length (hds ++ [hd]) + length tl = 1 + 2 * n).
+    { intros Hid. destruct (Hmap Hid) as [k Hk]. exists k. rewrite length_app. simpl in *. lia. }
+    replace (plug (plugc C (CParams ident hds CHole (e1 :: tl))) hd) with
+            (plug (plugc C (CParams ident (hds ++ [hd]) CHole tl)) e1) in Hterm.
+    2: { do 2 rewrite <- plug_assoc. simpl. by rewrite <- app_assoc. }
+    replace (plug (plugc C (CParams ident hds CHole (e2 :: tl'))) hd) with
+            (plug (plugc C (CParams ident (hds ++ [hd]) CHole tl')) e2).
+    2: { do 2 rewrite <- plug_assoc. simpl. by rewrite <- app_assoc. }
+    eapply IHIH; [exact Hcl2|apply Forall_app; auto|exact HC|exact Hmap'|exact Hident|].
+    apply Hrel; [|exact Hterm].
+    eapply plugc_preserves_scope_exp; [exact HC|].
+    constructor; auto.
+    - apply Forall_app; auto.
+    - constructor.
+    - eapply biforall_Forall_l; [|exact IH]. by intros ? ? [[] _].
 Qed.
 
+(** Clauses of `case` expressions *)
 Theorem CTX_isPreCtxRel_CCase Γ tl tl' pl g g' b' b e hds :
   list_biforall
         (fun '(p, g, e) '(p', g', e') =>
-         p = p' /\
-         ((EXP PatListScope p + Γ ⊢ g /\ EXP PatListScope p + Γ ⊢ g') /\
+         Forall (PatScoped Γ) p /\ p = p' /\
+         ((EXP PatListVars p + Γ ⊢ g /\ EXP PatListVars p + Γ ⊢ g') /\
           (forall C : Ctx,
-           EECTX PatListScope p + Γ ⊢ C ∷ 0 ->
-           | [], plug C g | ↓ -> | [], plug C g' | ↓)) /\
-         (EXP PatListScope p + Γ ⊢ e /\ EXP PatListScope p + Γ ⊢ e') /\
+           EECTX PatListVars p + Γ ⊢ C ∷ 0 ->
+           ⟨ [], plug C g ⟩ ↓ -> ⟨ [], plug C g' ⟩ ↓)) /\
+         (EXP PatListVars p + Γ ⊢ e /\ EXP PatListVars p + Γ ⊢ e') /\
          (forall C : Ctx,
-          EECTX PatListScope p + Γ ⊢ C ∷ 0 ->
-          | [], plug C e | ↓ -> | [], plug C e' | ↓)) tl tl' ->
+          EECTX PatListVars p + Γ ⊢ C ∷ 0 ->
+          ⟨ [], plug C e ⟩ ↓ -> ⟨ [], plug C e' ⟩ ↓)) tl tl' ->
    EXP Γ ⊢ e ->
-   EXP PatListScope pl + Γ ⊢ g ->
-   EXP PatListScope pl + Γ ⊢ b ->
-   EXP PatListScope pl + Γ ⊢ g' ->
-   EXP PatListScope pl + Γ ⊢ b' ->
+   Forall (PatScoped Γ) pl ->
+   EXP PatListVars pl + Γ ⊢ g ->
+   EXP PatListVars pl + Γ ⊢ b ->
+   EXP PatListVars pl + Γ ⊢ g' ->
+   EXP PatListVars pl + Γ ⊢ b' ->
    (forall C : Ctx,
-      EECTX PatListScope pl + Γ ⊢ C ∷ 0 ->
-      | [], plug C b | ↓ -> | [], plug C b' | ↓) ->
+      EECTX PatListVars pl + Γ ⊢ C ∷ 0 ->
+      ⟨ [], plug C b ⟩ ↓ -> ⟨ [], plug C b' ⟩ ↓) ->
    (forall C : Ctx,
-      EECTX PatListScope pl + Γ ⊢ C ∷ 0 ->
-      | [], plug C g | ↓ -> | [], plug C g' | ↓) ->
-  Forall (fun '(p, g, e) => EXP PatListScope p + Γ ⊢ g /\ EXP PatListScope p + Γ ⊢ e) hds ->
+      EECTX PatListVars pl + Γ ⊢ C ∷ 0 ->
+      ⟨ [], plug C g ⟩ ↓ -> ⟨ [], plug C g' ⟩ ↓) ->
+  Forall (fun '(p, g, e) => Forall (PatScoped Γ) p /\ EXP PatListVars p + Γ ⊢ g /\ EXP PatListVars p + Γ ⊢ e) hds ->
   forall C, EECTX Γ ⊢ C ∷ 0 ->
-  | [], plug (plugc C (CCase2 e hds pl CHole b tl)) g | ↓ ->
-  | [], plug C (° ECase e (hds ++ (pl, g', b') :: tl')) | ↓.
+  ⟨ [], plug (plugc C (CCase2 e hds pl CHole b tl)) g ⟩ ↓ ->
+  ⟨ [], plug C (° ECase e (hds ++ (pl, g', b') :: tl')) ⟩ ↓.
 Proof.
-  intros IH. revert hds g b g' b' pl. induction IH; intros.
-  * apply H5 in H8.
-    2: {
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto. constructor.
-    }
+  intros IH. revert hds g b g' b' pl.
+  induction IH as [|[[pl2 g2] b2] [[pl2' g2'] b2'] tl tl' Hhd IH IHIH];
+    intros hds g b g' b' pl He Hpl Hg Hb Hg' Hb' Hbrel Hgrel Hhds C HC Hterm.
+  * apply Hgrel in Hterm.
+    2: { eapply plugc_preserves_scope_exp; [exact HC|]. constructor; auto. constructor. }
     replace (plug (plugc C (CCase2 e hds pl CHole b [])) g') with
-            (plug (plugc C (CCase3 e hds pl g' CHole [])) b) in H8
+            (plug (plugc C (CCase3 e hds pl g' CHole [])) b) in Hterm
       by now repeat rewrite <- plug_assoc.
-    apply H4 in H8. now rewrite <- plug_assoc in H8.
-    eapply plugc_preserves_scope_exp; eauto.
-    constructor; auto. constructor.
-  * destruct hd as [p2 b2], p2 as [pl2 g2], hd' as [p2' b2'], p2' as [pl2' g2']. intuition.
-    subst.
-    apply H6 in H9.
-    2: {
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto; constructor; intuition.
-      clear -IH. induction IH; constructor; destruct hd, p, hd', p; intuition.
-    }
-    replace (plug (plugc C (CCase2 e hds pl CHole b ((pl2', g2, b2) :: tl))) g') with
-            (plug (plugc C (CCase3 e hds pl g' CHole ((pl2', g2, b2) :: tl))) b) in H9
+    apply Hbrel in Hterm.
+    2: { eapply plugc_preserves_scope_exp; [exact HC|]. constructor; auto. constructor. }
+    by rewrite <- plug_assoc in Hterm.
+  * destruct Hhd as (Hpl2 & <- & [[Hg2 Hg2'] Hgrel2] & [Hb2 Hb2'] & Hbrel2).
+    assert (Htl : Forall (fun '(p, g, e) => Forall (PatScoped Γ) p /\
+      EXP PatListVars p + Γ ⊢ g /\ EXP PatListVars p + Γ ⊢ e) ((pl2, g2, b2) :: tl)).
+    { constructor; [by split_and!|].
+      eapply biforall_Forall_l; [|exact IH].
+      by intros [[] ?] [[] ?] (? & _ & [[? _] _] & [? _] & _). }
+    apply Hgrel in Hterm.
+    2: { eapply plugc_preserves_scope_exp; [exact HC|]. constructor; auto. constructor. }
+    replace (plug (plugc C (CCase2 e hds pl CHole b ((pl2, g2, b2) :: tl))) g') with
+            (plug (plugc C (CCase3 e hds pl g' CHole ((pl2, g2, b2) :: tl))) b) in Hterm
       by now repeat rewrite <- plug_assoc.
-    apply H5 in H9.
-    2: {
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto; constructor; intuition.
-      clear -IH. induction IH; constructor; destruct hd, p, hd', p; intuition.
-    }
-    replace (plug (plugc C (CCase3 e hds pl g' CHole ((pl2', g2, b2) :: tl))) b') with
-            (plug (plugc C (CCase2 e (hds ++ [(pl, g', b')]) pl2' CHole b2 tl)) g2) in H9.
-    2: { repeat rewrite <- plug_assoc. cbn. now rewrite <- app_assoc. }
-    replace (hds ++ (pl, g', b') :: (pl2', g2', b2') :: tl') with
-            ((hds ++ [(pl, g', b')]) ++ (pl2', g2', b2') :: tl')
+    apply Hbrel in Hterm.
+    2: { eapply plugc_preserves_scope_exp; [exact HC|]. constructor; auto. constructor. }
+    replace (plug (plugc C (CCase3 e hds pl g' CHole ((pl2, g2, b2) :: tl))) b') with
+            (plug (plugc C (CCase2 e (hds ++ [(pl, g', b')]) pl2 CHole b2 tl)) g2) in Hterm.
+    2: { repeat rewrite <- plug_assoc. cbn. by rewrite <- app_assoc. }
+    replace (hds ++ (pl, g', b') :: (pl2, g2', b2') :: tl') with
+            ((hds ++ [(pl, g', b')]) ++ (pl2, g2', b2') :: tl')
       by now rewrite <- app_assoc.
-    eapply IHIH. 6: exact H14. 6: exact H13. all: eauto.
-    apply Forall_app; intuition.
+    eapply IHIH; [exact He|exact Hpl2|exact Hg2|exact Hb2|exact Hg2'|exact Hb2'
+                 |exact Hbrel2|exact Hgrel2| |exact HC|exact Hterm].
+    apply Forall_app; split; auto.
 Qed.
 
+(** Function definitions of `letrec` expressions *)
 Theorem CTX_isPreCtxRel_CLetRec Γ tl tl' n nsc b1 b2 e hds :
   list_biforall
         (fun '(v, e) '(v', e') =>
@@ -951,347 +852,181 @@ Theorem CTX_isPreCtxRel_CLetRec Γ tl tl' n nsc b1 b2 e hds :
           EXP nsc + v + Γ ⊢ e') /\
          (forall C : Ctx,
           EECTX nsc + v + Γ ⊢ C ∷ 0 ->
-          | [], plug C e | ↓ -> | [], plug C e' | ↓)) tl tl' ->
+          ⟨ [], plug C e ⟩ ↓ -> ⟨ [], plug C e' ⟩ ↓)) tl tl' ->
   nsc = length hds + S (length tl) -> (* !needed for general induction! *)
   EXP nsc + Γ ⊢ e ->
   EXP nsc + n + Γ ⊢ b1 ->
   EXP nsc + n + Γ ⊢ b2 ->
   (forall C : Ctx,
       EECTX nsc + n + Γ ⊢ C ∷ 0  ->
-      | [], plug C b1 | ↓ -> | [], plug C b2 | ↓) ->
+      ⟨ [], plug C b1 ⟩ ↓ -> ⟨ [], plug C b2 ⟩ ↓) ->
   Forall (fun '(n, e) => EXP nsc + n + Γ ⊢ e) hds ->
   forall C, EECTX Γ ⊢ C ∷ 0 ->
-  | [], plug (plugc C (CLetRec1 hds n CHole tl e)) b1 | ↓ ->
-  | [], plug C (° ELetRec (hds ++ (n, b2) :: tl') e) | ↓.
+  ⟨ [], plug (plugc C (CLetRec1 hds n CHole tl e)) b1 ⟩ ↓ ->
+  ⟨ [], plug C (° ELetRec (hds ++ (n, b2) :: tl') e) ⟩ ↓.
 Proof.
-  intros IH. revert n b1 b2 e hds. induction IH; intros.
-  * subst. apply H3 in H6. now rewrite <- plug_assoc in H6.
-    eapply plugc_preserves_scope_exp; eauto.
-    constructor; auto. constructor.
-  * subst.
-    destruct hd as [n3 b3], hd' as [n4 b4]. 
-    apply H4 in H7.
-    2: {
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto. constructor.
-      constructor.
-      - intuition.
-      - clear -IH. apply indexed_to_forall with (def := (0, ˝VNil)).
-        rewrite indexed_to_biforall with (d1 := (0, ˝VNil)) (d2 := (0, ˝VNil)) in IH.
-        intuition. intros. apply H in H1. destruct nth, nth. intuition.
-    }
-    intuition. subst.
-    replace (plug (plugc C (CLetRec1 hds n CHole ((n4, b3) :: tl) e)) b2) with
-            (plug (plugc C (CLetRec1 (hds ++ [(n,b2)]) n4 CHole tl e)) b3) in H7.
-    2: {
-      clear. do 2 rewrite <- plug_assoc. simpl. now rewrite <- app_assoc.
-    }
-    replace (hds ++ (n, b2) :: (n4, b4) :: tl') with
-            ((hds ++ [(n, b2)]) ++ (n4, b4) :: tl') by now rewrite <- app_assoc.
-    eapply IHIH; clear IHIH IH.
-    5: exact H9.
-    1: rewrite length_app; slia.
-    all: auto.
+  intros IH. revert n b1 b2 e hds.
+  induction IH as [|[n3 b3] [n4 b4] tl tl' Hhd IH IHIH];
+    intros n b1 b2 e hds Hnsc He Hb1 Hb2 Hrel Hhds C HC Hterm; subst nsc.
+  * apply Hrel in Hterm.
+    2: { eapply plugc_preserves_scope_exp; [exact HC|]. constructor; auto. constructor. }
+    by rewrite <- plug_assoc in Hterm.
+  * destruct Hhd as (<- & [Hb3 Hb4] & Hrel3).
+    apply Hrel in Hterm.
+    2: { eapply plugc_preserves_scope_exp; [exact HC|]. constructor; auto. constructor.
+         constructor; [done|].
+         eapply biforall_Forall_l; [|exact IH]. by intros [] [] (_ & [? _] & _). }
+    replace (plug (plugc C (CLetRec1 hds n CHole ((n3, b3) :: tl) e)) b2) with
+            (plug (plugc C (CLetRec1 (hds ++ [(n, b2)]) n3 CHole tl e)) b3) in Hterm.
+    2: { do 2 rewrite <- plug_assoc. simpl. by rewrite <- app_assoc. }
+    replace (hds ++ (n, b2) :: (n3, b4) :: tl') with
+            ((hds ++ [(n, b2)]) ++ (n3, b4) :: tl') by now rewrite <- app_assoc.
+    eapply IHIH; [rewrite length_app; slia|..|exact HC|exact Hterm]; auto.
     apply Forall_app; split; auto.
 Qed.
 
-Lemma CTX_IsPreCtxRel : IsPreCtxRel CTX.
+(** Contextually related expressions can be replaced in a context that is
+    composed of an outer and an inner one. *)
+Local Lemma CTX_plug : forall Γ Γ' Cin e e' C,
+  CTX Γ' e e' -> EECTX Γ' ⊢ Cin ∷ Γ -> EECTX Γ ⊢ C ∷ 0 ->
+  ⟨ [], plug C (plug Cin e) ⟩ ↓ -> ⟨ [], plug C (plug Cin e') ⟩ ↓.
 Proof.
-  unfold IsPreCtxRel.
-  intuition idtac;
-    try solve
-        [unfold CTX in H; intuition idtac
-        |inversion H; [|constructor]; apply H0].
-  * unfold Adequate.
-    intros.
-    unfold CTX in H.
-    intuition idtac.
-    - apply (H2 CHole); auto.
-      constructor.
-  * unfold IsReflexive.
-    intros.
-    unfold CTX.
-    intuition (auto using Rbar_le_refl).
-  * unfold Transitive.
-    intros.
-    unfold CTX in *.
-    intuition idtac.
-    auto.
-  * unfold CompatibleFun.
-    intros.
-    unfold CTX in *.
-    intuition auto.
-    specialize (H4 (plugc C (CFun vl' CHole))).
-    repeat rewrite <- plug_assoc in H4.
-    cbn in H4.
-    apply H4.
-    eapply plugc_preserves_scope_exp; eauto.
-    constructor. subst. constructor. now subst.
-  * unfold CompatibleValues.
-    intros. unfold CTX in *.
-    intuition auto.
-    1-2: do 2 constructor; rewrite <- indexed_to_forall; eassumption.
-    inv H1.
-    - assumption.
-    - replace (plug C (° EValues (hd :: tl))) with
-              (plug (plugc C (CParams CValues [] CHole tl)) hd) in H3
-           by now rewrite <- plug_assoc.
-      replace (plug C (° EValues (hd' :: tl'))) with
-              (plug (plugc C (CParams CValues [] CHole tl')) hd')
-           by now rewrite <- plug_assoc.
-      destruct H4 as [[Hcl1 Hcl2] D].
-      eapply CTX_isPreCtxRel_CParams in H3; eauto.
-      2: congruence.
-      2: constructor.
-      apply D in H3. assumption.
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto. congruence. 1,3: constructor.
-      now inv H0.
-  * unfold CompatibleCons. intros. unfold CTX in *. intuition.
-    replace (plug C (° ECons e1 e2)) with
-            (plug (plugc C (CCons1 CHole e2)) e1) in H10 by now rewrite <- plug_assoc.
-    apply H6 in H10.
-    2: eapply plugc_preserves_scope_exp; eauto; constructor; auto; constructor.
-    replace (plug (plugc C (CCons1 CHole e2)) e1') with
-            (plug (plugc C (CCons2 e1' CHole)) e2) in H10.
-    2: { repeat rewrite <- plug_assoc. now simpl. }
-    apply H7 in H10. now rewrite <- plug_assoc in H10.
-    eapply plugc_preserves_scope_exp; eauto; constructor; auto; constructor.
-  * unfold CompatibleTuple.
-    intros. unfold CTX in *.
-    intuition auto.
-    1-2: do 2 constructor; rewrite <- indexed_to_forall; eassumption.
-    inv H1.
-    - assumption.
-    - replace (plug C (° ETuple (hd :: tl))) with
-              (plug (plugc C (CParams CTuple [] CHole tl)) hd) in H3
-           by now rewrite <- plug_assoc.
-      replace (plug C (° ETuple (hd' :: tl'))) with
-              (plug (plugc C (CParams CTuple [] CHole tl')) hd')
-           by now rewrite <- plug_assoc.
-      destruct H4 as [[Hcl1 Hcl2] D].
-      eapply CTX_isPreCtxRel_CParams in H3; eauto.
-      2: congruence.
-      2: constructor.
-      apply D in H3. assumption.
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto. congruence. 1,3: constructor.
-      now inv H0.
-  * unfold CompatibleMap.
-    intros. unfold CTX in *.
-    intuition auto.
-    {
-      apply PBoth_left in H as H'.
-      apply PBoth_right in H. rewrite indexed_to_forall in H', H.
-      rewrite length_map in H', H.
-      do 2 constructor; intros; [apply H' in H2 | apply H in H2]; try eassumption.
-    }
-    {
-      apply PBoth_left in H0 as H0'.
-      apply PBoth_right in H0. rewrite indexed_to_forall in H0', H0.
-      rewrite length_map in H0', H0.
-      do 2 constructor; intros; [apply H0' in H2 | apply H0 in H2]; try eassumption.
-    }
-    inv H1.
-    - assumption.
-    - destruct hd, hd'. intuition.
-      replace (plug C (° EMap ((e, e0) :: tl))) with
-              (plug (plugc C (CParams CMap [] CHole (e0 :: flatten_list tl))) e) in H3.
-      2: {
-        rewrite <- plug_assoc. simpl. now rewrite flatten_deflatten.
-      }
-      replace (plug C (° EMap ((e1, e2) :: tl'))) with
-              (plug (plugc C (CParams CMap [] CHole (e2 :: flatten_list tl'))) e1).
-      2: {
-        rewrite <- plug_assoc. simpl. now rewrite flatten_deflatten.
-      }
-      eapply CTX_isPreCtxRel_CParams with (tl' := e2 :: flatten_list tl') in H3; eauto.
-      4: constructor.
-      3: { intros. simpl. rewrite length_flatten_list. exists (length tl). lia. }
-      2: {
-        constructor; auto.
-        Search list_biforall flatten_list. clear -H5.
-        induction H5; auto.
-        simpl. destruct hd, hd'. intuition.
-      }
-      apply H7 in H3. assumption.
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto.
-      1: { intros. simpl. rewrite length_flatten_list. exists (length tl'). lia. }
-      1,3: constructor.
-      constructor; auto. clear -H5. induction H5; simpl; intuition.
-      destruct hd', hd. intuition.
-  * unfold CompatibleCall.
-    intros. unfold CTX in *.
-    intuition auto.
-    1-2: do 2 constructor; auto; rewrite <- indexed_to_forall; eassumption.
-    replace (plug C (° ECall m f el)) with
-            (plug (plugc C (CCallMod CHole f el)) m) in H13 by now rewrite <- plug_assoc.
-    apply H9 in H13. 2: {
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto. constructor.
-    }
-    replace (plug (plugc C (CCallMod CHole f el)) m') with
-            (plug (plugc C (CCallFun m' CHole el)) f) in H13
-      by now do 2 rewrite <- plug_assoc.
-    apply H10 in H13.
-    2: {
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto. constructor.
-    }
-    inv H7.
-    - rewrite <- plug_assoc in H13. assumption.
-    - replace (plug (plugc C (CCallFun m' CHole (hd :: tl))) f') with
-              (plug (plugc C (CParams (CCall m' f') [] CHole tl)) hd) in H13
-           by now do 2 rewrite <- plug_assoc.
-      destruct H14 as [[Hcl1 Hcl2] D].
-      eapply CTX_isPreCtxRel_CParams in H13; eauto.
-      2: congruence.
-      2: constructor.
-      2-3: auto.
-      apply D in H13. rewrite <- plug_assoc in H13. assumption.
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto. congruence. 1,3: constructor.
-      1-2: auto.
-      now inv H6.
-  * unfold CompatiblePrimOp.
-    intros. unfold CTX in *.
-    intuition auto.
-    1-2: do 2 constructor; rewrite <- indexed_to_forall; eassumption.
-    subst. inv H2.
-    - assumption.
-    - replace (plug C (° EPrimOp f' (hd :: tl))) with
-              (plug (plugc C (CParams (CPrimOp f') [] CHole tl)) hd) in H4
-           by now rewrite <- plug_assoc.
-      destruct H as [[Hcl1 Hcl2] D].
-      eapply CTX_isPreCtxRel_CParams in H4; eauto.
-      2: congruence.
-      2: constructor.
-      apply D in H4. rewrite <- plug_assoc in H4. assumption.
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto. congruence. 1,3: constructor.
-      now inv H1.
-  * unfold CompatibleApp.
-    intros. unfold CTX in *.
-    intuition auto.
-    1-2: do 2 constructor; auto; rewrite <- indexed_to_forall; eassumption.
-    replace (plug C (° EApp e el)) with
-            (plug (plugc C (CApp1 CHole el)) e) in H8
-      by now rewrite <- plug_assoc.
-    apply H6 in H8. 2: {
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto. constructor.
-    }
-    inv H4.
-    - rewrite <- plug_assoc in H8. assumption.
-    - replace (plug (plugc C (CApp1 CHole (hd :: tl))) e') with
-              (plug (plugc C (CParams (CApp e') [] CHole tl)) hd) in H8
-           by now do 2 rewrite <- plug_assoc.
-      destruct H9 as [[Hcl1 Hcl2] H9].
-      eapply CTX_isPreCtxRel_CParams in H8; eauto.
-      2: congruence.
-      2: constructor.
-      2: auto.
-      apply H9 in H8. rewrite <- plug_assoc in H8. assumption.
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto. congruence. 1,3: constructor.
-      auto.
-      now inv H2.
-  * unfold CompatibleCase. intros. subst. unfold CTX in *. intuition.
-    (* scopes: *)
-    1-2: do 2 constructor; auto; rewrite indexed_to_forall with (def := ([], ˝VNil, ˝VNil)) in H1, H2; intros i Hlen;
-         try setoid_rewrite map_nth with (d := ([], ˝VNil, ˝VNil));
-         try setoid_rewrite (map_nth (fst ∘ fst)) with (d := ([], ˝VNil, ˝VNil));
-         try setoid_rewrite (map_nth (snd ∘ fst)) with (d := ([], ˝VNil, ˝VNil));
-         apply biforall_length in H4;
-         try apply H1 in Hlen as Hlen1; try apply H2 in Hlen as Hlen2;
-         rewrite <- H4 in H2;
-         try apply H1 in Hlen as Hlen1; try apply H2 in Hlen as Hlen2;
-         destruct nth, p; now cbn in *.
-    (* plug assoc *)
-    replace (plug C (° ECase e l)) with
-            (plug (plugc C (CCase1 CHole l)) e) in H8
-      by now rewrite <- plug_assoc.
-    apply H6 in H8.
-    2: { eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto. constructor.
-    }
-    inv H4.
-    - now rewrite <- plug_assoc in H8.
-    - destruct hd as [p b], p as [pl g], hd' as [p' b'], p' as [pl' g'].
-      intuition. subst.
-      replace (plug (plugc C (CCase1 CHole ((pl', g, b) :: tl))) e') with
-              (plug (plugc C (CCase2 e' [] pl' CHole b tl)) g) in H8
-        by now repeat rewrite <- plug_assoc.
-      eapply CTX_isPreCtxRel_CCase with (hds := []).
-      eassumption. 6-7: eassumption. all: auto.
-  * unfold CompatibleLet. intros. subst. unfold CTX in *. intuition.
-    replace (plug C (° ELet l' e1 e2)) with
-            (plug (plugc C (CLet1 l' CHole e2)) e1) in H10 by now rewrite <- plug_assoc.
-    apply H6 in H10.
-    2: eapply plugc_preserves_scope_exp; eauto; constructor; auto; constructor.
-    replace (plug (plugc C (CLet1 l' CHole e2)) e1') with
-            (plug (plugc C (CLet2 l' e1' CHole)) e2) in H10.
-    2: { repeat rewrite <- plug_assoc. now simpl. }
-    apply H7 in H10. now rewrite <- plug_assoc in H10.
-    eapply plugc_preserves_scope_exp; eauto; constructor; auto; constructor.
-  * unfold CompatibleSeq. intros. unfold CTX in *. intuition.
-    replace (plug C (° ESeq e1 e2)) with
-            (plug (plugc C (CSeq1 CHole e2)) e1) in H10 by now rewrite <- plug_assoc.
-    apply H6 in H10.
-    2: eapply plugc_preserves_scope_exp; eauto; constructor; auto; constructor.
-    replace (plug (plugc C (CSeq1 CHole e2)) e1') with
-            (plug (plugc C (CSeq2 e1' CHole)) e2) in H10.
-    2: { repeat rewrite <- plug_assoc. now simpl. }
-    apply H7 in H10. now rewrite <- plug_assoc in H10.
-    eapply plugc_preserves_scope_exp; eauto; constructor; auto; constructor.
-  * unfold CompatibleLetRec. intros. unfold CTX in *. intuition.
-    (* scopes *)
-    1-2: rewrite indexed_to_forall with (def := (0, ˝VNil)) in H1, H2; do 2 constructor; auto; intros i Hlen;
-    setoid_rewrite map_nth with (d := (0, ˝VNil));
-    try apply H1 in Hlen as Hlen1; try apply H2 in Hlen as Hlen2;
-    apply biforall_length in H3; try rewrite H3 in Hlen;
-    try apply H1 in Hlen as Hlen1; try apply H2 in Hlen as Hlen2;
-    destruct nth; now cbn in *.
-    (* plug_assoc *)
-    inv H3.
-    - replace (plug C (° ELetRec [] e)) with
-              (plug (plugc C (CLetRec2 [] CHole)) e) in H8
-        by now rewrite <- plug_assoc.
-      apply H6 in H8. now rewrite <- plug_assoc in H8.
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto. constructor.
-    - destruct hd as [n1 b1], hd' as [n2 b2].
-      intuition. subst.
-      replace (plug C (° ELetRec ((n2, b1) :: tl) e)) with
-            (plug (plugc C (CLetRec1 [] n2 CHole tl e)) b1) in H8
-        by now repeat rewrite <- plug_assoc.
-      eapply CTX_isPreCtxRel_CLetRec in H8.
-      2: eassumption. 5: { exact H13. } all: auto. simpl in H8.
-      replace (plug C (° ELetRec ((n2, b2) :: tl') e)) with
-              (plug (plugc C (CLetRec2 ((n2, b2) :: tl') CHole)) e) in H8
-        by now rewrite <- plug_assoc.
-      apply H6 in H8. now rewrite <- plug_assoc in H8.
-      eapply plugc_preserves_scope_exp; eauto.
-      constructor; auto. simpl. apply biforall_length in H10. rewrite H10. constructor.
-  * unfold CompatibleTry. intros. unfold CTX in *. intuition.
-    replace (plug C (° ETry e1 vl1 e2 vl2 e3)) with
-            (plug (plugc C (CTry1 CHole vl1 e2 vl2 e3)) e1) in H17 by now rewrite <- plug_assoc.
-    apply H11 in H17.
-    2: eapply plugc_preserves_scope_exp; eauto; constructor; auto; constructor.
-    replace (plug (plugc C (CTry1 CHole vl1 e2 vl2 e3)) e1') with
-            (plug (plugc C (CTry2 e1' vl1 CHole vl2 e3)) e2) in H17.
-    2: { repeat rewrite <- plug_assoc. now simpl. }
-    apply H12 in H17.
-    2: eapply plugc_preserves_scope_exp; eauto; constructor; auto; constructor.
-    replace (plug (plugc C (CTry2 e1' vl1 CHole vl2 e3)) e2') with
-            (plug (plugc C (CTry3 e1' vl1 e2' vl2 CHole)) e3) in H17.
-    2: { repeat rewrite <- plug_assoc. now simpl. }
-    apply H13 in H17.
-    rewrite <- plug_assoc in H17. simpl in H17. now subst.
-    eapply plugc_preserves_scope_exp; eauto; constructor; auto; constructor.
+  intros Γ Γ' Cin e e' C [_ Hrel] HCin HC Hterm.
+  rewrite plug_assoc in *. apply Hrel; [|exact Hterm].
+  by eapply plugc_preserves_scope_exp.
 Qed.
 
+(** Compatibility of CTX with parameter lists (the parameter lists of maps
+    have to be of even length). *)
+Local Lemma CTX_params : forall Γ ident el el' C,
+  (ident = CMap -> exists n, length el = 2 * n) -> EECTXID Γ ⊢ ident ∷ Γ ->
+  Forall (fun e => EXP Γ ⊢ e) el' ->
+  list_biforall (CTX Γ) el el' -> EECTX Γ ⊢ C ∷ 0 ->
+  ⟨ [], plug C (create_exp ident el) ⟩ ↓ -> ⟨ [], plug C (create_exp ident el') ⟩ ↓.
+Proof.
+  intros Γ ident el el' C Hmap Hident Hel' Hrel HC Hterm.
+  pose proof (biforall_length _ _ _ Hrel) as Hlen.
+  destruct Hrel as [|hd hd' tl tl' [[Hhd Hhd'] Hhdrel] Htl]; [exact Hterm|].
+  assert (Hmap' : forall l : list Exp, length l = length tl ->
+    ident = CMap -> exists n, length (@nil Exp) + length l = 1 + 2 * n).
+  { intros l Hl Hid. destruct (Hmap Hid) as [n Hn]. exists (n - 1). simpl in *. lia. }
+  replace (plug C (create_exp ident (hd :: tl))) with
+          (plug (plugc C (CParams ident [] CHole tl)) hd) in Hterm
+    by now rewrite <- plug_assoc.
+  replace (plug C (create_exp ident (hd' :: tl'))) with
+          (plug (plugc C (CParams ident [] CHole tl')) hd')
+    by now rewrite <- plug_assoc.
+  eapply (CTX_isPreCtxRel_CParams Γ tl tl' hd []) in Hterm;
+    [|exact Hhd|exact Htl|constructor|exact HC|by apply Hmap'|exact Hident].
+  apply Hhdrel; [|exact Hterm].
+  eapply plugc_preserves_scope_exp; [exact HC|].
+  inv Hel'. constructor; auto. constructor.
+Qed.
+
+(** CTX is pre-contextual. *)
+Lemma CTX_IsPreCtxRel : IsPreCtxRel CTX.
+Proof.
+  split_and!.
+  (* scopes *)
+  * by intros Γ e1 e2 [Hsc _].
+  (* adequacy *)
+  * intros e1 e2 [_ Hrel] Hterm. apply (Hrel CHole); [constructor|exact Hterm].
+  (* reflexivity *)
+  * intros Γ e He. by apply CTX_refl.
+  (* transitivity *)
+  * intros Γ e1 e2 e3 [[He1 _] H12] [[_ He3] H23]. split; auto.
+  (* compatibility *)
+  * intros Γ vl ? e1 e2 <- He1 He2 Hrel.
+    split; [split; by do 2 constructor|].
+    intros C HC. by apply (CTX_plug Γ (vl + Γ) (CFun vl CHole)); [|constructor; constructor|].
+  * intros Γ el el' Hel Hel' Hrel.
+    split; [split; do 2 constructor; by rewrite <- indexed_to_forall|].
+    intros C HC. by apply (CTX_params Γ CValues); [|constructor|..].
+  * intros Γ e1 e1' e2 e2' He1 He1' He2 He2' Hrel1 Hrel2.
+    split; [split; by do 2 constructor|].
+    intros C HC Hterm.
+    apply (CTX_plug Γ Γ (CCons2 e1' CHole) e2); [done|constructor; auto; constructor|done|].
+    by apply (CTX_plug Γ Γ (CCons1 CHole e2) e1); [|constructor; auto; constructor|..].
+  * intros Γ el el' Hel Hel' Hrel.
+    split; [split; do 2 constructor; by rewrite <- indexed_to_forall|].
+    intros C HC. by apply (CTX_params Γ CTuple); [|constructor|..].
+  * intros Γ l l' Hl Hl' Hrel.
+    split; [split; by apply scoped_map_Forall|].
+    intros C HC Hterm.
+    rewrite <- (flatten_deflatten l) in Hterm. rewrite <- (flatten_deflatten l').
+    apply (CTX_params Γ CMap (flatten_list l)); [|constructor| |by apply biforall_flatten|done|done].
+    - exists (length l). by rewrite length_flatten_list, Nat.mul_comm.
+    - apply flatten_keeps_prop. eapply Forall_impl; [|exact Hl']. by intros [].
+  * intros Γ m m' f f' el el' Hm Hm' Hf Hf' Hrelm Hrelf Hel Hel' Hrel.
+    split; [split; do 2 constructor; auto; by rewrite <- indexed_to_forall|].
+    intros C HC Hterm.
+    apply (CTX_params Γ (CCall m' f') el); [done|by constructor|done|done|done|].
+    apply (CTX_plug Γ Γ (CCallFun m' CHole el) f); [done|constructor; auto; constructor|done|].
+    by apply (CTX_plug Γ Γ (CCallMod CHole f el) m); [|constructor; auto; constructor|..].
+  * intros Γ f ? el el' <- Hel Hel' Hrel.
+    split; [split; do 2 constructor; by rewrite <- indexed_to_forall|].
+    intros C HC. by apply (CTX_params Γ (CPrimOp f)); [|constructor|..].
+  * intros Γ e e' el el' He He' Hel Hel' Hrele Hrel.
+    split; [split; do 2 constructor; auto; by rewrite <- indexed_to_forall|].
+    intros C HC Hterm.
+    apply (CTX_params Γ (CApp e') el); [done|by constructor|done|done|done|].
+    by apply (CTX_plug Γ Γ (CApp1 CHole el) e); [|constructor; auto; constructor|..].
+  * intros Γ e e' l l' He He' Hl Hl' Hrele Hrel.
+    split; [split; by apply scoped_case_Forall|].
+    intros C HC Hterm.
+    apply (CTX_plug Γ Γ (CCase1 CHole l) e e') in Hterm; [|done|constructor; auto; constructor|done].
+    destruct Hrel as [|[[pl g] b] [[pl' g'] b'] tl tl' Hhd Htl]; [done|].
+    destruct Hhd as (Hpl & <- & [[Hg Hg'] Hgrel] & [Hb Hb'] & Hbrel).
+    replace (plug C (plug (CCase1 CHole ((pl, g, b) :: tl)) e')) with
+            (plug (plugc C (CCase2 e' [] pl CHole b tl)) g) in Hterm
+      by now repeat rewrite <- plug_assoc.
+    eapply CTX_isPreCtxRel_CCase with (hds := []);
+      [exact Htl|exact He'|exact Hpl|exact Hg|exact Hb|exact Hg'|exact Hb'
+      |exact Hbrel|exact Hgrel|constructor|exact HC|exact Hterm].
+  * intros Γ l e1 e2 ? e1' e2' <- He1 He1' He2 He2' Hrel1 Hrel2.
+    split; [split; by do 2 constructor|].
+    intros C HC Hterm.
+    apply (CTX_plug Γ (l + Γ) (CLet2 l e1' CHole) e2); [done|constructor; auto; constructor|done|].
+    by apply (CTX_plug Γ Γ (CLet1 l CHole e2) e1); [|constructor; auto; constructor|..].
+  * intros Γ e1 e2 e1' e2' He1 He1' He2 He2' Hrel1 Hrel2.
+    split; [split; by do 2 constructor|].
+    intros C HC Hterm.
+    apply (CTX_plug Γ Γ (CSeq2 e1' CHole) e2); [done|constructor; auto; constructor|done|].
+    by apply (CTX_plug Γ Γ (CSeq1 CHole e2) e1); [|constructor; auto; constructor|..].
+  * intros Γ e l e' l' He He' Hl Hl' Hrel Hrele.
+    split; [split; by apply scoped_letrec_Forall|].
+    intros C HC Hterm.
+    pose proof (biforall_length _ _ _ Hrel) as Hlen.
+    inversion Hrel as [|[n1 b1] [n2 b2] tl tl' Hhd Htl]; subst.
+    - by apply (CTX_plug Γ (length (@nil (nat * Exp)) + Γ) (CLetRec2 [] CHole) e);
+        [|constructor; auto; constructor|..].
+    - destruct Hhd as (<- & [Hb1 Hb2] & Hbrel).
+      replace (plug C (° ELetRec ((n1, b1) :: tl) e)) with
+              (plug (plugc C (CLetRec1 [] n1 CHole tl e)) b1) in Hterm
+        by now repeat rewrite <- plug_assoc.
+      eapply (CTX_isPreCtxRel_CLetRec Γ tl tl' n1 (length ((n1, b1) :: tl)) b1 b2 e []) in Hterm;
+        [|exact Htl|reflexivity|exact He|exact Hb1|exact Hb2|exact Hbrel|constructor|exact HC].
+      simpl in Hterm. rewrite Hlen in Hrele.
+      by apply (CTX_plug Γ (length ((n1, b2) :: tl') + Γ) (CLetRec2 ((n1, b2) :: tl') CHole) e);
+        [|constructor; auto; constructor|..].
+  * intros Γ e1 vl1 e2 vl2 e3 e1' ? e2' ? e3' <- <- He1 He1' He2 He2' He3 He3' Hrel1 Hrel2 Hrel3.
+    split; [split; by do 2 constructor|].
+    intros C HC Hterm.
+    apply (CTX_plug Γ (vl2 + Γ) (CTry3 e1' vl1 e2' vl2 CHole) e3); [done|constructor; auto; constructor|done|].
+    apply (CTX_plug Γ (vl1 + Γ) (CTry2 e1' vl1 CHole vl2 e3) e2); [done|constructor; auto; constructor|done|].
+    by apply (CTX_plug Γ Γ (CTry1 CHole vl1 e2 vl2 e3) e1); [|constructor; auto; constructor|..].
+  * intros Γ el el' Hel Hel' Hrel.
+    split; [split; do 2 constructor; by rewrite <- indexed_to_forall|].
+    intros C HC. by apply (CTX_params Γ CBin); [|constructor|..].
+  * intros Γ [v s u t sg en] [v' s' u' t' sg' en'] Hv Hv' Hs Hs' Ht Hu Hsg Hen Hrelv Hrels.
+    simpl in *. subst.
+    split; [split; by do 2 constructor|].
+    intros C HC Hterm.
+    apply (CTX_plug Γ Γ (CSeg2 v' CHole t' u' sg' en') s); [done|constructor; auto; constructor|done|].
+    by apply (CTX_plug Γ Γ (CSeg1 CHole s t' u' sg' en') v); [|constructor; auto; constructor|..].
+Qed.
+
+(** CTX is the largest pre-contextual relation. *)
 Lemma CTX_IsCtxRel : IsCtxRel CTX.
 Proof.
   unfold IsCtxRel.
@@ -1301,287 +1036,216 @@ Proof.
     eapply CTX_bigger; eauto.
 Qed.
 
-Global Hint Resolve CTX_IsCtxRel : core.
-Global Hint Resolve CTX_IsPreCtxRel : core.
-Global Hint Resolve CIU_implies_CTX : core.
+#[global]
+Hint Resolve CTX_IsCtxRel : core.
+#[global]
+Hint Resolve CTX_IsPreCtxRel : core.
+#[global]
+Hint Resolve CIU_implies_CTX : core.
 
+(** There is a contextual relation. *)
 Lemma exists_CTX : exists R, IsCtxRel R.
 Proof.
   exists CTX.
   apply CTX_IsCtxRel.
 Qed.
 
-
-Lemma CIU_beta_value : forall {Γ e2 v},
-    EXP S Γ ⊢ e2 -> VAL Γ ⊢ v ->
-    (CIU_open Γ e2.[v/] (ELet 1 (˝v) e2) /\ 
-     CIU_open Γ (ELet 1 (˝v) e2) e2.[v/]).
-Proof.
-  unfold CIU_open.
-  intros.
-  unfold CIU.
-  intuition idtac.
-  1,5: constructor; apply -> subst_preserves_scope_exp; try eassumption;
-    apply -> subst_preserves_scope_exp; eauto.
-  1,3: simpl; do 3 constructor; [ constructor; apply -> subst_preserves_scope_val; eauto |
-                             apply -> subst_preserves_scope_exp; eauto ].
-  destruct H3. exists (3 + x). simpl. do 2 constructor.
-  constructor; auto.
-  simpl. rewrite subst_comp_exp, subst_extend. simpl in H2.
-  now rewrite subst_comp_exp, scons_substcomp, substcomp_id_r in H2.
-
-  destruct H3 as [x D]. simpl in D. inv D. 2: inv_result. repeat deriv.
-  simpl in *. rewrite subst_comp_exp, subst_extend in H11.
-  rewrite subst_comp_exp, scons_substcomp, substcomp_id_r. eexists. exact H11.
-Qed.
-
+(** Contextual relations are closed under substituting a value for the last
+    free variable. *)
 Lemma CTX_closed_under_substitution : forall {Γ e1 e2 v R},
     IsCtxRel R ->
     VAL Γ ⊢ v ->
     R (S Γ) e1 e2 ->
     R Γ e1.[v/] e2.[v/].
 Proof.
-  intros Γ e1 e2 v R HCtx Hscope_v HCtx_e1e2.
-  destruct HCtx as [HCtx Hbiggest].
-  destruct HCtx as [Rscope [Radequate [Rrefl [Rtrans [RFun [RValues [RCons [RTuple [RMap [RCall [RPrimOp [RApp [RCase [RLet _]]]]]]]]]]]]]].
-  destruct (Rscope _ _ _ HCtx_e1e2) as [Hscope_e1 Hscope_e2].
-  epose proof (@CIU_beta_value Γ e1 v Hscope_e1 _).
-  epose proof (@CIU_beta_value Γ e2 v Hscope_e2 _).
-  destruct H as [? _].
-  destruct H0 as [_ ?].
-  apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H.
-  apply CIU_iff_Rrel, Rrel_exp_compat_reverse in H0.
-  eapply Hbiggest in H; auto using Erel_IsPreCtxRel.
-  eapply Hbiggest in H0; auto using Erel_IsPreCtxRel.
-  eapply Rtrans in H.
-  eapply H.
-  eapply Rtrans; revgoals.
-  eapply H0.
-  apply RLet.
-  all: auto.
-Unshelve.
-  all: auto.
+  intros Γ e1 e2 v R [HR Hbiggest] Hv Hrel.
+  pose proof HR as (Rscope & _ & Rrefl & Rtrans & _ & _ & _ & _ & _ & _ & _ & _ & _ & RLet & _).
+  destruct (Rscope _ _ _ Hrel) as [He1 He2].
+  pose proof (CIU_beta_value He1 Hv) as [H1 _].
+  pose proof (CIU_beta_value He2 Hv) as [_ H2].
+  apply CIU_iff_Erel, (Hbiggest _ Erel_IsPreCtxRel) in H1, H2.
+  eapply Rtrans; [exact H1|]. eapply Rtrans; [|exact H2].
+  by apply RLet; auto.
 Qed.
 
-(* Scoping.v *)
-Lemma Valscope_lift :
-  forall Γ l, Forall (ValScoped Γ) l ->
-    Forall (ExpScoped Γ) (map VVal l).
+(** Closed clauses are scoped in `PatListVars p + 0` (a technical
+    reformulation for `scoped_case_Forall`). *)
+Local Lemma clauses_add0 : forall l,
+  Forall (fun '(pl, g, b) => Forall (PatScoped 0) pl /\ EXP PatListVars pl ⊢ g /\ EXP PatListVars pl ⊢ b) l ->
+  Forall (fun '(p, g, e) => Forall (PatScoped 0) p /\ EXP PatListVars p + 0 ⊢ g /\ EXP PatListVars p + 0 ⊢ e) l.
 Proof.
-  intros. induction H; simpl; auto.
+  intros. eapply Forall_impl; [|exact H].
+  intros [[p g] b] ?. now rewrite Nat.add_0_r.
 Qed.
 
-(* Maps.v *)
-Lemma deflatten_PBoth :
-  forall {T} P (l : list T), Forall P l ->
-    Forall (PBoth P) (deflatten_list l).
+(** The clauses used to simulate an `FCase2` frame (guard evaluation) with a
+    context are closed. *)
+Local Lemma FCase2_clauses_scoped : forall e lv ex le,
+  EXPCLOSED e -> EXPCLOSED ex ->
+  Forall (fun v => VALCLOSED v) lv ->
+  Forall (fun '(pl, g, b) => Forall (PatScoped 0) pl /\ EXP PatListVars pl ⊢ g /\ EXP PatListVars pl ⊢ b) le ->
+  Forall (fun '(p, g, e) => Forall (PatScoped 0) p /\ EXP PatListVars p + 0 ⊢ g /\ EXP PatListVars p + 0 ⊢ e)
+    [([], e, ex); ([], ˝ VLit "true"%string, ° ECase (° EValues (map VVal lv)) le)].
 Proof.
-  induction l using list_length_ind; intros.
-  destruct l; auto. inv H0. inv H4. auto.
-  simpl. constructor. 2: apply H; auto; slia.
-  now constructor.
+  intros. constructor; [|constructor; [|constructor]].
+  * split; [constructor|]. simpl. auto.
+  * split; [constructor|]. simpl. split.
+    - do 2 constructor.
+    - apply scoped_case_Forall.
+      + do 2 constructor. apply indexed_to_forall. now apply Valscope_lift.
+      + now apply clauses_add0 in H2.
 Qed.
 
-
-(* NOTE: this is not going to work:
-
-Lemma EECTX_loosen_scope :
-  forall C Γ Δ, EECTX Γ ⊢ C ∷ Δ ->
-    forall Γ', EECTX Γ - Γ' ⊢ C ∷ Δ - Γ'.
+(** The clauses used to simulate an `FCase2` frame with contextually related
+    guards are contextually related. *)
+Local Lemma FCase2_clauses_CTX : forall e1 e2 lv ex le,
+  EXPCLOSED ex ->
+  Forall (fun v => VALCLOSED v) lv ->
+  Forall (fun '(pl, g, b) => Forall (PatScoped 0) pl /\ EXP PatListVars pl ⊢ g /\ EXP PatListVars pl ⊢ b) le ->
+  CTX 0 e1 e2 ->
+  list_biforall
+    (fun '(p, g, e) '(p', g', e') =>
+       Forall (PatScoped 0) p /\ p = p' /\ CTX (PatListVars p + 0) g g' /\ CTX (PatListVars p + 0) e e')
+    [([], e1, ex); ([], ˝ VLit "true"%string, ° ECase (° EValues (map VVal lv)) le)]
+    [([], e2, ex); ([], ˝ VLit "true"%string, ° ECase (° EValues (map VVal lv)) le)].
 Proof.
-  intros C Γ Δ H. induction H; intros; try constructor; auto.
-  2: {
-  try eapply loosen_scope_exp; try eassumption; try lia.
-Abort.
+  intros e1 e2 lv ex le Hex Hlv Hle H.
+  pose proof (FCase2_clauses_scoped e1 lv ex le (proj1 (proj1 H)) Hex Hlv Hle) as Hs.
+  inversion Hs as [|? ? Hc1 Hrest]; subst.
+  inversion Hrest as [|? ? Hc2 _]; subst.
+  simpl in Hc1, Hc2. destruct Hc1 as [_ [_ Hex']]. destruct Hc2 as [_ [Hc2a Hc2b]].
+  constructor.
+  * split; [constructor|]. split; [reflexivity|]. split.
+    - exact H.
+    - now apply CTX_refl.
+  * constructor; [|constructor].
+    split; [constructor|]. split; [reflexivity|]. split; now apply CTX_refl.
+Qed.
 
-Lemma CTX_loosen_scope :
-  forall Γ e1 e2, CTX Γ e1 e2 ->
-    forall Γ', Γ' >= Γ -> CTX Γ' e1 e2.
+(** Plugging CTX-related closed expressions into a closed, well-formed frame
+    yields CTX-related expressions. *)
+Lemma CTX_plug_f : forall F e1 e2,
+  FCLOSED F -> FrameWf F -> CTX 0 e1 e2 -> CTX 0 (plug_f F e1) (plug_f F e2).
 Proof.
-  intros. destruct H as [[Hcl1 Hcl2] H]. split. split.
-  1-2: eapply loosen_scope_exp; eassumption.
-  intros; apply H; auto.
-Abort. *)
+  intros F e1 e2 HF HFwf Hrel.
+  pose proof Hrel as [[He1 He2] _].
+  destruct F; inv HF; simpl; try (apply CTX_IsPreCtxRel; auto; fail).
+  (* FCons1 *)
+  * apply CTX_IsPreCtxRel; auto. by apply CTX_refl.
+  (* FCons2 *)
+  * apply CTX_IsPreCtxRel; auto. by apply CTX_refl; constructor.
+  (* FParams *)
+  * assert (Hsc : forall e, EXPCLOSED e ->
+      Forall (fun e => EXPCLOSED e) (map VVal vl ++ e :: el)).
+    { intros e He. apply Forall_app; split; [by apply Valscope_lift|by constructor]. }
+    assert (Hl : list_biforall (CTX 0) (map VVal vl ++ e1 :: el) (map VVal vl ++ e2 :: el)).
+    { apply biforall_app; [|constructor; [exact Hrel|]]; apply biforall_IsReflexive;
+        try exact CTX_refl; [by apply Valscope_lift|exact H4]. }
+    destruct ident; inv H2; simpl; apply CTX_IsPreCtxRel; auto.
+    1-2: by apply deflatten_PBoth, Hsc.
+    1: by apply deflatten_keeps_biprop_match.
+    all: by apply CTX_refl; constructor.
+  (* FApp1 *)
+  * apply CTX_IsPreCtxRel; auto. apply biforall_IsReflexive; [exact CTX_refl|exact H0].
+  (* FCallMod *)
+  * apply CTX_IsPreCtxRel; auto.
+    1: by apply CTX_refl.
+    apply biforall_IsReflexive; [exact CTX_refl|exact H2].
+  (* FCallFun *)
+  * apply CTX_IsPreCtxRel; auto.
+    1: by apply CTX_refl; constructor.
+    apply biforall_IsReflexive; [exact CTX_refl|exact H2].
+  (* FCase1 *)
+  * apply CTX_IsPreCtxRel; auto.
+    1-2: by apply clauses_add0.
+    apply biforall_IsReflexive_case; [exact CTX_refl|]. by apply clauses_add0.
+  (* FCase2 *)
+  * apply CTX_IsPreCtxRel; auto.
+    1-2: by do 2 constructor; intros; simpl in *; lia.
+    1-2: by apply FCase2_clauses_scoped.
+    1: by apply CTX_refl; do 2 constructor; intros; simpl in *; lia.
+    by apply FCase2_clauses_CTX.
+  (* FLet *)
+  * apply CTX_IsPreCtxRel; rewrite ?Nat.add_0_r; auto. by apply CTX_refl.
+  (* FSeq *)
+  * apply CTX_IsPreCtxRel; auto. by apply CTX_refl.
+  (* FTry *)
+  * apply CTX_IsPreCtxRel; rewrite ?Nat.add_0_r; auto.
+    1-2: by apply CTX_refl.
+  (* FSeg1 *)
+  * apply CTX_IsPreCtxRel; auto. by apply CTX_refl.
+  (* FSeg2 *)
+  * apply CTX_IsPreCtxRel; auto.
+    1-2: by constructor.
+    by apply CTX_refl; constructor.
+Qed.
 
+(** CIU equivalence is contextual, i.e., it coincides with CTX. *)
 Theorem CIU_IsCtxRel : IsCtxRel CIU_open.
 Proof.
-  destruct exists_CTX as [R' HR'].
-  eapply bigger_implies_IsCtxRel. 2: eauto using CIU_IsPreCtxRel. apply CTX_IsCtxRel.
-  induction Γ; revgoals.
-  - unfold CIU_open.
-    intros.
-    pose proof (H0 0 ltac:(lia)). break_match_hyp. 2: inversion H1.
-    simpl.
-    replace e1.[ξ] with e1.[v/].[ξ ∘ (fun n => n + 1)]; revgoals.
-    {
-      rewrite subst_comp_exp. rewrite scons_substcomp_core.
-      rewrite (vclosed_ignores_sub v); auto.
-      rewrite <- substcomp_scons, idsubst_up, substcomp_id_r.
-      now rewrite subst_ren_scons.
-    }
-    replace e2.[ξ] with e2.[v/].[ξ ∘ (fun n => n + 1)]; revgoals.
-    {
-      rewrite subst_comp_exp. rewrite scons_substcomp_core.
-      rewrite (vclosed_ignores_sub v); auto.
-      rewrite <- substcomp_scons, idsubst_up, substcomp_id_r.
-      now rewrite subst_ren_scons.
-    }
-    simpl. apply IHΓ. 2: unfold subscoped; intros; apply H0; lia.
-    apply CTX_closed_under_substitution; auto; revgoals.
-    + eapply loosen_scope_val. 2: eassumption. lia.
-  - unfold CIU_open.
-    intros.
-    unfold CIU.
-    intuition idtac.
-    + constructor. apply -> subst_preserves_scope_exp; eauto. destruct HR'.
-      eapply H.
-    + constructor. apply -> subst_preserves_scope_exp; eauto 3.
-      eapply H.
-    + simpl in *. replace e1.[ξ] with e1 in H2; revgoals.
-      { replace ξ with (upn 0 ξ) by auto.
-        rewrite escoped_ignores_sub; auto. destruct HR'.
-        eapply H.
-      }
-      replace e2.[ξ] with e2; revgoals.
-      { replace ξ with (upn 0 ξ) by auto.
-        rewrite escoped_ignores_sub; auto. destruct HR'.
-        eapply H.
-      }
-      clear H0.
-      generalize dependent e2. generalize dependent e1. generalize dependent F.
-      induction F; intros.
-      * destruct HR'. destruct H, H. apply (H5 CHole); auto. constructor.
-      * inversion H3. inversion H4. subst.
-        assert (EXPCLOSED e1) as EC1 by apply H.
-        assert (EXPCLOSED e2) as EC2 by apply H.
-        apply put_back_term in H2; auto.
-        destruct H2. apply put_back_rev_term; auto.
-        eapply IHF; auto. exists x. exact H0.
-        destruct HR'. inversion H.
-        destruct a; inversion H5; subst.
-        -- simpl. apply CTX_IsPreCtxRel; auto. now apply CTX_refl.
-        -- simpl. apply CTX_IsPreCtxRel; auto. apply CTX_refl.
-           scope_solver.
-        -- simpl. destruct ident; simpl; apply CTX_IsPreCtxRel; auto; destruct_scopes.
-           all: try apply deflatten_PBoth.
-           all: try (apply Forall_app; split; try constructor); auto.
-           all: try now apply Valscope_lift.
-           all: try apply CTX_refl;
-             repeat match goal with
-             | [ H : ICLOSED _ |- _ ] => inv H
-             end; auto.
-           3: apply deflatten_keeps_biprop_match.
-           all: apply biforall_app; [ apply biforall_IsReflexive | constructor; [| apply biforall_IsReflexive]]; auto; try now apply Valscope_lift.
-           all: intros ???; now apply CTX_refl.
-        -- simpl. apply CTX_IsPreCtxRel; auto.
-           apply forall_biforall_refl. apply Forall_forall. intros. apply CTX_refl.
-           inversion H5. rewrite Forall_forall in H14.
-           now apply H14.
-        -- simpl. apply CTX_IsPreCtxRel; auto.
-           now apply CTX_refl.
-           apply forall_biforall_refl. apply Forall_forall.
-           intros. apply CTX_refl.
-           inversion H5. rewrite Forall_forall in H17.
-           now apply H17.
-        -- simpl. apply CTX_IsPreCtxRel; auto.
-           apply CTX_refl; now constructor.
-           apply forall_biforall_refl. apply Forall_forall.
-           intros. apply CTX_refl.
-           inversion H5. rewrite Forall_forall in H17.
-           now apply H17.
-        -- simpl. apply CTX_IsPreCtxRel; auto.
-           1-2: clear -H12; induction H12; constructor; auto; destruct x, p;
-                now rewrite Nat.add_0_r.
-            clear -H12. induction l; constructor.
-            {
-              destruct a, p. split; auto.
-              split; apply CTX_refl; rewrite Nat.add_0_r.
-              all: now inv H12.
-            }
-            {
-              apply IHl; intros; now inv H12.
-            }
-        -- simpl. destruct_scopes. apply CTX_IsPreCtxRel; auto.
-           5: apply CTX_refl.
-           1-2,5: scope_solver.
-           1-2: do 2 constructor; simpl; auto.
-           1-2: split; do 2 constructor.
-           1,4: do 2 constructor; now apply indexed_to_forall, Valscope_lift.
-           1-4: intros; repeat rewrite Nat.add_0_r.
-           1-4: rewrite indexed_to_forall with (def := ([], ˝VNil, ˝VNil)) in H22;
-              rewrite map_nth with (d := ([], ˝VNil, ˝VNil));
-              setoid_rewrite (map_nth (fst ∘ fst)) with (d := ([], ˝VNil, ˝VNil));
-              specialize (H22 i H3);
-              destruct nth, p; cbn in *; now apply H22.
-           constructor. split; auto. split; simpl; auto.
-           now apply CTX_refl. constructor; auto.
-           split; auto. split; simpl; apply CTX_refl; auto.
-           1: {
-             (* NOTE: scope_solver does not terminate here *)
-             do 2 constructor; auto.
-             2-3: intros; rewrite Nat.add_0_r.
-             2-3: rewrite indexed_to_forall with (def := ([], ˝VNil, ˝VNil)) in H22;
-              rewrite map_nth with (d := ([], ˝VNil, ˝VNil));
-              setoid_rewrite (map_nth (fst ∘ fst)) with (d := ([], ˝VNil, ˝VNil));
-              specialize (H22 i H3);
-              destruct nth, p; cbn in *; now apply H22.
-             do 2 constructor. apply indexed_to_forall.
-             now apply Valscope_lift.
-           }
-           (* do 2 constructor.
-           1: do 2 constructor; now apply indexed_to_forall, Valscope_lift.
-           1-2: intros; rewrite Nat.add_0_r; try apply H20; now try apply H21. *)
-        -- simpl. apply CTX_IsPreCtxRel; auto.
-           all: rewrite Nat.add_0_r; auto. all: now apply CTX_refl.
-        -- simpl. apply CTX_IsPreCtxRel; auto. now apply CTX_refl.
-        -- simpl. apply CTX_IsPreCtxRel; auto.
-           all: rewrite Nat.add_0_r; auto. all: now apply CTX_refl.
+  eapply bigger_implies_IsCtxRel; [apply CTX_IsCtxRel|apply CIU_IsPreCtxRel|].
+  intros Γ. induction Γ as [|Γ IH]; intros e1 e2 Hrel ξ Hξ.
+  (* closed expressions: induction on the frame stack *)
+  * pose proof Hrel as [[He1 He2] _].
+    simpl. rewrite !closed_ignores_sub by assumption.
+    split_and!; [by constructor..|].
+    intros F [HF HFwf] Hterm. clear Hξ He1 He2.
+    revert e1 e2 Hrel Hterm.
+    induction F as [|F Fs IHF]; intros e1 e2 Hrel Hterm.
+    - by apply (proj2 Hrel CHole); [constructor|].
+    - inv HF. inv HFwf.
+      apply put_back_term in Hterm; [|assumption]. apply put_back_rev_term; [assumption|].
+      eapply IHF; [assumption|assumption|by apply CTX_plug_f|exact Hterm].
+  (* open expressions: substitute the last variable, then use the IH *)
+  * pose proof (Hξ 0 ltac:(lia)) as Hξ0. destruct (ξ 0) as [v|] eqn:Hv; [|lia].
+    assert (Hsplit : forall e, e.[ξ] = e.[v/].[ξ ∘ (fun n => n + 1)]).
+    { intros e. rewrite subst_comp_exp, scons_substcomp_core, (closed_ignores_sub_val v) by assumption.
+      rewrite <- substcomp_scons, idsubst_up, substcomp_id_r. by rewrite subst_ren_scons. }
+    simpl. rewrite !Hsplit. apply IH.
+    - apply CTX_closed_under_substitution; [exact CTX_IsCtxRel| |exact Hrel].
+      eapply loosen_scope_val; [|exact Hξ0]. lia.
+    - intros n Hn. apply Hξ. lia.
 Qed.
 
+(** The logical relation is contextual. *)
 Theorem Erel_IsCtxRel : IsCtxRel Erel_open.
 Proof.
-  unfold IsCtxRel.
-  split.
-  apply Erel_IsPreCtxRel.
-  intros.
-  apply Rrel_exp_compat_reverse, CIU_iff_Rrel.
-  pose proof CIU_IsCtxRel.
-  unfold IsCtxRel in H1.
-  destruct H1.
-  eapply H2. 2: exact H0. assumption.
+  split; [exact Erel_IsPreCtxRel|].
+  intros R HR Γ e1 e2 Hrel. apply CIU_iff_Erel. by eapply CIU_IsCtxRel.
 Qed.
 
+(** Contextually related expressions are CIU-related. *)
 Corollary CTX_implies_CIU :
   forall e1 e2 Γ, CTX Γ e1 e2 -> CIU_open Γ e1 e2.
 Proof.
-  intros. eapply CIU_IsCtxRel. 2: exact H. auto.
+  intros e1 e2 Γ Hrel. by eapply CIU_IsCtxRel.
 Qed.
 
-Global Hint Resolve CTX_implies_CIU : core.
+#[global]
+Hint Resolve CTX_implies_CIU : core.
 
+(** CTX and CIU coincide. *)
 Corollary CIU_iff_CTX :
   forall e1 e2 Γ, CTX Γ e1 e2 <-> CIU_open Γ e1 e2.
 Proof.
   intros. split; auto.
 Qed.
 
+(** CTX and the logical relation of redexes coincide on expressions. *)
 Corollary Rrel_iff_CTX :
   forall e1 e2 Γ, CTX Γ e1 e2 <-> Rrel_open Γ e1 e2.
 Proof.
-  intros. split; intros.
-  * apply CIU_iff_Rrel. auto.
-  * apply CIU_iff_Rrel in H. auto.
+  intros e1 e2 Γ. by rewrite CIU_iff_CTX, CIU_iff_Rrel.
 Qed.
 
+(** CTX and the logical relation of expressions coincide. *)
 Corollary Erel_iff_CTX :
   forall e1 e2 Γ, CTX Γ e1 e2 <-> Erel_open Γ e1 e2.
 Proof.
-  intros. split; intros.
-  * apply Rrel_exp_compat_reverse, CIU_iff_Rrel. auto.
-  * apply Rrel_exp_compat in H. apply CIU_iff_Rrel in H. auto.
+  intros e1 e2 Γ. by rewrite CIU_iff_CTX, CIU_iff_Erel.
 Qed.
 
-
+(** All contextual relations coincide. *)
 Lemma Largest_CTX_is_unique :
   forall R1 R2, IsCtxRel R1 -> IsCtxRel R2 ->
     forall Γ e1 e2, R1 Γ e1 e2 <-> R2 Γ e1 e2.
@@ -1590,4 +1254,48 @@ Proof.
   specialize (H0 _ H1).
   specialize (H2 _ H).
   split; firstorder.
+Qed.
+
+(** Restricting an expression relation to values. *)
+Definition Erel_to_Vrel (R : nat -> Exp -> Exp -> Prop)
+  : nat -> Val -> Val -> Prop :=
+fun n v1 v2 => R n (˝v1) (˝v2).
+
+(** General version of [CompatibleCase]: patterns (more precisely, the sizes
+    of binary patterns) are only related, not equal. *)
+Definition CompatibleCaseGen (R : nat -> Exp -> Exp -> Prop) :=
+  forall Γ e e' l l',
+    EXP Γ ⊢ e ->
+    EXP Γ ⊢ e' ->
+    Forall (fun '(p, g, e) =>
+      Forall (PatScoped Γ) p /\ EXP PatListVars p + Γ ⊢ g /\ EXP PatListVars p + Γ ⊢ e) l ->
+    Forall (fun '(p, g, e) =>
+      Forall (PatScoped Γ) p /\ EXP PatListVars p + Γ ⊢ g /\ EXP PatListVars p + Γ ⊢ e) l' ->
+    R Γ e e' ->
+    list_biforall (
+      fun '(p, g, e) '(p', g', e') =>
+        list_biforall (Prel_rec (Erel_to_Vrel R) Γ) p p' /\
+        R (PatListVars p + Γ) g g' /\
+        R (PatListVars p + Γ) e e'
+    ) l l' ->
+    R Γ (ECase e l) (ECase e' l').
+
+(** CTX is compatible with `case` expressions with related patterns. *)
+Theorem CTX_CompatibleCaseGen : CompatibleCaseGen CTX.
+Proof.
+  intros Γ e e' l l' He He' Hl Hl' Hee Hbi.
+  apply Erel_iff_CTX.
+  apply Erel_Case_compat.
+  * now apply Erel_iff_CTX.
+  * eapply biforall_impl; [|exact Hbi].
+    intros [[p g] b] [[p' g'] b'] (Hp & Hg & Hb).
+    split; [|split].
+    - eapply biforall_impl; [|exact Hp].
+      intros q q' Hq. unfold Prel_open, Prel. intros n ξ₁ ξ₂ Hgr.
+      eapply Prel_rec_subst; [exact Hq|].
+      intros a b0 Hab. unfold Erel_to_Vrel in Hab.
+      apply Erel_iff_CTX in Hab.
+      eapply (Erel_open_Vrel_open _ _ _ Hab); eassumption.
+    - now apply Erel_iff_CTX.
+    - now apply Erel_iff_CTX.
 Qed.

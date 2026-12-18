@@ -2,6 +2,12 @@ open Utils
 type __ = Obj.t
 let __ = let rec f _ = Obj.repr f in Obj.repr f
 
+(** val negb : bool -> bool **)
+
+let negb = function
+| true -> false
+| false -> true
+
 (** val option_map : ('a1 -> 'a2) -> 'a1 option -> 'a2 option **)
 
 let option_map f = function
@@ -127,6 +133,10 @@ module Coq__1 = struct
 end
 include Coq__1
 
+(** val sub : int -> int -> int **)
+
+let rec sub = fun n m -> Stdlib.max 0 (n-m)
+
 (** val compose : ('a2 -> 'a3) -> ('a1 -> 'a2) -> 'a1 -> 'a3 **)
 
 let compose g f x =
@@ -233,6 +243,16 @@ module Pos =
       (fun p -> (fun p->1+2*p) ((fun p->2*p) p))
       (fun p -> (fun p->1+2*p) (pred_double p))
       (fun _ -> 1)
+      x
+
+  (** val pred_N : int -> int **)
+
+  let pred_N x =
+    (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+      (fun p -> ((fun p->2*p) p))
+      (fun p -> (pred_double p))
+      (fun _ -> 0)
       x
 
   type mask =
@@ -414,6 +434,134 @@ module Pos =
         q)
       p
 
+  (** val coq_Nsucc_double : int -> int **)
+
+  let coq_Nsucc_double x =
+    (fun f0 fp n -> if n=0 then f0 () else fp n)
+      (fun _ -> 1)
+      (fun p -> ((fun p->1+2*p) p))
+      x
+
+  (** val coq_Ndouble : int -> int **)
+
+  let coq_Ndouble n0 =
+    (fun f0 fp n -> if n=0 then f0 () else fp n)
+      (fun _ -> 0)
+      (fun p -> ((fun p->2*p) p))
+      n0
+
+  (** val coq_lor : int -> int -> int **)
+
+  let rec coq_lor p q =
+    (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+      (fun p0 ->
+      (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+        (fun q0 -> (fun p->1+2*p) (coq_lor p0 q0))
+        (fun q0 -> (fun p->1+2*p) (coq_lor p0 q0))
+        (fun _ -> p)
+        q)
+      (fun p0 ->
+      (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+        (fun q0 -> (fun p->1+2*p) (coq_lor p0 q0))
+        (fun q0 -> (fun p->2*p) (coq_lor p0 q0))
+        (fun _ -> (fun p->1+2*p) p0)
+        q)
+      (fun _ ->
+      (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+        (fun _ -> q)
+        (fun q0 -> (fun p->1+2*p) q0)
+        (fun _ -> q)
+        q)
+      p
+
+  (** val coq_land : int -> int -> int **)
+
+  let rec coq_land p q =
+    (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+      (fun p0 ->
+      (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+        (fun q0 -> coq_Nsucc_double (coq_land p0 q0))
+        (fun q0 -> coq_Ndouble (coq_land p0 q0))
+        (fun _ -> 1)
+        q)
+      (fun p0 ->
+      (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+        (fun q0 -> coq_Ndouble (coq_land p0 q0))
+        (fun q0 -> coq_Ndouble (coq_land p0 q0))
+        (fun _ -> 0)
+        q)
+      (fun _ ->
+      (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+        (fun _ -> 1)
+        (fun _ -> 0)
+        (fun _ -> 1)
+        q)
+      p
+
+  (** val ldiff : int -> int -> int **)
+
+  let rec ldiff p q =
+    (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+      (fun p0 ->
+      (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+        (fun q0 -> coq_Ndouble (ldiff p0 q0))
+        (fun q0 -> coq_Nsucc_double (ldiff p0 q0))
+        (fun _ -> ((fun p->2*p) p0))
+        q)
+      (fun p0 ->
+      (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+        (fun q0 -> coq_Ndouble (ldiff p0 q0))
+        (fun q0 -> coq_Ndouble (ldiff p0 q0))
+        (fun _ -> p)
+        q)
+      (fun _ ->
+      (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+        (fun _ -> 0)
+        (fun _ -> 1)
+        (fun _ -> 0)
+        q)
+      p
+
+  (** val coq_lxor : int -> int -> int **)
+
+  let rec coq_lxor p q =
+    (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+      (fun p0 ->
+      (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+        (fun q0 -> coq_Ndouble (coq_lxor p0 q0))
+        (fun q0 -> coq_Nsucc_double (coq_lxor p0 q0))
+        (fun _ -> ((fun p->2*p) p0))
+        q)
+      (fun p0 ->
+      (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+        (fun q0 -> coq_Nsucc_double (coq_lxor p0 q0))
+        (fun q0 -> coq_Ndouble (coq_lxor p0 q0))
+        (fun _ -> ((fun p->1+2*p) p0))
+        q)
+      (fun _ ->
+      (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+        (fun q0 -> ((fun p->2*p) q0))
+        (fun q0 -> ((fun p->1+2*p) q0))
+        (fun _ -> 0)
+        q)
+      p
+
   (** val iter_op : ('a1 -> 'a1 -> 'a1) -> int -> 'a1 -> 'a1 **)
 
   let rec iter_op op p a =
@@ -486,6 +634,16 @@ module Coq_Pos =
 
   let rec mul = ( * )
 
+  (** val iter : ('a1 -> 'a1) -> 'a1 -> int -> 'a1 **)
+
+  let rec iter f x n0 =
+    (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+      (fun n' -> f (iter f (iter f x n') n'))
+      (fun n' -> iter f (iter f x n') n')
+      (fun _ -> f x)
+      n0
+
   (** val iter_op : ('a1 -> 'a1 -> 'a1) -> int -> 'a1 -> 'a1 **)
 
   let rec iter_op op p a =
@@ -504,6 +662,16 @@ module Coq_Pos =
   (** val pred : int -> int **)
 
   let pred = fun n -> Stdlib.max 1 (n-1)
+
+  (** val size : int -> int **)
+
+  let rec size p =
+    (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+      (fun p0 -> (Stdlib.Int.succ) (size p0))
+      (fun p0 -> (Stdlib.Int.succ) (size p0))
+      (fun _ -> 1)
+      p
 
   (** val to_little_uint : int -> uint **)
 
@@ -565,6 +733,14 @@ module N =
     (fun f0 fp n -> if n=0 then f0 () else fp n)
       (fun _ -> 0)
       (fun p -> ((fun p->2*p) p))
+      n0
+
+  (** val succ_pos : int -> int **)
+
+  let succ_pos n0 =
+    (fun f0 fp n -> if n=0 then f0 () else fp n)
+      (fun _ -> 1)
+      (fun p -> Pos.succ p)
       n0
 
   (** val sub : int -> int -> int **)
@@ -629,13 +805,114 @@ module N =
           p)
         b)
       a
+
+  (** val coq_lor : int -> int -> int **)
+
+  let coq_lor n0 m =
+    (fun f0 fp n -> if n=0 then f0 () else fp n)
+      (fun _ -> m)
+      (fun p ->
+      (fun f0 fp n -> if n=0 then f0 () else fp n)
+        (fun _ -> n0)
+        (fun q -> (Pos.coq_lor p q))
+        m)
+      n0
+
+  (** val coq_land : int -> int -> int **)
+
+  let coq_land n0 m =
+    (fun f0 fp n -> if n=0 then f0 () else fp n)
+      (fun _ -> 0)
+      (fun p ->
+      (fun f0 fp n -> if n=0 then f0 () else fp n)
+        (fun _ -> 0)
+        (fun q -> Pos.coq_land p q)
+        m)
+      n0
+
+  (** val ldiff : int -> int -> int **)
+
+  let ldiff n0 m =
+    (fun f0 fp n -> if n=0 then f0 () else fp n)
+      (fun _ -> 0)
+      (fun p ->
+      (fun f0 fp n -> if n=0 then f0 () else fp n)
+        (fun _ -> n0)
+        (fun q -> Pos.ldiff p q)
+        m)
+      n0
+
+  (** val coq_lxor : int -> int -> int **)
+
+  let coq_lxor n0 m =
+    (fun f0 fp n -> if n=0 then f0 () else fp n)
+      (fun _ -> m)
+      (fun p ->
+      (fun f0 fp n -> if n=0 then f0 () else fp n)
+        (fun _ -> n0)
+        (fun q -> Pos.coq_lxor p q)
+        m)
+      n0
  end
 
 module Coq_N =
  struct
+  (** val succ_double : int -> int **)
+
+  let succ_double x =
+    (fun f0 fp n -> if n=0 then f0 () else fp n)
+      (fun _ -> 1)
+      (fun p -> ((fun p->1+2*p) p))
+      x
+
+  (** val double : int -> int **)
+
+  let double n0 =
+    (fun f0 fp n -> if n=0 then f0 () else fp n)
+      (fun _ -> 0)
+      (fun p -> ((fun p->2*p) p))
+      n0
+
+  (** val sub : int -> int -> int **)
+
+  let sub = fun n m -> Stdlib.Int.max 0 (n-m)
+
   (** val compare : int -> int -> comparison **)
 
   let compare = fun x y -> if x=y then Eq else if x<y then Lt else Gt
+
+  (** val leb : int -> int -> bool **)
+
+  let leb x y =
+    match compare x y with
+    | Gt -> false
+    | _ -> true
+
+  (** val pos_div_eucl : int -> int -> int * int **)
+
+  let rec pos_div_eucl a b =
+    (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+      (fun a' ->
+      let (q, r) = pos_div_eucl a' b in
+      let r' = succ_double r in
+      if leb b r' then ((succ_double q), (sub r' b)) else ((double q), r'))
+      (fun a' ->
+      let (q, r) = pos_div_eucl a' b in
+      let r' = double r in
+      if leb b r' then ((succ_double q), (sub r' b)) else ((double q), r'))
+      (fun _ ->
+      (fun f0 fp n -> if n=0 then f0 () else fp n)
+        (fun _ -> (0, 1))
+        (fun p ->
+        (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+          (fun _ -> (0, 1))
+          (fun _ -> (0, 1))
+          (fun _ -> (1, 0))
+          p)
+        b)
+      a
 
   (** val add : int -> int -> int **)
 
@@ -644,6 +921,53 @@ module Coq_N =
   (** val mul : int -> int -> int **)
 
   let mul = ( * )
+
+  (** val eqb : int -> int -> bool **)
+
+  let eqb n0 m =
+    (fun f0 fp n -> if n=0 then f0 () else fp n)
+      (fun _ ->
+      (fun f0 fp n -> if n=0 then f0 () else fp n)
+        (fun _ -> true)
+        (fun _ -> false)
+        m)
+      (fun p ->
+      (fun f0 fp n -> if n=0 then f0 () else fp n)
+        (fun _ -> false)
+        (fun q -> Pos.eqb p q)
+        m)
+      n0
+
+  (** val ltb : int -> int -> bool **)
+
+  let ltb x y =
+    match compare x y with
+    | Lt -> true
+    | _ -> false
+
+  (** val min : int -> int -> int **)
+
+  let min = Stdlib.min
+
+  (** val div_eucl : int -> int -> int * int **)
+
+  let div_eucl a b =
+    (fun f0 fp n -> if n=0 then f0 () else fp n)
+      (fun _ -> (0, 0))
+      (fun na ->
+      (fun f0 fp n -> if n=0 then f0 () else fp n)
+        (fun _ -> (0, a))
+        (fun _ -> pos_div_eucl na b)
+        b)
+      a
+
+  (** val div : int -> int -> int **)
+
+  let div = fun a b -> if b=0 then 0 else a/b
+
+  (** val modulo : int -> int -> int **)
+
+  let modulo = fun a b -> if b=0 then a else a mod b
 
   (** val to_nat : int -> int **)
 
@@ -750,6 +1074,20 @@ module Z =
   (** val mul : int -> int -> int **)
 
   let mul = ( * )
+
+  (** val pow_pos : int -> int -> int **)
+
+  let pow_pos z0 =
+    Pos.iter (mul z0) 1
+
+  (** val pow : int -> int -> int **)
+
+  let pow x y =
+    (fun f0 fp fn z -> if z=0 then f0 () else if z>0 then fp z else fn (-z))
+      (fun _ -> 1)
+      (fun p -> pow_pos x p)
+      (fun _ -> 0)
+      y
 
   (** val compare : int -> int -> comparison **)
 
@@ -870,6 +1208,11 @@ module Z =
   let div a b =
     let (q, _) = div_eucl a b in q
 
+  (** val modulo : int -> int -> int **)
+
+  let modulo a b =
+    let (_, r) = div_eucl a b in r
+
   (** val quotrem : int -> int -> int * int **)
 
   let quotrem a b =
@@ -932,9 +1275,86 @@ module Z =
   let shiftr a n0 =
     shiftl a (opp n0)
 
+  (** val coq_lor : int -> int -> int **)
+
+  let coq_lor a b =
+    (fun f0 fp fn z -> if z=0 then f0 () else if z>0 then fp z else fn (-z))
+      (fun _ -> b)
+      (fun a0 ->
+      (fun f0 fp fn z -> if z=0 then f0 () else if z>0 then fp z else fn (-z))
+        (fun _ -> a)
+        (fun b0 -> (Pos.coq_lor a0 b0))
+        (fun b0 -> (~-) (N.succ_pos (N.ldiff (Pos.pred_N b0) a0)))
+        b)
+      (fun a0 ->
+      (fun f0 fp fn z -> if z=0 then f0 () else if z>0 then fp z else fn (-z))
+        (fun _ -> a)
+        (fun b0 -> (~-) (N.succ_pos (N.ldiff (Pos.pred_N a0) b0)))
+        (fun b0 -> (~-)
+        (N.succ_pos (N.coq_land (Pos.pred_N a0) (Pos.pred_N b0))))
+        b)
+      a
+
+  (** val coq_land : int -> int -> int **)
+
+  let coq_land a b =
+    (fun f0 fp fn z -> if z=0 then f0 () else if z>0 then fp z else fn (-z))
+      (fun _ -> 0)
+      (fun a0 ->
+      (fun f0 fp fn z -> if z=0 then f0 () else if z>0 then fp z else fn (-z))
+        (fun _ -> 0)
+        (fun b0 -> of_N (Pos.coq_land a0 b0))
+        (fun b0 -> of_N (N.ldiff a0 (Pos.pred_N b0)))
+        b)
+      (fun a0 ->
+      (fun f0 fp fn z -> if z=0 then f0 () else if z>0 then fp z else fn (-z))
+        (fun _ -> 0)
+        (fun b0 -> of_N (N.ldiff b0 (Pos.pred_N a0)))
+        (fun b0 -> (~-)
+        (N.succ_pos (N.coq_lor (Pos.pred_N a0) (Pos.pred_N b0))))
+        b)
+      a
+
+  (** val coq_lxor : int -> int -> int **)
+
+  let coq_lxor a b =
+    (fun f0 fp fn z -> if z=0 then f0 () else if z>0 then fp z else fn (-z))
+      (fun _ -> b)
+      (fun a0 ->
+      (fun f0 fp fn z -> if z=0 then f0 () else if z>0 then fp z else fn (-z))
+        (fun _ -> a)
+        (fun b0 -> of_N (Pos.coq_lxor a0 b0))
+        (fun b0 -> (~-) (N.succ_pos (N.coq_lxor a0 (Pos.pred_N b0))))
+        b)
+      (fun a0 ->
+      (fun f0 fp fn z -> if z=0 then f0 () else if z>0 then fp z else fn (-z))
+        (fun _ -> a)
+        (fun b0 -> (~-)
+        (N.succ_pos (N.coq_lxor (Pos.pred_N a0) b0)))
+        (fun b0 -> of_N (N.coq_lxor (Pos.pred_N a0) (Pos.pred_N b0)))
+        b)
+      a
+
+  (** val pred : int -> int **)
+
+  let pred = Stdlib.Int.pred
+
   (** val abs : int -> int **)
 
   let abs = Stdlib.Int.abs
+
+  (** val abs_N : int -> int **)
+
+  let abs_N = Stdlib.Int.abs
+
+  (** val to_N : int -> int **)
+
+  let to_N z0 =
+    (fun f0 fp fn z -> if z=0 then f0 () else if z>0 then fp z else fn (-z))
+      (fun _ -> 0)
+      (fun p -> p)
+      (fun _ -> 0)
+      z0
 
   (** val to_int : int -> signed_int **)
 
@@ -944,6 +1364,40 @@ module Z =
       (fun p -> Pos (Coq_Pos.to_uint p))
       (fun p -> Neg (Coq_Pos.to_uint p))
       n0
+
+  (** val iter : int -> ('a1 -> 'a1) -> 'a1 -> 'a1 **)
+
+  let iter n0 f x =
+    (fun f0 fp fn z -> if z=0 then f0 () else if z>0 then fp z else fn (-z))
+      (fun _ -> x)
+      (fun p -> Coq_Pos.iter f x p)
+      (fun _ -> x)
+      n0
+
+  (** val log2 : int -> int **)
+
+  let log2 z0 =
+    (fun f0 fp fn z -> if z=0 then f0 () else if z>0 then fp z else fn (-z))
+      (fun _ -> 0)
+      (fun p0 ->
+      (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+        (fun p -> (Coq_Pos.size p))
+        (fun p -> (Coq_Pos.size p))
+        (fun _ -> 0)
+        p0)
+      (fun _ -> 0)
+      z0
+
+  (** val lnot : int -> int **)
+
+  let lnot a =
+    pred (opp a)
+
+  (** val ones : int -> int **)
+
+  let ones n0 =
+    pred (shiftl 1 n0)
  end
 
 (** val map : ('a1 -> 'a2) -> 'a1 list -> 'a2 list **)
@@ -951,6 +1405,14 @@ module Z =
 let rec map f = function
 | [] -> []
 | a :: l0 -> (f a) :: (map f l0)
+
+(** val repeat : 'a1 -> int -> 'a1 list **)
+
+let rec repeat x n0 =
+  (fun fO fS n -> if n=0 then fO () else fS (n-1))
+    (fun _ -> [])
+    (fun k -> x :: (repeat x k))
+    n0
 
 (** val nth : int -> 'a1 list -> 'a1 -> 'a1 **)
 
@@ -962,6 +1424,26 @@ let rec nth n0 l default =
     (fun m -> match l with
               | [] -> default
               | _ :: l' -> nth m l' default)
+    n0
+
+(** val firstn : int -> 'a1 list -> 'a1 list **)
+
+let rec firstn n0 l =
+  (fun fO fS n -> if n=0 then fO () else fS (n-1))
+    (fun _ -> [])
+    (fun n1 -> match l with
+               | [] -> []
+               | a :: l0 -> a :: (firstn n1 l0))
+    n0
+
+(** val skipn : int -> 'a1 list -> 'a1 list **)
+
+let rec skipn n0 l =
+  (fun fO fS n -> if n=0 then fO () else fS (n-1))
+    (fun _ -> l)
+    (fun n1 -> match l with
+               | [] -> []
+               | _ :: l0 -> skipn n1 l0)
     n0
 
 (** val nth_error : 'a1 list -> int -> 'a1 option **)
@@ -976,6 +1458,19 @@ let rec nth_error l n0 =
                | _ :: l' -> nth_error l' n1)
     n0
 
+(** val rev0 : 'a1 list -> 'a1 list **)
+
+let rec rev0 = function
+| [] -> []
+| x :: l' -> app (rev0 l') (x :: [])
+
+(** val rev_append : 'a1 list -> 'a1 list -> 'a1 list **)
+
+let rec rev_append l l' =
+  match l with
+  | [] -> l'
+  | a :: l0 -> rev_append l0 (a :: l')
+
 (** val list_eq_dec : ('a1 -> 'a1 -> bool) -> 'a1 list -> 'a1 list -> bool **)
 
 let rec list_eq_dec eq_dec0 l l' =
@@ -983,10 +1478,17 @@ let rec list_eq_dec eq_dec0 l l' =
   | [] -> (match l' with
            | [] -> true
            | _ :: _ -> false)
-  | y :: l0 ->
+  | a :: l0 ->
     (match l' with
      | [] -> false
-     | a :: l1 -> if eq_dec0 y a then list_eq_dec eq_dec0 l0 l1 else false)
+     | a0 :: l1 -> if eq_dec0 a a0 then list_eq_dec eq_dec0 l0 l1 else false)
+
+(** val fold_left : ('a1 -> 'a2 -> 'a1) -> 'a2 list -> 'a1 -> 'a1 **)
+
+let rec fold_left f l a0 =
+  match l with
+  | [] -> a0
+  | b :: l0 -> fold_left f l0 (f a0 b)
 
 (** val fold_right : ('a2 -> 'a1 -> 'a1) -> 'a1 -> 'a2 list -> 'a1 **)
 
@@ -994,11 +1496,23 @@ let rec fold_right f a0 = function
 | [] -> a0
 | b :: l0 -> f b (fold_right f a0 l0)
 
+(** val existsb : ('a1 -> bool) -> 'a1 list -> bool **)
+
+let rec existsb f = function
+| [] -> false
+| a :: l0 -> (||) (f a) (existsb f l0)
+
 (** val filter : ('a1 -> bool) -> 'a1 list -> 'a1 list **)
 
 let rec filter f = function
 | [] -> []
 | x :: l0 -> if f x then x :: (filter f l0) else filter f l0
+
+(** val find : ('a1 -> bool) -> 'a1 list -> 'a1 option **)
+
+let rec find f = function
+| [] -> None
+| x :: tl -> if f x then Some x else find f tl
 
 (** val zero : char **)
 
@@ -1118,1054 +1632,6 @@ let rec string_of_list_ascii = function
 | [] -> []
 | ch :: s0 -> ch::(string_of_list_ascii s0)
 
-(** val replace_nth_error : 'a1 list -> int -> 'a1 -> 'a1 list option **)
-
-let rec replace_nth_error l i e =
-  (fun fO fS n -> if n=0 then fO () else fS (n-1))
-    (fun _ -> match l with
-              | [] -> None
-              | _ :: xs -> Some (e :: xs))
-    (fun n0 ->
-    match l with
-    | [] -> None
-    | x :: xs ->
-      (match replace_nth_error xs n0 e with
-       | Some l' -> Some (x :: l')
-       | None -> None))
-    i
-
-type pID = int
-
-type lit =
-| Atom of char list
-| Integer of int
-
-type pat =
-| PVar
-| PLit of lit
-| PCons of pat * pat
-| PTuple of pat list
-| PMap of (pat * pat) list
-| PNil
-
-type funId = int * int
-
-type var = int
-
-type exp =
-| VVal of val0
-| EExp of nonVal
-and val0 =
-| VNil
-| VLit of lit
-| VPid of pID
-| VCons of val0 * val0
-| VTuple of val0 list
-| VMap of (val0 * val0) list
-| VVar of var
-| VFunId of funId
-| VClos of ((int * int) * exp) list * int * int * exp
-and nonVal =
-| EFun of int * exp
-| EValues of exp list
-| ECons of exp * exp
-| ETuple of exp list
-| EMap of (exp * exp) list
-| ECall of exp * exp * exp list
-| EPrimOp of char list * exp list
-| EApp of exp * exp list
-| ECase of exp * ((pat list * exp) * exp) list
-| ELet of int * exp * exp
-| ESeq of exp * exp
-| ELetRec of (int * exp) list * exp
-| ETry of exp * int * exp * int * exp
-
-(** val errorVal : val0 **)
-
-let errorVal =
-  VLit (Atom ('e'::('r'::('r'::('o'::('r'::[]))))))
-
-type excClass =
-| Error
-| Throw
-| Exit
-
-(** val exclass_to_value : excClass -> val0 **)
-
-let exclass_to_value = function
-| Error -> VLit (Atom ('e'::('r'::('r'::('o'::('r'::[]))))))
-| Throw -> VLit (Atom ('t'::('h'::('r'::('o'::('w'::[]))))))
-| Exit -> VLit (Atom ('e'::('x'::('i'::('t'::[])))))
-
-type exception0 = (excClass * val0) * val0
-
-(** val badarith : val0 -> exception0 **)
-
-let badarith v =
-  ((Error, (VLit (Atom
-    ('b'::('a'::('d'::('a'::('r'::('i'::('t'::('h'::[]))))))))))), v)
-
-(** val badarg : val0 -> exception0 **)
-
-let badarg v =
-  ((Error, (VLit (Atom ('b'::('a'::('d'::('a'::('r'::('g'::[]))))))))), v)
-
-(** val badmap : val0 -> exception0 **)
-
-let badmap v =
-  ((Error, (VLit (Atom ('b'::('a'::('d'::('m'::('a'::('p'::[]))))))))), v)
-
-(** val badkey : val0 -> exception0 **)
-
-let badkey v =
-  ((Error, (VLit (Atom ('b'::('a'::('d'::('k'::('e'::('y'::[]))))))))), v)
-
-(** val undef : val0 -> exception0 **)
-
-let undef v =
-  ((Error, (VLit (Atom ('u'::('n'::('d'::('e'::('f'::[])))))))), v)
-
-(** val badfun : val0 -> exception0 **)
-
-let badfun v =
-  ((Error, (VLit (Atom ('b'::('a'::('d'::('f'::('u'::('n'::[]))))))))), v)
-
-(** val badarity : val0 -> exception0 **)
-
-let badarity v =
-  ((Error, (VLit (Atom
-    ('b'::('a'::('d'::('a'::('r'::('i'::('t'::('y'::[]))))))))))), v)
-
-(** val if_clause : exception0 **)
-
-let if_clause =
-  ((Error, (VLit (Atom
-    ('i'::('f'::('_'::('c'::('l'::('a'::('u'::('s'::('e'::[])))))))))))),
-    errorVal)
-
-(** val timeout_value : val0 -> exception0 **)
-
-let timeout_value v =
-  ((Error, (VLit (Atom
-    ('t'::('i'::('m'::('e'::('o'::('u'::('t'::('_'::('v'::('a'::('l'::('u'::('e'::[])))))))))))))))),
-    v)
-
-type valSeq = val0 list
-
-type redex =
-| RExp of exp
-| RValSeq of valSeq
-| RExc of exception0
-| RBox
-
-(** val convert_to_closlist : ((int * int) * exp) list -> val0 list **)
-
-let convert_to_closlist l =
-  map (fun pat0 ->
-    let (y, e) = pat0 in let (id0, vc) = y in VClos (l, id0, vc, e)) l
-
-(** val patScope : pat -> int **)
-
-let rec patScope = function
-| PVar -> Stdlib.Int.succ 0
-| PCons (hd, tl) -> add (patScope hd) (patScope tl)
-| PTuple l -> fold_right (fun x y -> add (patScope x) y) 0 l
-| PMap l ->
-  fold_right (fun pat0 y ->
-    let (a, b) = pat0 in add (add (patScope a) (patScope b)) y) 0 l
-| _ -> 0
-
-(** val patListScope : pat list -> int **)
-
-let patListScope pl =
-  fold_right (fun x y -> add (patScope x) y) 0 pl
-
-type renaming = int -> int
-
-(** val upren : renaming -> renaming **)
-
-let upren _UU03c1_ n0 =
-  (fun fO fS n -> if n=0 then fO () else fS (n-1))
-    (fun _ -> 0)
-    (fun n' -> Stdlib.Int.succ (_UU03c1_ n'))
-    n0
-
-(** val iterate : ('a1 -> 'a1) -> int -> 'a1 -> 'a1 **)
-
-let rec iterate f n0 a =
-  (fun fO fS n -> if n=0 then fO () else fS (n-1))
-    (fun _ -> a)
-    (fun n' -> f (iterate f n' a))
-    n0
-
-(** val rename : renaming -> exp -> exp **)
-
-let rec rename _UU03c1_ = function
-| VVal e -> VVal (renameVal _UU03c1_ e)
-| EExp e -> EExp (renameNonVal _UU03c1_ e)
-
-(** val renameVal : renaming -> val0 -> val0 **)
-
-and renameVal _UU03c1_ ex = match ex with
-| VCons (hd, tl) -> VCons ((renameVal _UU03c1_ hd), (renameVal _UU03c1_ tl))
-| VTuple l -> VTuple (map (fun x -> renameVal _UU03c1_ x) l)
-| VMap l ->
-  VMap
-    (map (fun pat0 ->
-      let (x, y) = pat0 in ((renameVal _UU03c1_ x), (renameVal _UU03c1_ y)))
-      l)
-| VVar n0 -> VVar (_UU03c1_ n0)
-| VFunId n0 -> let (n1, a) = n0 in VFunId ((_UU03c1_ n1), a)
-| VClos (ext, id0, vl, e) ->
-  VClos
-    ((map (fun pat0 ->
-       let (y, x) = pat0 in
-       let (i, ls) = y in
-       ((i, ls), (rename (iterate upren (add (length ext) ls) _UU03c1_) x)))
-       ext),
-    id0, vl, (rename (iterate upren (add (length ext) vl) _UU03c1_) e))
-| _ -> ex
-
-(** val renameNonVal : renaming -> nonVal -> nonVal **)
-
-and renameNonVal _UU03c1_ = function
-| EFun (vl, e) -> EFun (vl, (rename (iterate upren vl _UU03c1_) e))
-| EValues el -> EValues (map (fun x -> rename _UU03c1_ x) el)
-| ECons (hd, tl) -> ECons ((rename _UU03c1_ hd), (rename _UU03c1_ tl))
-| ETuple l -> ETuple (map (fun x -> rename _UU03c1_ x) l)
-| EMap l ->
-  EMap
-    (map (fun pat0 ->
-      let (x, y) = pat0 in ((rename _UU03c1_ x), (rename _UU03c1_ y))) l)
-| ECall (m, f, l) ->
-  ECall ((rename _UU03c1_ m), (rename _UU03c1_ f),
-    (map (fun x -> rename _UU03c1_ x) l))
-| EPrimOp (f, l) -> EPrimOp (f, (map (fun x -> rename _UU03c1_ x) l))
-| EApp (e, l) ->
-  EApp ((rename _UU03c1_ e), (map (fun x -> rename _UU03c1_ x) l))
-| ECase (e, l) ->
-  ECase ((rename _UU03c1_ e),
-    (map (fun pat0 ->
-      let (y0, y) = pat0 in
-      let (p, x) = y0 in
-      ((p, (rename (iterate upren (patListScope p) _UU03c1_) x)),
-      (rename (iterate upren (patListScope p) _UU03c1_) y))) l))
-| ELet (l, e1, e2) ->
-  ELet (l, (rename _UU03c1_ e1), (rename (iterate upren l _UU03c1_) e2))
-| ESeq (e1, e2) -> ESeq ((rename _UU03c1_ e1), (rename _UU03c1_ e2))
-| ELetRec (l, e) ->
-  ELetRec
-    ((map (fun pat0 ->
-       let (n0, x) = pat0 in
-       (n0, (rename (iterate upren (add (length l) n0) _UU03c1_) x))) l),
-    (rename (iterate upren (length l) _UU03c1_) e))
-| ETry (e1, vl1, e2, vl2, e3) ->
-  ETry ((rename _UU03c1_ e1), vl1, (rename (iterate upren vl1 _UU03c1_) e2),
-    vl2, (rename (iterate upren vl2 _UU03c1_) e3))
-
-type substitution = int -> (val0, int) sum
-
-(** val idsubst : substitution **)
-
-let idsubst x =
-  Inr x
-
-(** val shift0 : substitution -> substitution **)
-
-let shift0 _UU03be_ s =
-  match _UU03be_ s with
-  | Inl exp0 -> Inl (renameVal (fun x -> Stdlib.Int.succ x) exp0)
-  | Inr num -> Inr (Stdlib.Int.succ num)
-
-(** val up_subst : substitution -> substitution **)
-
-let up_subst _UU03be_ x =
-  (fun fO fS n -> if n=0 then fO () else fS (n-1))
-    (fun _ -> Inr 0)
-    (fun x' -> shift0 _UU03be_ x')
-    x
-
-(** val subst : substitution -> exp -> exp **)
-
-let rec subst _UU03be_ = function
-| VVal v -> VVal (substVal _UU03be_ v)
-| EExp e -> EExp (substNonVal _UU03be_ e)
-
-(** val substVal : substitution -> val0 -> val0 **)
-
-and substVal _UU03be_ ex = match ex with
-| VCons (hd, tl) -> VCons ((substVal _UU03be_ hd), (substVal _UU03be_ tl))
-| VTuple l -> VTuple (map (fun x -> substVal _UU03be_ x) l)
-| VMap l ->
-  VMap
-    (map (fun pat0 ->
-      let (x, y) = pat0 in ((substVal _UU03be_ x), (substVal _UU03be_ y))) l)
-| VVar n0 -> (match _UU03be_ n0 with
-              | Inl exp0 -> exp0
-              | Inr num -> VVar num)
-| VFunId n0 ->
-  let (n1, a) = n0 in
-  (match _UU03be_ n1 with
-   | Inl exp0 -> exp0
-   | Inr num -> VFunId (num, a))
-| VClos (ext, id0, vl, e) ->
-  VClos
-    ((map (fun pat0 ->
-       let (y, x) = pat0 in
-       let (i, ls) = y in
-       ((i, ls), (subst (iterate up_subst (add (length ext) ls) _UU03be_) x)))
-       ext),
-    id0, vl, (subst (iterate up_subst (add (length ext) vl) _UU03be_) e))
-| _ -> ex
-
-(** val substNonVal : substitution -> nonVal -> nonVal **)
-
-and substNonVal _UU03be_ = function
-| EFun (vl, e) -> EFun (vl, (subst (iterate up_subst vl _UU03be_) e))
-| EValues el -> EValues (map (fun x -> subst _UU03be_ x) el)
-| ECons (hd, tl) -> ECons ((subst _UU03be_ hd), (subst _UU03be_ tl))
-| ETuple l -> ETuple (map (fun x -> subst _UU03be_ x) l)
-| EMap l ->
-  EMap
-    (map (fun pat0 ->
-      let (x, y) = pat0 in ((subst _UU03be_ x), (subst _UU03be_ y))) l)
-| ECall (m, f, l) ->
-  ECall ((subst _UU03be_ m), (subst _UU03be_ f),
-    (map (fun x -> subst _UU03be_ x) l))
-| EPrimOp (f, l) -> EPrimOp (f, (map (fun x -> subst _UU03be_ x) l))
-| EApp (e, l) ->
-  EApp ((subst _UU03be_ e), (map (fun x -> subst _UU03be_ x) l))
-| ECase (e, l) ->
-  ECase ((subst _UU03be_ e),
-    (map (fun pat0 ->
-      let (y0, y) = pat0 in
-      let (p, x) = y0 in
-      ((p, (subst (iterate up_subst (patListScope p) _UU03be_) x)),
-      (subst (iterate up_subst (patListScope p) _UU03be_) y))) l))
-| ELet (l, e1, e2) ->
-  ELet (l, (subst _UU03be_ e1), (subst (iterate up_subst l _UU03be_) e2))
-| ESeq (e1, e2) -> ESeq ((subst _UU03be_ e1), (subst _UU03be_ e2))
-| ELetRec (l, e) ->
-  ELetRec
-    ((map (fun pat0 ->
-       let (n0, x) = pat0 in
-       (n0, (subst (iterate up_subst (add (length l) n0) _UU03be_) x))) l),
-    (subst (iterate up_subst (length l) _UU03be_) e))
-| ETry (e1, vl1, e2, vl2, e3) ->
-  ETry ((subst _UU03be_ e1), vl1, (subst (iterate up_subst vl1 _UU03be_) e2),
-    vl2, (subst (iterate up_subst vl2 _UU03be_) e3))
-
-(** val scons : 'a1 -> (int -> 'a1) -> int -> 'a1 **)
-
-let scons s _UU03c3_ x =
-  (fun fO fS n -> if n=0 then fO () else fS (n-1))
-    (fun _ -> s)
-    (fun y -> _UU03c3_ y)
-    x
-
-(** val list_subst : val0 list -> substitution -> substitution **)
-
-let list_subst l _UU03be_ =
-  fold_right (fun v acc -> scons (Inl v) acc) _UU03be_ l
-
-module String_as_OT =
- struct
-  (** val cmp : char list -> char list -> comparison **)
-
-  let cmp =
-    compare1
- end
-
-(** val lit_beq : lit -> lit -> bool **)
-
-let lit_beq l1 l2 =
-  match l1 with
-  | Atom a1 ->
-    (match l2 with
-     | Atom a2 -> if string_dec a1 a2 then true else false
-     | Integer _ -> false)
-  | Integer i1 -> (match l2 with
-                   | Atom _ -> false
-                   | Integer i2 -> Z.eqb i1 i2)
-
-(** val funid_eqb : funId -> funId -> bool **)
-
-let funid_eqb v1 v2 =
-  let (fid1, num1) = v1 in
-  let (fid2, num2) = v2 in (&&) ((=) fid1 fid2) ((=) num1 num2)
-
-(** val val_eqb : val0 -> val0 -> bool **)
-
-let rec val_eqb e1 e2 =
-  match e1 with
-  | VNil -> (match e2 with
-             | VNil -> true
-             | _ -> false)
-  | VLit l -> (match e2 with
-               | VLit l' -> lit_beq l l'
-               | _ -> false)
-  | VPid _ -> (match e2 with
-               | VPid _ -> true
-               | _ -> false)
-  | VCons (hd, tl) ->
-    (match e2 with
-     | VCons (hd', tl') -> (&&) (val_eqb hd hd') (val_eqb tl tl')
-     | _ -> false)
-  | VTuple l ->
-    (match e2 with
-     | VTuple l' ->
-       let rec blist l0 l'0 =
-         match l0 with
-         | [] -> (match l'0 with
-                  | [] -> true
-                  | _ :: _ -> false)
-         | x :: xs ->
-           (match l'0 with
-            | [] -> false
-            | x' :: xs' -> (&&) (val_eqb x x') (blist xs xs'))
-       in blist l l'
-     | _ -> false)
-  | VMap l ->
-    (match e2 with
-     | VMap l' ->
-       let rec blist l0 l'0 =
-         match l0 with
-         | [] -> (match l'0 with
-                  | [] -> true
-                  | _ :: _ -> false)
-         | y0 :: xs ->
-           let (x, y) = y0 in
-           (match l'0 with
-            | [] -> false
-            | y1 :: xs' ->
-              let (x', y') = y1 in
-              (&&) (val_eqb x x') ((&&) (val_eqb y y') (blist xs xs')))
-       in blist l l'
-     | _ -> false)
-  | VVar v -> (match e2 with
-               | VVar v' -> (=) v v'
-               | _ -> false)
-  | VFunId v -> (match e2 with
-                 | VFunId v' -> funid_eqb v v'
-                 | _ -> false)
-  | VClos (_, id0, _, _) ->
-    (match e2 with
-     | VClos (_, id', _, _) -> (=) id0 id'
-     | _ -> false)
-
-(** val string_ltb : char list -> char list -> bool **)
-
-let string_ltb s1 s2 =
-  match String_as_OT.cmp s1 s2 with
-  | Lt -> true
-  | _ -> false
-
-(** val lit_ltb : lit -> lit -> bool **)
-
-let lit_ltb l1 l2 =
-  match l1 with
-  | Atom s -> (match l2 with
-               | Atom s' -> string_ltb s s'
-               | Integer _ -> false)
-  | Integer x -> (match l2 with
-                  | Atom _ -> true
-                  | Integer x' -> Z.ltb x x')
-
-(** val list_less :
-    ('a1 -> 'a1 -> bool) -> ('a1 -> 'a1 -> bool) -> 'a1 list -> 'a1 list ->
-    bool **)
-
-let rec list_less less eq a b =
-  match a with
-  | [] -> (match b with
-           | [] -> false
-           | _ :: _ -> true)
-  | x :: xs ->
-    (match b with
-     | [] -> false
-     | y :: ys -> if eq x y then list_less less eq xs ys else less x y)
-
-(** val list_equal : ('a1 -> 'a1 -> bool) -> 'a1 list -> 'a1 list -> bool **)
-
-let rec list_equal eq a b =
-  match a with
-  | [] -> (match b with
-           | [] -> true
-           | _ :: _ -> false)
-  | x :: xs ->
-    (match b with
-     | [] -> false
-     | y :: ys -> if eq x y then list_equal eq xs ys else false)
-
-(** val val_ltb : val0 -> val0 -> bool **)
-
-let rec val_ltb k v =
-  match k with
-  | VNil -> (match v with
-             | VCons (_, _) -> true
-             | _ -> false)
-  | VLit l -> (match v with
-               | VLit l' -> lit_ltb l l'
-               | _ -> true)
-  | VPid _ ->
-    (match v with
-     | VNil -> true
-     | VCons (_, _) -> true
-     | VTuple _ -> true
-     | VMap _ -> true
-     | _ -> false)
-  | VCons (hd, tl) ->
-    (match v with
-     | VCons (hd', tl') ->
-       if val_eqb hd hd' then val_ltb tl tl' else val_ltb hd hd'
-     | _ -> false)
-  | VTuple l ->
-    (match v with
-     | VNil -> true
-     | VCons (_, _) -> true
-     | VTuple l' ->
-       (||) (Nat.ltb (length l) (length l'))
-         ((&&) ((=) (length l) (length l')) (list_less val_ltb val_eqb l l'))
-     | VMap _ -> true
-     | _ -> false)
-  | VMap l ->
-    (match v with
-     | VNil -> true
-     | VCons (_, _) -> true
-     | VMap l' ->
-       (||) (Nat.ltb (length l) (length l'))
-         ((&&) ((=) (length l) (length l'))
-           ((||)
-             (let rec list_less0 l0 l'0 =
-                match l0 with
-                | [] -> (match l'0 with
-                         | [] -> false
-                         | _ :: _ -> true)
-                | p :: xs ->
-                  let (x, _) = p in
-                  (match l'0 with
-                   | [] -> false
-                   | p0 :: ys ->
-                     let (x', _) = p0 in
-                     if val_eqb x x' then list_less0 xs ys else val_ltb x x')
-              in list_less0 l l')
-             ((&&) (list_equal val_eqb (map fst l) (map fst l'))
-               (let rec list_less0 l0 l'0 =
-                  match l0 with
-                  | [] -> (match l'0 with
-                           | [] -> false
-                           | _ :: _ -> true)
-                  | p :: xs ->
-                    let (_, y) = p in
-                    (match l'0 with
-                     | [] -> false
-                     | p0 :: ys ->
-                       let (_, y') = p0 in
-                       if val_eqb y y' then list_less0 xs ys else val_ltb y y')
-                in list_less0 l l'))))
-     | _ -> false)
-  | VClos (_, id0, _, _) ->
-    (match v with
-     | VLit _ -> false
-     | VVar _ -> false
-     | VFunId _ -> false
-     | VClos (_, id', _, _) -> Nat.ltb id0 id'
-     | _ -> true)
-  | _ -> false
-
-(** val map_insert :
-    val0 -> val0 -> (val0 * val0) list -> (val0 * val0) list **)
-
-let rec map_insert k v m = match m with
-| [] -> (k, v) :: []
-| p :: ms ->
-  let (k', v') = p in
-  if val_ltb k k'
-  then (k, v) :: ((k', v') :: ms)
-  else if val_eqb k k' then m else (k', v') :: (map_insert k v ms)
-
-(** val map_put : val0 -> val0 -> (val0 * val0) list -> (val0 * val0) list **)
-
-let rec map_put k v = function
-| [] -> (k, v) :: []
-| p :: ms ->
-  let (k', v') = p in
-  if val_ltb k k'
-  then (k, v) :: ((k', v') :: ms)
-  else if val_eqb k k' then (k, v) :: ms else (k', v') :: (map_put k v ms)
-
-(** val map_get : val0 -> (val0 * val0) list -> val0 option **)
-
-let rec map_get k = function
-| [] -> None
-| p :: ms ->
-  let (k', v') = p in
-  if val_ltb k' k
-  then map_get k ms
-  else if val_eqb k k' then Some v' else None
-
-(** val make_val_map : (val0 * val0) list -> (val0 * val0) list **)
-
-let rec make_val_map = function
-| [] -> []
-| p :: vs -> let (k, v) = p in map_insert k v (make_val_map vs)
-
-(** val flatten_list : ('a1 * 'a1) list -> 'a1 list **)
-
-let rec flatten_list = function
-| [] -> []
-| p :: xs -> let (x, y) = p in x :: (y :: (flatten_list xs))
-
-(** val deflatten_list : 'a1 list -> ('a1 * 'a1) list **)
-
-let rec deflatten_list = function
-| [] -> []
-| x :: l0 ->
-  (match l0 with
-   | [] -> []
-   | y :: xs -> (x, y) :: (deflatten_list xs))
-
-(** val match_pattern : pat -> val0 -> val0 list option **)
-
-let rec match_pattern p e =
-  match p with
-  | PVar -> Some (e :: [])
-  | PLit l0 ->
-    (match e with
-     | VLit l -> if lit_beq l l0 then Some [] else None
-     | _ -> None)
-  | PCons (p1, p2) ->
-    (match e with
-     | VCons (v1, v2) ->
-       (match match_pattern p1 v1 with
-        | Some l1 ->
-          (match match_pattern p2 v2 with
-           | Some l2 -> Some (app l1 l2)
-           | None -> None)
-        | None -> None)
-     | _ -> None)
-  | PTuple pl ->
-    (match e with
-     | VTuple vl ->
-       let rec match_and_bind_elements pl0 vl0 =
-         match pl0 with
-         | [] -> (match vl0 with
-                  | [] -> Some []
-                  | _ :: _ -> None)
-         | p0 :: ps ->
-           (match vl0 with
-            | [] -> None
-            | v :: vs ->
-              (match match_pattern p0 v with
-               | Some vl1 ->
-                 (match match_and_bind_elements ps vs with
-                  | Some vl2 -> Some (app vl1 vl2)
-                  | None -> None)
-               | None -> None))
-       in match_and_bind_elements pl vl
-     | _ -> None)
-  | PMap pl ->
-    (match e with
-     | VMap vl ->
-       let rec match_and_bind_elements pl0 vl0 =
-         match pl0 with
-         | [] -> (match vl0 with
-                  | [] -> Some []
-                  | _ :: _ -> None)
-         | y :: ps ->
-           let (p1, p2) = y in
-           (match vl0 with
-            | [] -> None
-            | y0 :: vs ->
-              let (v1, v2) = y0 in
-              (match match_pattern p1 v1 with
-               | Some vl1 ->
-                 (match match_pattern p2 v2 with
-                  | Some vl1' ->
-                    (match match_and_bind_elements ps vs with
-                     | Some vl2 -> Some (app vl1 (app vl1' vl2))
-                     | None -> None)
-                  | None -> None)
-               | None -> None))
-       in match_and_bind_elements pl vl
-     | _ -> None)
-  | PNil -> (match e with
-             | VNil -> Some []
-             | _ -> None)
-
-(** val match_pattern_list : pat list -> valSeq -> val0 list option **)
-
-let rec match_pattern_list pl vl =
-  match pl with
-  | [] -> (match vl with
-           | [] -> Some []
-           | _ :: _ -> None)
-  | p :: ps ->
-    (match vl with
-     | [] -> None
-     | v :: vs ->
-       (match match_pattern p v with
-        | Some vs' ->
-          (match match_pattern_list ps vs with
-           | Some vs'' -> Some (app vs' vs'')
-           | None -> None)
-        | None -> None))
-
-type sideEffectId =
-| Input
-| Output
-| AtomCreation
-
-type sideEffect = sideEffectId * val0 list
-
-module NilEmpty =
- struct
-  (** val string_of_uint : uint -> char list **)
-
-  let rec string_of_uint = function
-  | Nil -> []
-  | D0 d0 -> '0'::(string_of_uint d0)
-  | D1 d0 -> '1'::(string_of_uint d0)
-  | D2 d0 -> '2'::(string_of_uint d0)
-  | D3 d0 -> '3'::(string_of_uint d0)
-  | D4 d0 -> '4'::(string_of_uint d0)
-  | D5 d0 -> '5'::(string_of_uint d0)
-  | D6 d0 -> '6'::(string_of_uint d0)
-  | D7 d0 -> '7'::(string_of_uint d0)
-  | D8 d0 -> '8'::(string_of_uint d0)
-  | D9 d0 -> '9'::(string_of_uint d0)
- end
-
-module NilZero =
- struct
-  (** val string_of_uint : uint -> char list **)
-
-  let string_of_uint d = match d with
-  | Nil -> '0'::[]
-  | _ -> NilEmpty.string_of_uint d
-
-  (** val string_of_int : signed_int -> char list **)
-
-  let string_of_int = function
-  | Pos d0 -> string_of_uint d0
-  | Neg d0 -> '-'::(string_of_uint d0)
- end
-
-type primopCode =
-| PMatchFail
-| PRaise
-| PNothing
-| PRecvNext
-| PPeekMsg
-| PRemoveMsg
-| PRecvWaitTimeout
-
-type bIFCode =
-| BPlus
-| BMinus
-| BMult
-| BDivide
-| BRem
-| BDiv
-| BSl
-| BSr
-| BAbs
-| BFwrite
-| BFread
-| BAnd
-| BOr
-| BNot
-| BEq
-| BTypeEq
-| BNeq
-| BTypeNeq
-| BApp
-| BMinusMinus
-| BSplit
-| BTupleToList
-| BListToTuple
-| BListToAtom
-| BIntegerToList
-| BLt
-| BLe
-| BGt
-| BGe
-| BLength
-| BTupleSize
-| BTl
-| BHd
-| BElement
-| BSetElement
-| BIsNumber
-| BIsInteger
-| BIsAtom
-| BIsBoolean
-| BError
-| BExit
-| BThrow
-| BSend
-| BSpawn
-| BSpawnLink
-| BProcessFlag
-| BSelf
-| BLink
-| BUnLink
-| BNothing
-| BFunInfo
-| BGet
-| BPut
-
-(** val is_shallow_proper_list : val0 -> bool **)
-
-let rec is_shallow_proper_list = function
-| VNil -> true
-| VCons (_, y) -> is_shallow_proper_list y
-| _ -> false
-
-(** val eval_append : val0 -> val0 -> redex **)
-
-let rec eval_append v1 v2 =
-  match v1 with
-  | VNil -> RValSeq (v2 :: [])
-  | VCons (x, y) ->
-    (match eval_append y v2 with
-     | RValSeq vs ->
-       (match vs with
-        | [] ->
-          RExc
-            (badarg (VTuple ((VLit (Atom
-              ('+'::('+'::[])))) :: (v1 :: (v2 :: [])))))
-        | res :: l ->
-          (match l with
-           | [] -> RValSeq ((VCons (x, res)) :: [])
-           | _ :: _ ->
-             RExc
-               (badarg (VTuple ((VLit (Atom
-                 ('+'::('+'::[])))) :: (v1 :: (v2 :: [])))))))
-     | _ ->
-       RExc
-         (badarg (VTuple ((VLit (Atom
-           ('+'::('+'::[])))) :: (v1 :: (v2 :: []))))))
-  | _ ->
-    RExc
-      (badarg (VTuple ((VLit (Atom ('+'::('+'::[])))) :: (v1 :: (v2 :: [])))))
-
-(** val subtract_elem : val0 -> val0 -> val0 **)
-
-let rec subtract_elem v1 v2 =
-  match v1 with
-  | VNil -> VNil
-  | VCons (x, y) ->
-    if val_eqb x v2 then y else VCons (x, (subtract_elem y v2))
-  | _ -> errorVal
-
-(** val eval_subtract : val0 -> val0 -> redex **)
-
-let rec eval_subtract v1 v2 =
-  if (&&) (is_shallow_proper_list v1) (is_shallow_proper_list v2)
-  then (match v2 with
-        | VNil -> RValSeq (v1 :: [])
-        | VCons (hd, tl) -> eval_subtract (subtract_elem v1 hd) tl
-        | _ ->
-          RExc
-            (badarg (VTuple ((VLit (Atom
-              ('-'::('-'::[])))) :: (v1 :: (v2 :: []))))))
-  else RExc
-         (badarg (VTuple ((VLit (Atom
-           ('-'::('-'::[])))) :: (v1 :: (v2 :: [])))))
-
-(** val split_cons : int -> val0 -> (val0 * val0) option **)
-
-let rec split_cons n0 v =
-  (fun fO fS n -> if n=0 then fO () else fS (n-1))
-    (fun _ -> Some (VNil, v))
-    (fun n' ->
-    match v with
-    | VCons (hd, tl) ->
-      (match split_cons n' tl with
-       | Some p -> let (v1, v2) = p in Some ((VCons (hd, v1)), v2)
-       | None -> None)
-    | _ -> None)
-    n0
-
-(** val eval_split : val0 -> val0 -> redex **)
-
-let eval_split v1 v2 =
-  match v1 with
-  | VLit l ->
-    (match l with
-     | Atom _ ->
-       RExc
-         (badarg (VTuple ((VLit (Atom
-           ('s'::('p'::('l'::('i'::('t'::[]))))))) :: (v1 :: (v2 :: [])))))
-     | Integer i ->
-       if Z.ltb i 0
-       then RExc
-              (badarg (VTuple ((VLit (Atom
-                ('s'::('p'::('l'::('i'::('t'::[]))))))) :: (v1 :: (v2 :: [])))))
-       else (match split_cons (Z.to_nat i) v2 with
-             | Some p ->
-               let (v3, v4) = p in RValSeq ((VTuple (v3 :: (v4 :: []))) :: [])
-             | None ->
-               RExc
-                 (badarg (VTuple ((VLit (Atom
-                   ('s'::('p'::('l'::('i'::('t'::[]))))))) :: (v1 :: (v2 :: [])))))))
-  | _ ->
-    RExc
-      (badarg (VTuple ((VLit (Atom
-        ('s'::('p'::('l'::('i'::('t'::[]))))))) :: (v1 :: (v2 :: [])))))
-
-(** val meta_to_cons : val0 list -> val0 **)
-
-let rec meta_to_cons = function
-| [] -> VNil
-| x :: xs -> VCons (x, (meta_to_cons xs))
-
-(** val transform_tuple : val0 -> redex **)
-
-let transform_tuple v = match v with
-| VTuple l -> RValSeq ((meta_to_cons l) :: [])
-| _ ->
-  RExc
-    (badarg (VTuple ((VLit (Atom
-      ('t'::('u'::('p'::('l'::('e'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))) :: (v :: []))))
-
-(** val mk_list : val0 -> val0 list option **)
-
-let rec mk_list = function
-| VNil -> Some []
-| VCons (v1, v2) ->
-  (match mk_list v2 with
-   | Some l0 -> Some (v1 :: l0)
-   | None -> None)
-| _ -> None
-
-(** val mk_ascii_list : val0 -> char list option **)
-
-let rec mk_ascii_list = function
-| VNil -> Some []
-| VCons (hd, v2) ->
-  (match hd with
-   | VLit l0 ->
-     (match l0 with
-      | Atom _ -> None
-      | Integer v1 ->
-        (match mk_ascii_list v2 with
-         | Some s -> Some ((ascii_of_nat (Z.to_nat v1)) :: s)
-         | None -> None))
-   | _ -> None)
-| _ -> None
-
-(** val string_to_vcons : char list -> val0 **)
-
-let rec string_to_vcons = function
-| [] -> VNil
-| x::xs ->
-  VCons ((VLit (Integer (Z.of_nat (nat_of_ascii x)))), (string_to_vcons xs))
-
-(** val len : val0 -> int option **)
-
-let rec len = function
-| VNil -> Some 0
-| VCons (_, v2) ->
-  (match len v2 with
-   | Some n2 -> Some (Stdlib.Int.succ n2)
-   | None -> None)
-| _ -> None
-
-(** val eval_length : val0 list -> redex **)
-
-let eval_length = function
-| [] ->
-  RExc (undef (VLit (Atom ('l'::('e'::('n'::('g'::('t'::('h'::[])))))))))
-| v :: l ->
-  (match l with
-   | [] ->
-     (match len v with
-      | Some n0 -> RValSeq ((VLit (Integer (Z.of_nat n0))) :: [])
-      | None ->
-        RExc
-          (badarg (VTuple ((VLit (Atom
-            ('l'::('e'::('n'::('g'::('t'::('h'::[])))))))) :: (v :: [])))))
-   | _ :: _ ->
-     RExc (undef (VLit (Atom ('l'::('e'::('n'::('g'::('t'::('h'::[]))))))))))
-
-(** val eval_tuple_size : val0 list -> redex **)
-
-let eval_tuple_size = function
-| [] ->
-  RExc
-    (undef (VLit (Atom
-      ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[])))))))))))))
-| v :: l0 ->
-  (match v with
-   | VLit _ ->
-     (match l0 with
-      | [] ->
-        RExc
-          (badarg (VTuple ((VLit (Atom
-            ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[])))))))))))) :: (v :: []))))
-      | _ :: _ ->
-        RExc
-          (undef (VLit (Atom
-            ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[]))))))))))))))
-   | VTuple l ->
-     (match l0 with
-      | [] -> RValSeq ((VLit (Integer (Z.of_nat (length l)))) :: [])
-      | _ :: _ ->
-        RExc
-          (undef (VLit (Atom
-            ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[]))))))))))))))
-   | VMap _ ->
-     (match l0 with
-      | [] ->
-        RExc
-          (badarg (VTuple ((VLit (Atom
-            ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[])))))))))))) :: (v :: []))))
-      | _ :: _ ->
-        RExc
-          (undef (VLit (Atom
-            ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[]))))))))))))))
-   | _ ->
-     (match l0 with
-      | [] ->
-        RExc
-          (badarg (VTuple ((VLit (Atom
-            ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[])))))))))))) :: (v :: []))))
-      | _ :: _ ->
-        RExc
-          (undef (VLit (Atom
-            ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[])))))))))))))))
-
-type frameIdent =
-| IValues
-| ITuple
-| IMap
-| ICall of val0 * val0
-| IPrimOp of char list
-| IApp of val0
-
-type frame =
-| FCons1 of exp
-| FCons2 of val0
-| FParams of frameIdent * val0 list * exp list
-| FApp1 of exp list
-| FCallMod of exp * exp list
-| FCallFun of val0 * exp list
-| FCase1 of ((pat list * exp) * exp) list
-| FCase2 of val0 list * exp * ((pat list * exp) * exp) list
-| FLet of int * exp
-| FSeq of exp
-| FTry of int * exp * int * exp
-
-type frameStack = frame list
-
-(** val isPropagatable : frame -> bool **)
-
-let isPropagatable = function
-| FTry (_, _, _, _) -> false
-| _ -> true
-
 type decision = bool
 
 (** val decide : decision -> bool **)
@@ -2179,6 +1645,12 @@ type ('a, 'b) relDecision = 'a -> 'b -> decision
 
 let decide_rel relDecision0 =
   relDecision0
+
+(** val prod_map :
+    ('a1 -> 'a2) -> ('a3 -> 'a4) -> ('a1 * 'a3) -> 'a2 * 'a4 **)
+
+let prod_map f g p =
+  ((f (fst p)), (g (snd p)))
 
 type 'a empty = 'a
 
@@ -2306,7 +1778,7 @@ type ('a, 'c) elements = 'c -> 'a list
 let elements0 elements1 =
   elements1
 
-type 'c size = 'c -> int
+type 'c size0 = 'c -> int
 
 type ('a, 'c) fresh = 'c -> 'a
 
@@ -2427,6 +1899,11 @@ module Coq0_N =
 
 module Coq_list =
  struct
+  (** val reverse : 'a1 list -> 'a1 list **)
+
+  let reverse l =
+    rev_append l []
+
   (** val list_eq_dec :
       ('a1, 'a1) relDecision -> ('a1 list, 'a1 list) relDecision **)
 
@@ -2499,6 +1976,21 @@ module Coq1_list =
     positives_unflatten_go p [] 1
  end
 
+module Coq2_list =
+ struct
+  (** val coq_Z_to_little_endian : int -> int -> int -> int list **)
+
+  let coq_Z_to_little_endian m n0 =
+    Z.iter m (fun rec0 z0 ->
+      (Z.coq_land z0 (Z.ones n0)) :: (rec0 (Z.shiftr z0 n0))) (fun _ -> [])
+
+  (** val little_endian_to_Z : int -> int list -> int **)
+
+  let rec little_endian_to_Z n0 = function
+  | [] -> 0
+  | b :: bs0 -> Z.coq_lor b (Z.shiftl (little_endian_to_Z n0 bs0) n0)
+ end
+
 type 'a countable = { encode : ('a -> int); decode : (int -> 'a option) }
 
 (** val n_countable : int countable **)
@@ -2522,986 +2014,1169 @@ let nat_countable =
     fmap (Obj.magic (fun _ _ -> option_fmap)) Coq_N.to_nat
       ((Obj.magic n_countable).decode p)) }
 
-(** val max_infinite : ('a1 -> 'a1 -> 'a1) -> 'a1 -> 'a1 infinite **)
+(** val bv_modulus : int -> int **)
 
-let max_infinite =
-  fold_right
+let bv_modulus n0 =
+  Z.pow ((fun p->2*p) 1) (Z.of_N n0)
 
-(** val nat_infinite : int infinite **)
+(** val bv_half_modulus : int -> int **)
 
-let nat_infinite =
-  max_infinite (compose Nat.max (fun x -> Stdlib.Int.succ x)) 0
+let bv_half_modulus n0 =
+  Z.div (bv_modulus n0) ((fun p->2*p) 1)
 
-(** val set_fresh :
-    ('a1, 'a2) elements -> ('a1, 'a1 list) fresh -> ('a1, 'a2) fresh **)
+(** val bv_wrap : int -> int -> int **)
 
-let set_fresh h h0 =
-  compose (fresh0 h0) (elements0 h)
+let bv_wrap n0 z0 =
+  Z.modulo z0 (bv_modulus n0)
 
-type ('k, 'a, 'm) mapFold = __ -> ('k -> 'a -> __ -> __) -> __ -> 'm -> __
+(** val bv_swrap : int -> int -> int **)
 
-(** val map_fold :
-    ('a1, 'a2, 'a3) mapFold -> ('a1 -> 'a2 -> 'a4 -> 'a4) -> 'a4 -> 'a3 -> 'a4 **)
+let bv_swrap n0 z0 =
+  Z.sub (bv_wrap n0 (Z.add z0 (bv_half_modulus n0))) (bv_half_modulus n0)
 
-let map_fold mapFold0 x x0 x1 =
-  Obj.magic mapFold0 __ x x0 x1
+type bv = int
+  (* singleton inductive, whose constructor was BV *)
 
-(** val map_insert0 :
-    ('a1, 'a2, 'a3) partialAlter -> ('a1, 'a2, 'a3) insert **)
+(** val bv_signed : int -> bv -> int **)
 
-let map_insert0 h i x =
-  partial_alter h (fun _ -> Some x) i
+let bv_signed =
+  bv_swrap
 
-(** val map_delete : ('a1, 'a2, 'a3) partialAlter -> ('a1, 'a3) delete **)
+(** val z_to_bv : int -> int -> bv **)
 
-let map_delete h =
-  partial_alter h (fun _ -> None)
+let z_to_bv =
+  bv_wrap
 
-(** val map_singleton :
-    ('a1, 'a2, 'a3) partialAlter -> 'a3 empty -> ('a1, 'a2, 'a3) singletonM **)
+(** val bv_extract : int -> int -> int -> bv -> bv **)
 
-let map_singleton h h0 i x =
-  insert0 (map_insert0 h) i x (empty0 h0)
+let bv_extract _ s l b =
+  z_to_bv l (Z.shiftr b (Z.of_N s))
 
-(** val map_size : ('a1, 'a2, 'a3) mapFold -> 'a3 size **)
+(** val bv_concat : int -> int -> int -> bv -> bv -> bv **)
 
-let map_size h =
-  map_fold h (fun _ _ x -> Stdlib.Int.succ x) 0
+let bv_concat n0 _ n2 b1 b2 =
+  z_to_bv n0 (Z.coq_lor (Z.shiftl b1 (Z.of_N n2)) b2)
 
-(** val map_to_list : ('a1, 'a2, 'a3) mapFold -> 'a3 -> ('a1 * 'a2) list **)
+type bvn = { bvn_n : int; bvn_val : bv }
 
-let map_to_list h =
-  map_fold h (fun i x x0 -> (i, x) :: x0) []
+(** val bvn_unsigned : bvn -> int **)
 
-(** val map_union_with : 'a1 merge -> ('a2, 'a1) unionWith **)
+let bvn_unsigned b =
+  b.bvn_val
 
-let map_union_with h f =
-  merge0 h (union_with option_union_with f)
+module NilEmpty =
+ struct
+  (** val string_of_uint : uint -> char list **)
 
-(** val map_difference_with : 'a1 merge -> ('a2, 'a1) differenceWith **)
+  let rec string_of_uint = function
+  | Nil -> []
+  | D0 d0 -> '0'::(string_of_uint d0)
+  | D1 d0 -> '1'::(string_of_uint d0)
+  | D2 d0 -> '2'::(string_of_uint d0)
+  | D3 d0 -> '3'::(string_of_uint d0)
+  | D4 d0 -> '4'::(string_of_uint d0)
+  | D5 d0 -> '5'::(string_of_uint d0)
+  | D6 d0 -> '6'::(string_of_uint d0)
+  | D7 d0 -> '7'::(string_of_uint d0)
+  | D8 d0 -> '8'::(string_of_uint d0)
+  | D9 d0 -> '9'::(string_of_uint d0)
+ end
 
-let map_difference_with h f =
-  merge0 h (difference_with option_difference_with f)
+module NilZero =
+ struct
+  (** val string_of_uint : uint -> char list **)
 
-(** val map_union : 'a1 merge -> 'a1 union **)
+  let string_of_uint d = match d with
+  | Nil -> '0'::[]
+  | _ -> NilEmpty.string_of_uint d
 
-let map_union h =
-  union_with (map_union_with h) (fun x _ -> Some x)
+  (** val string_of_int : signed_int -> char list **)
 
-(** val map_difference : 'a1 merge -> 'a1 difference **)
+  let string_of_int = function
+  | Pos d0 -> string_of_uint d0
+  | Neg d0 -> '-'::(string_of_uint d0)
+ end
 
-let map_difference h =
-  difference_with (map_difference_with h) (fun _ _ -> None)
+(** val null : 'a1 list -> bool **)
 
-type 'munit mapset' =
-  'munit
-  (* singleton inductive, whose constructor was Mapset *)
+let null = function
+| [] -> true
+| _ :: _ -> false
 
-(** val mapset_empty : (__ -> 'a1 empty) -> 'a1 mapset' empty **)
+(** val replace_nth_error : 'a1 list -> int -> 'a1 -> 'a1 list option **)
 
-let mapset_empty h1 =
-  empty0 (h1 __)
-
-(** val mapset_singleton :
-    (__ -> 'a2 empty) -> (__ -> ('a1, __, 'a2) partialAlter) -> ('a1, 'a2
-    mapset') singleton **)
-
-let mapset_singleton h1 h2 x =
-  singletonM0 (map_singleton (Obj.magic h2 __) (h1 __)) x ()
-
-(** val mapset_union : 'a1 merge -> 'a1 mapset' union **)
-
-let mapset_union h4 x1 x2 =
-  union0 (map_union h4) x1 x2
-
-(** val mapset_difference : 'a1 merge -> 'a1 mapset' difference **)
-
-let mapset_difference h4 x1 x2 =
-  difference0 (map_difference h4) x1 x2
-
-(** val mapset_elements :
-    (__ -> ('a1, __, 'a2) mapFold) -> ('a1, 'a2 mapset') elements **)
-
-let mapset_elements h5 x =
-  fmap (Obj.magic (fun _ _ -> Coq0_list.list_fmap)) fst
-    (Obj.magic map_to_list (h5 __) x)
-
-(** val mapset_elem_of_dec :
-    (__ -> ('a1, __, 'a2) lookup) -> ('a1, 'a2 mapset') relDecision **)
-
-let mapset_elem_of_dec h0 x x0 =
-  decide
-    (decide_rel (Obj.magic option_eq_dec unit_eq_dec) (lookup0 (h0 __) x x0)
-      (Some ()))
-
-(** val mapset_dom : 'a1 fMap -> ('a1, 'a1 mapset') dom **)
-
-let mapset_dom h m =
-  fmap h (fun _ -> ()) m
-
-type 'a gmap_dep_ne =
-| GNode001 of 'a gmap_dep_ne
-| GNode010 of 'a
-| GNode011 of 'a * 'a gmap_dep_ne
-| GNode100 of 'a gmap_dep_ne
-| GNode101 of 'a gmap_dep_ne * 'a gmap_dep_ne
-| GNode110 of 'a gmap_dep_ne * 'a
-| GNode111 of 'a gmap_dep_ne * 'a * 'a gmap_dep_ne
-
-type 'a gmap_dep =
-| GEmpty
-| GNodes of 'a gmap_dep_ne
-
-type ('k, 'a) gmap =
-  'a gmap_dep
-  (* singleton inductive, whose constructor was GMap *)
-
-(** val gNode :
-    'a1 gmap_dep -> (__ * 'a1) option -> 'a1 gmap_dep -> 'a1 gmap_dep **)
-
-let gNode ml mx mr =
-  match ml with
-  | GEmpty ->
-    (match mx with
-     | Some p0 ->
-       let (_, x) = p0 in
-       (match mr with
-        | GEmpty -> GNodes (GNode010 x)
-        | GNodes r -> GNodes (GNode011 (x, r)))
-     | None ->
-       (match mr with
-        | GEmpty -> GEmpty
-        | GNodes r -> GNodes (GNode001 r)))
-  | GNodes l ->
-    (match mx with
-     | Some p0 ->
-       let (_, x) = p0 in
-       (match mr with
-        | GEmpty -> GNodes (GNode110 (l, x))
-        | GNodes r -> GNodes (GNode111 (l, x, r)))
-     | None ->
-       (match mr with
-        | GEmpty -> GNodes (GNode100 l)
-        | GNodes r -> GNodes (GNode101 (l, r))))
-
-(** val gmap_dep_ne_case :
-    'a1 gmap_dep_ne -> ('a1 gmap_dep -> (__ * 'a1) option -> 'a1 gmap_dep ->
-    'a2) -> 'a2 **)
-
-let gmap_dep_ne_case t f =
-  match t with
-  | GNode001 r -> f GEmpty None (GNodes r)
-  | GNode010 x -> f GEmpty (Some (__, x)) GEmpty
-  | GNode011 (x, r) -> f GEmpty (Some (__, x)) (GNodes r)
-  | GNode100 l -> f (GNodes l) None GEmpty
-  | GNode101 (l, r) -> f (GNodes l) None (GNodes r)
-  | GNode110 (l, x) -> f (GNodes l) (Some (__, x)) GEmpty
-  | GNode111 (l, x, r) -> f (GNodes l) (Some (__, x)) (GNodes r)
-
-(** val gmap_dep_ne_lookup : int -> 'a1 gmap_dep_ne -> 'a1 option **)
-
-let rec gmap_dep_ne_lookup i = function
-| GNode001 r ->
-  ((fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-     (fun i0 -> gmap_dep_ne_lookup i0 r)
-     (fun _ -> None)
-     (fun _ -> None)
-     i)
-| GNode010 x ->
-  ((fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-     (fun _ -> None)
-     (fun _ -> None)
-     (fun _ -> Some x)
-     i)
-| GNode011 (x, r) ->
-  ((fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-     (fun i0 -> gmap_dep_ne_lookup i0 r)
-     (fun _ -> None)
-     (fun _ -> Some x)
-     i)
-| GNode100 l ->
-  ((fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-     (fun _ -> None)
-     (fun i0 -> gmap_dep_ne_lookup i0 l)
-     (fun _ -> None)
-     i)
-| GNode101 (l, r) ->
-  ((fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-     (fun i0 -> gmap_dep_ne_lookup i0 r)
-     (fun i0 -> gmap_dep_ne_lookup i0 l)
-     (fun _ -> None)
-     i)
-| GNode110 (l, x) ->
-  ((fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-     (fun _ -> None)
-     (fun i0 -> gmap_dep_ne_lookup i0 l)
-     (fun _ -> Some x)
-     i)
-| GNode111 (l, x, r) ->
-  ((fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-     (fun i0 -> gmap_dep_ne_lookup i0 r)
-     (fun i0 -> gmap_dep_ne_lookup i0 l)
-     (fun _ -> Some x)
-     i)
-
-(** val gmap_dep_lookup : int -> 'a1 gmap_dep -> 'a1 option **)
-
-let gmap_dep_lookup i = function
-| GEmpty -> None
-| GNodes t -> gmap_dep_ne_lookup i t
-
-(** val gmap_lookup :
-    ('a1, 'a1) relDecision -> 'a1 countable -> ('a1, 'a2, ('a1, 'a2) gmap)
-    lookup **)
-
-let gmap_lookup _ h k mt =
-  gmap_dep_lookup (h.encode k) mt
-
-(** val gmap_empty :
-    ('a1, 'a1) relDecision -> 'a1 countable -> ('a1, 'a2) gmap empty **)
-
-let gmap_empty _ _ =
-  GEmpty
-
-(** val gmap_dep_ne_singleton : int -> 'a1 -> 'a1 gmap_dep_ne **)
-
-let rec gmap_dep_ne_singleton i x =
-  (fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-    (fun i0 -> GNode001 (gmap_dep_ne_singleton i0 x))
-    (fun i0 -> GNode100 (gmap_dep_ne_singleton i0 x))
-    (fun _ -> GNode010 x)
+let rec replace_nth_error l i e =
+  (fun fO fS n -> if n=0 then fO () else fS (n-1))
+    (fun _ -> match l with
+              | [] -> None
+              | _ :: xs -> Some (e :: xs))
+    (fun n0 ->
+    match l with
+    | [] -> None
+    | x :: xs ->
+      (match replace_nth_error xs n0 e with
+       | Some l' -> Some (x :: l')
+       | None -> None))
     i
 
-(** val gmap_partial_alter_aux :
-    (int -> __ -> 'a1 gmap_dep_ne -> 'a1 gmap_dep) -> ('a1 option -> 'a1
-    option) -> int -> 'a1 gmap_dep -> 'a1 gmap_dep **)
-
-let gmap_partial_alter_aux go f i = function
-| GEmpty ->
-  (match f None with
-   | Some x -> GNodes (gmap_dep_ne_singleton i x)
-   | None -> GEmpty)
-| GNodes t -> go i __ t
-
-(** val gmap_dep_ne_partial_alter :
-    ('a1 option -> 'a1 option) -> int -> 'a1 gmap_dep_ne -> 'a1 gmap_dep **)
-
-let rec gmap_dep_ne_partial_alter f i = function
-| GNode001 r ->
-  ((fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-     (fun i0 ->
-     match gmap_dep_ne_partial_alter f i0 r with
-     | GEmpty -> GEmpty
-     | GNodes r0 -> GNodes (GNode001 r0))
-     (fun i0 ->
-     match f None with
-     | Some x0 ->
-       let l = gmap_dep_ne_singleton i0 x0 in GNodes (GNode101 (l, r))
-     | None -> GNodes (GNode001 r))
-     (fun _ ->
-     match f None with
-     | Some a ->
-       let p0 = (__, a) in let (_, x0) = p0 in GNodes (GNode011 (x0, r))
-     | None -> GNodes (GNode001 r))
-     i)
-| GNode010 x0 ->
-  ((fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-     (fun i0 ->
-     match f None with
-     | Some x1 ->
-       let r = gmap_dep_ne_singleton i0 x1 in GNodes (GNode011 (x0, r))
-     | None -> GNodes (GNode010 x0))
-     (fun i0 ->
-     match f None with
-     | Some x1 ->
-       let l = gmap_dep_ne_singleton i0 x1 in GNodes (GNode110 (l, x0))
-     | None -> GNodes (GNode010 x0))
-     (fun _ ->
-     match f (Some x0) with
-     | Some a -> let p0 = (__, a) in let (_, x1) = p0 in GNodes (GNode010 x1)
-     | None -> GEmpty)
-     i)
-| GNode011 (x0, r) ->
-  ((fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-     (fun i0 ->
-     match gmap_dep_ne_partial_alter f i0 r with
-     | GEmpty -> GNodes (GNode010 x0)
-     | GNodes r0 -> GNodes (GNode011 (x0, r0)))
-     (fun i0 ->
-     match f None with
-     | Some x1 ->
-       let l = gmap_dep_ne_singleton i0 x1 in GNodes (GNode111 (l, x0, r))
-     | None -> GNodes (GNode011 (x0, r)))
-     (fun _ ->
-     match f (Some x0) with
-     | Some a ->
-       let p0 = (__, a) in let (_, x1) = p0 in GNodes (GNode011 (x1, r))
-     | None -> GNodes (GNode001 r))
-     i)
-| GNode100 l ->
-  ((fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-     (fun i0 ->
-     match f None with
-     | Some x0 ->
-       let r = gmap_dep_ne_singleton i0 x0 in GNodes (GNode101 (l, r))
-     | None -> GNodes (GNode100 l))
-     (fun i0 ->
-     match gmap_dep_ne_partial_alter f i0 l with
-     | GEmpty -> GEmpty
-     | GNodes l0 -> GNodes (GNode100 l0))
-     (fun _ ->
-     match f None with
-     | Some a ->
-       let p0 = (__, a) in let (_, x0) = p0 in GNodes (GNode110 (l, x0))
-     | None -> GNodes (GNode100 l))
-     i)
-| GNode101 (l, r) ->
-  ((fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-     (fun i0 ->
-     match gmap_dep_ne_partial_alter f i0 r with
-     | GEmpty -> GNodes (GNode100 l)
-     | GNodes r0 -> GNodes (GNode101 (l, r0)))
-     (fun i0 ->
-     match gmap_dep_ne_partial_alter f i0 l with
-     | GEmpty -> GNodes (GNode001 r)
-     | GNodes l0 -> GNodes (GNode101 (l0, r)))
-     (fun _ ->
-     match f None with
-     | Some a ->
-       let p0 = (__, a) in let (_, x0) = p0 in GNodes (GNode111 (l, x0, r))
-     | None -> GNodes (GNode101 (l, r)))
-     i)
-| GNode110 (l, x0) ->
-  ((fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-     (fun i0 ->
-     match f None with
-     | Some x1 ->
-       let r = gmap_dep_ne_singleton i0 x1 in GNodes (GNode111 (l, x0, r))
-     | None -> GNodes (GNode110 (l, x0)))
-     (fun i0 ->
-     match gmap_dep_ne_partial_alter f i0 l with
-     | GEmpty -> GNodes (GNode010 x0)
-     | GNodes l0 -> GNodes (GNode110 (l0, x0)))
-     (fun _ ->
-     match f (Some x0) with
-     | Some a ->
-       let p0 = (__, a) in let (_, x1) = p0 in GNodes (GNode110 (l, x1))
-     | None -> GNodes (GNode100 l))
-     i)
-| GNode111 (l, x0, r) ->
-  ((fun f2p1 f2p f1 p ->
-  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
-     (fun i0 ->
-     match gmap_dep_ne_partial_alter f i0 r with
-     | GEmpty -> GNodes (GNode110 (l, x0))
-     | GNodes r0 -> GNodes (GNode111 (l, x0, r0)))
-     (fun i0 ->
-     match gmap_dep_ne_partial_alter f i0 l with
-     | GEmpty -> GNodes (GNode011 (x0, r))
-     | GNodes l0 -> GNodes (GNode111 (l0, x0, r)))
-     (fun _ ->
-     match f (Some x0) with
-     | Some a ->
-       let p0 = (__, a) in let (_, x1) = p0 in GNodes (GNode111 (l, x1, r))
-     | None -> GNodes (GNode101 (l, r)))
-     i)
-
-(** val gmap_dep_partial_alter :
-    ('a1 option -> 'a1 option) -> int -> 'a1 gmap_dep -> 'a1 gmap_dep **)
-
-let gmap_dep_partial_alter f i x =
-  gmap_partial_alter_aux (fun x0 _ -> gmap_dep_ne_partial_alter f x0) f i x
-
-(** val gmap_partial_alter :
-    ('a1, 'a1) relDecision -> 'a1 countable -> ('a1, 'a2, ('a1, 'a2) gmap)
-    partialAlter **)
-
-let gmap_partial_alter _ h f k pat0 =
-  gmap_dep_partial_alter f (h.encode k) pat0
-
-(** val gmap_dep_ne_fmap :
-    ('a1 -> 'a2) -> 'a1 gmap_dep_ne -> 'a2 gmap_dep_ne **)
-
-let rec gmap_dep_ne_fmap f = function
-| GNode001 r -> GNode001 (gmap_dep_ne_fmap f r)
-| GNode010 x0 -> GNode010 (f x0)
-| GNode011 (x0, r) -> GNode011 ((f x0), (gmap_dep_ne_fmap f r))
-| GNode100 l -> GNode100 (gmap_dep_ne_fmap f l)
-| GNode101 (l, r) -> GNode101 ((gmap_dep_ne_fmap f l), (gmap_dep_ne_fmap f r))
-| GNode110 (l, x0) -> GNode110 ((gmap_dep_ne_fmap f l), (f x0))
-| GNode111 (l, x0, r) ->
-  GNode111 ((gmap_dep_ne_fmap f l), (f x0), (gmap_dep_ne_fmap f r))
-
-(** val gmap_dep_fmap : ('a1 -> 'a2) -> 'a1 gmap_dep -> 'a2 gmap_dep **)
-
-let gmap_dep_fmap f = function
-| GEmpty -> GEmpty
-| GNodes t -> GNodes (gmap_dep_ne_fmap f t)
-
-(** val gmap_fmap :
-    ('a1, 'a1) relDecision -> 'a1 countable -> (__ -> __) -> ('a1, __) gmap
-    -> ('a1, __) gmap **)
-
-let gmap_fmap _ _ =
-  gmap_dep_fmap
-
-(** val gmap_dep_omap_aux :
-    ('a1 gmap_dep_ne -> 'a2 gmap_dep) -> 'a1 gmap_dep -> 'a2 gmap_dep **)
-
-let gmap_dep_omap_aux go = function
-| GEmpty -> GEmpty
-| GNodes t' -> go t'
-
-(** val gmap_dep_ne_omap :
-    ('a1 -> 'a2 option) -> 'a1 gmap_dep_ne -> 'a2 gmap_dep **)
-
-let rec gmap_dep_ne_omap f x =
-  gmap_dep_ne_case x (fun ml mx mr ->
-    gNode (gmap_dep_omap_aux (fun x0 -> gmap_dep_ne_omap f x0) ml)
-      (mbind (Obj.magic (fun _ _ -> option_bind)) (fun pat0 ->
-        let (_, x0) = pat0 in
-        fmap (Obj.magic (fun _ _ -> option_fmap)) (fun x1 -> (__, x1))
-          (Obj.magic f x0))
-        (Obj.magic mx))
-      (gmap_dep_omap_aux (fun x0 -> gmap_dep_ne_omap f x0) mr))
-
-(** val gmap_merge_aux :
-    ('a1 gmap_dep_ne -> 'a2 gmap_dep_ne -> 'a3 gmap_dep) -> ('a1 option ->
-    'a2 option -> 'a3 option) -> 'a1 gmap_dep -> 'a2 gmap_dep -> 'a3 gmap_dep **)
-
-let gmap_merge_aux go f mt1 mt2 =
-  match mt1 with
-  | GEmpty ->
-    (match mt2 with
-     | GEmpty -> GEmpty
-     | GNodes t2' -> gmap_dep_ne_omap (fun x -> f None (Some x)) t2')
-  | GNodes t1' ->
-    (match mt2 with
-     | GEmpty -> gmap_dep_ne_omap (fun x -> f (Some x) None) t1'
-     | GNodes t2' -> go t1' t2')
-
-(** val diag_None' :
-    ('a1 option -> 'a2 option -> 'a3 option) -> (__ * 'a1) option ->
-    (__ * 'a2) option -> (__ * 'a3) option **)
-
-let diag_None' f mx my =
-  match mx with
-  | Some p0 ->
-    let (_, x) = p0 in
-    (match my with
-     | Some p1 ->
-       let (_, y) = p1 in
-       fmap (Obj.magic (fun _ _ -> option_fmap)) (fun x0 -> (__, x0))
-         (Obj.magic f (Some x) (Some y))
-     | None ->
-       fmap (Obj.magic (fun _ _ -> option_fmap)) (fun x0 -> (__, x0))
-         (Obj.magic f (Some x) None))
-  | None ->
-    (match my with
-     | Some p0 ->
-       let (_, y) = p0 in
-       fmap (Obj.magic (fun _ _ -> option_fmap)) (fun x -> (__, x))
-         (Obj.magic f None (Some y))
-     | None -> None)
-
-(** val gmap_dep_ne_merge :
-    ('a1 option -> 'a2 option -> 'a3 option) -> 'a1 gmap_dep_ne -> 'a2
-    gmap_dep_ne -> 'a3 gmap_dep **)
-
-let rec gmap_dep_ne_merge f x x0 =
-  gmap_dep_ne_case x (fun ml1 mx1 mr1 ->
-    gmap_dep_ne_case x0 (fun ml2 mx2 mr2 ->
-      gNode
-        (gmap_merge_aux (fun x1 x2 -> gmap_dep_ne_merge f x1 x2) f ml1 ml2)
-        (diag_None' f mx1 mx2)
-        (gmap_merge_aux (fun x1 x2 -> gmap_dep_ne_merge f x1 x2) f mr1 mr2)))
-
-(** val gmap_dep_merge :
-    ('a1 option -> 'a2 option -> 'a3 option) -> 'a1 gmap_dep -> 'a2 gmap_dep
-    -> 'a3 gmap_dep **)
-
-let gmap_dep_merge f =
-  gmap_merge_aux (gmap_dep_ne_merge f) f
-
-(** val gmap_merge :
-    ('a1, 'a1) relDecision -> 'a1 countable -> (__ option -> __ option -> __
-    option) -> ('a1, __) gmap -> ('a1, __) gmap -> ('a1, __) gmap **)
-
-let gmap_merge _ _ =
-  gmap_dep_merge
-
-(** val gmap_fold_aux :
-    (int -> 'a2 -> 'a1 gmap_dep_ne -> 'a2) -> int -> 'a2 -> 'a1 gmap_dep ->
-    'a2 **)
-
-let gmap_fold_aux go i y = function
-| GEmpty -> y
-| GNodes t -> go i y t
-
-(** val gmap_dep_ne_fold :
-    (int -> 'a1 -> 'a2 -> 'a2) -> int -> 'a2 -> 'a1 gmap_dep_ne -> 'a2 **)
-
-let rec gmap_dep_ne_fold f x x0 x1 =
-  gmap_dep_ne_case x1 (fun ml mx mr ->
-    gmap_fold_aux (fun x2 x3 x4 -> gmap_dep_ne_fold f x2 x3 x4)
-      ((fun p->1+2*p) x)
-      (gmap_fold_aux (fun x2 x3 x4 -> gmap_dep_ne_fold f x2 x3 x4)
-        ((fun p->2*p) x)
-        (match mx with
-         | Some p0 -> let (_, x2) = p0 in f (Coq0_Pos.reverse x) x2 x0
-         | None -> x0)
-        ml)
-      mr)
-
-(** val gmap_dep_fold :
-    (int -> 'a1 -> 'a2 -> 'a2) -> int -> 'a2 -> 'a1 gmap_dep -> 'a2 **)
-
-let gmap_dep_fold f =
-  gmap_fold_aux (gmap_dep_ne_fold f)
-
-(** val gmap_fold :
-    ('a1, 'a1) relDecision -> 'a1 countable -> ('a1 -> 'a2 -> __ -> __) -> __
-    -> ('a1, 'a2) gmap -> __ **)
-
-let gmap_fold _ h f y pat0 =
-  gmap_dep_fold (fun i x ->
-    match h.decode i with
-    | Some k -> f k x
-    | None -> id) 1 y pat0
-
-type 'k gset = ('k, unit) gmap mapset'
-
-(** val gset_empty :
-    ('a1, 'a1) relDecision -> 'a1 countable -> 'a1 gset empty **)
-
-let gset_empty eqDecision0 h =
-  mapset_empty (fun _ -> gmap_empty eqDecision0 h)
-
-(** val gset_singleton :
-    ('a1, 'a1) relDecision -> 'a1 countable -> ('a1, 'a1 gset) singleton **)
-
-let gset_singleton eqDecision0 h =
-  mapset_singleton (fun _ -> gmap_empty eqDecision0 h)
-    (Obj.magic (fun _ -> gmap_partial_alter eqDecision0 h))
-
-(** val gset_union :
-    ('a1, 'a1) relDecision -> 'a1 countable -> 'a1 gset union **)
-
-let gset_union eqDecision0 h =
-  mapset_union (Obj.magic (fun _ _ _ -> gmap_merge eqDecision0 h))
-
-(** val gset_difference :
-    ('a1, 'a1) relDecision -> 'a1 countable -> 'a1 gset difference **)
-
-let gset_difference eqDecision0 h =
-  mapset_difference (Obj.magic (fun _ _ _ -> gmap_merge eqDecision0 h))
-
-(** val gset_elements :
-    ('a1, 'a1) relDecision -> 'a1 countable -> ('a1, 'a1 gset) elements **)
-
-let gset_elements eqDecision0 h =
-  mapset_elements (Obj.magic (fun _ _ -> gmap_fold eqDecision0 h))
-
-(** val gset_elem_of_dec :
-    ('a1, 'a1) relDecision -> 'a1 countable -> ('a1, 'a1 gset) relDecision **)
-
-let gset_elem_of_dec eqDecision0 h =
-  mapset_elem_of_dec (Obj.magic (fun _ -> gmap_lookup eqDecision0 h))
-
-(** val gset_dom :
-    ('a1, 'a1) relDecision -> 'a1 countable -> (('a1, 'a2) gmap, 'a1 gset) dom **)
-
-let gset_dom eqDecision0 h m =
-  mapset_dom (Obj.magic (fun _ _ -> gmap_fmap eqDecision0 h)) (Obj.magic m)
-
-(** val gset_to_gmap :
-    ('a1, 'a1) relDecision -> 'a1 countable -> 'a2 -> 'a1 gset -> ('a1, 'a2)
-    gmap **)
-
-let gset_to_gmap eqDecision0 h x x0 =
-  fmap (Obj.magic (fun _ _ -> gmap_fmap eqDecision0 h)) (fun _ -> x)
-    (Obj.magic x0)
-
-type mailbox = val0 list * val0 list
-
-(** val emptyBox : mailbox **)
-
-let emptyBox =
-  ([], [])
-
-type processFlag = bool
-
-type liveProcess = (((frameStack * redex) * mailbox) * pID gset) * processFlag
-
-(** val singleton_PID : (pID, pID gset) singleton **)
-
-let singleton_PID x =
-  singleton0 (gset_singleton Coq_Nat.eq_dec nat_countable) x
-
-type deadProcess = (pID, val0) gmap
-
-type process = (liveProcess, deadProcess) sum
-
-type signal =
-| SMessage of val0
-| SExit of val0 * bool
-| SLink
-| SUnlink
-
-type action =
-| ASend of pID * pID * signal
-| AArrive of pID * pID * signal
-| ASelf of pID
-| ASpawn of pID * val0 * val0 * bool
-| Coq__UU03c4_
-| Coq__UU03b5_
-
-(** val removeMessage : mailbox -> mailbox option **)
-
-let removeMessage = function
-| (m1, l) -> (match l with
-              | [] -> None
-              | _ :: m2 -> Some ([], (app m1 m2)))
-
-(** val peekMessage : mailbox -> val0 option **)
-
-let peekMessage = function
-| (_, l) -> (match l with
-             | [] -> None
-             | msg :: _ -> Some msg)
-
-(** val recvNext : mailbox -> mailbox option **)
-
-let recvNext = function
-| (m1, l) ->
-  (match l with
-   | [] -> None
-   | msg :: m2 -> Some ((app m1 (msg :: [])), m2))
-
-(** val mailboxPush : mailbox -> val0 -> mailbox **)
-
-let mailboxPush m msg =
-  ((fst m), (app (snd m) (msg :: [])))
-
-(** val lit_from_bool : bool -> val0 **)
-
-let lit_from_bool = function
-| true -> VLit (Atom ('t'::('r'::('u'::('e'::[])))))
-| false -> VLit (Atom ('f'::('a'::('l'::('s'::('e'::[]))))))
-
-(** val bool_from_lit : val0 -> bool option **)
-
-let bool_from_lit = function
-| VLit l ->
-  (match l with
-   | Atom x ->
-     if eqb0 x ('t'::('r'::('u'::('e'::[]))))
-     then Some true
-     else if eqb0 x ('f'::('a'::('l'::('s'::('e'::[])))))
-          then Some false
-          else None
-   | Integer _ -> None)
-| _ -> None
-
-(** val signal_eqb_strict : signal -> signal -> bool **)
-
-let signal_eqb_strict sig1 sig2 =
-  match sig1 with
-  | SMessage v1 -> (match sig2 with
-                    | SMessage v2 -> (=) v1 v2
-                    | _ -> false)
-  | SExit (v1, b1) ->
-    (match sig2 with
-     | SExit (v2, b2) -> (&&) ((=) v1 v2) (eqb b1 b2)
-     | _ -> false)
-  | SLink -> (match sig2 with
-              | SLink -> true
-              | _ -> false)
-  | SUnlink -> (match sig2 with
-                | SUnlink -> true
-                | _ -> false)
-
-type ether = (signal list) PIDPIDMap.t
-
-type processPool = process PIDMap.t
-
-type node = ether * processPool
-
-(** val dead_lookup : pID -> (pID, val0) gmap -> val0 option **)
-
-let dead_lookup pid links =
-  lookup0 (gmap_lookup Coq_Nat.eq_dec nat_countable) pid links
-
-(** val dead_delete : pID -> (pID, val0) gmap -> (pID, val0) gmap **)
-
-let dead_delete pid links =
-  delete0 (map_delete (gmap_partial_alter Coq_Nat.eq_dec nat_countable)) pid
-    links
-
-(** val dead_domain : (pID, val0) gmap -> pID gset **)
-
-let dead_domain links =
-  dom0 (gset_dom Coq_Nat.eq_dec nat_countable) links
-
-(** val dead_size : (pID, val0) gmap -> int **)
-
-let dead_size links =
-  map_size (fun _ -> gmap_fold Coq_Nat.eq_dec nat_countable) links
-
-(** val pids_set_to_map : val0 -> pID gset -> (pID, val0) gmap **)
-
-let pids_set_to_map reason links =
-  gset_to_gmap Coq_Nat.eq_dec nat_countable reason links
-
-(** val pids_insert : pID -> pID gset -> pID gset **)
-
-let pids_insert new0 links =
-  union0 (gset_union Coq_Nat.eq_dec nat_countable) links
-    (singleton0 singleton_PID new0)
-
-(** val pids_delete : pID -> pID gset -> pID gset **)
-
-let pids_delete to_del links =
-  difference0 (gset_difference Coq_Nat.eq_dec nat_countable) links
-    (singleton0 singleton_PID to_del)
-
-(** val pids_empty : pID gset **)
-
-let pids_empty =
-  empty0 (gset_empty Coq_Nat.eq_dec nat_countable)
-
-(** val pids_member : pID -> pID gset -> bool **)
-
-let pids_member pid pids =
-  if gset_elem_of_dec Coq_Nat.eq_dec nat_countable pid pids
-  then true
-  else false
-
-(** val pids_union : pID gset -> pID gset -> pID gset **)
-
-let pids_union pids1 pids2 =
-  union0 (gset_union Coq_Nat.eq_dec nat_countable) pids1 pids2
-
-(** val pids_singleton : pID -> pID gset **)
-
-let pids_singleton pid =
-  singleton0 singleton_PID pid
-
-(** val pids_toList : pID gset -> pID list **)
-
-let pids_toList pids =
-  elements0 (gset_elements Coq_Nat.eq_dec nat_countable) pids
-
-(** val pids_fresh : pID gset -> pID **)
-
-let pids_fresh pids =
-  fresh0
-    (set_fresh (gset_elements Coq_Nat.eq_dec nat_countable) nat_infinite) pids
-
-(** val pids_foldWithKey :
-    (pID -> val0 -> pID gset -> pID gset) -> pID gset -> (pID, val0) gmap ->
-    pID gset **)
-
-let pids_foldWithKey f acc linkmap =
-  map_fold (fun _ -> gmap_fold Coq_Nat.eq_dec nat_countable) f acc linkmap
-
-(** val etherAdd_Interp : pID -> pID -> signal -> ether -> ether **)
-
-let etherAdd_Interp source dest m n0 =
-  match (PIDPIDMap.find_opt) (source, dest) n0 with
-  | Some l -> (PIDPIDMap.add) (source, dest) (app l (m :: [])) n0
-  | None -> (PIDPIDMap.add) (source, dest) (m :: []) n0
-
-(** val etherPop_Interp : pID -> pID -> ether -> (signal * ether) option **)
-
-let etherPop_Interp source dest n0 =
-  match (PIDPIDMap.find_opt) (source, dest) n0 with
-  | Some l ->
-    (match l with
-     | [] -> None
-     | x :: xs -> Some (x, ((PIDPIDMap.add) (source, dest) xs n0)))
-  | None -> None
-
-(** val flat_union_Interp : ('a1 -> pID gset) -> 'a1 list -> pID gset **)
-
-let flat_union_Interp f l =
-  fold_right (fun x acc -> pids_union (f x) acc) pids_empty l
-
-(** val usedPIDsExp_Interp : exp -> pID gset **)
-
-let rec usedPIDsExp_Interp = function
-| VVal e0 -> usedPIDsVal_Interp e0
-| EExp e0 -> usedPIDsNVal_Interp e0
-
-(** val usedPIDsVal_Interp : val0 -> pID gset **)
-
-and usedPIDsVal_Interp = function
-| VPid p -> pids_singleton p
-| VCons (hd, tl) -> pids_union (usedPIDsVal_Interp hd) (usedPIDsVal_Interp tl)
-| VTuple l -> flat_union_Interp usedPIDsVal_Interp l
-| VMap l ->
-  flat_union_Interp (fun x ->
-    pids_union (usedPIDsVal_Interp (fst x)) (usedPIDsVal_Interp (snd x))) l
-| VClos (ext, _, _, e) ->
-  pids_union (usedPIDsExp_Interp e)
-    (flat_union_Interp (fun x -> usedPIDsExp_Interp (snd x)) ext)
-| _ -> pids_empty
-
-(** val usedPIDsNVal_Interp : nonVal -> pID gset **)
-
-and usedPIDsNVal_Interp = function
-| EFun (_, e) -> usedPIDsExp_Interp e
-| EValues el -> flat_union_Interp usedPIDsExp_Interp el
-| ECons (hd, tl) -> pids_union (usedPIDsExp_Interp hd) (usedPIDsExp_Interp tl)
-| ETuple l -> flat_union_Interp usedPIDsExp_Interp l
-| EMap l ->
-  flat_union_Interp (fun x ->
-    pids_union (usedPIDsExp_Interp (fst x)) (usedPIDsExp_Interp (snd x))) l
+type pID = int
+
+type lit =
+| Atom of char list
+| Integer of int
+
+type binType =
+| IntType
+| FloatType
+| BinaryType
+| BitstringType
+| Utf8Type
+| Utf16Type
+| Utf32Type
+
+type binSign =
+| Signed
+| Unsigned
+
+type binEnd =
+| BigEndian
+| LittleEndian
+| NativeEndian
+
+type ('t1, 't2) segment = { seg_val : 't1; seg_size : 't2; seg_unit : 
+                            int; seg_type : binType; seg_sign : binSign;
+                            seg_endian : binEnd }
+
+type funId = int * int
+
+type var = int
+
+type exp =
+| VVal of val0
+| EExp of nonVal
+and val0 =
+| VNil
+| VLit of lit
+| VPid of pID
+| VCons of val0 * val0
+| VTuple of val0 list
+| VMap of (val0 * val0) list
+| VVar of var
+| VFunId of funId
+| VClos of ((int * int) * exp) list * int * int * exp
+| VBitstring of bvn
+and nonVal =
+| EFun of int * exp
+| EValues of exp list
+| ECons of exp * exp
+| ETuple of exp list
+| EMap of (exp * exp) list
+| ECall of exp * exp * exp list
+| EPrimOp of char list * exp list
+| EApp of exp * exp list
+| ECase of exp * ((pat list * exp) * exp) list
+| ELet of int * exp * exp
+| ESeq of exp * exp
+| ELetRec of (int * exp) list * exp
+| ETry of exp * int * exp * int * exp
+| EBin of exp list
+| ESeg of (exp, exp) segment
+and pat =
+| PVar
+| PLit of lit
+| PCons of pat * pat
+| PTuple of pat list
+| PMap of (pat * pat) list
+| PNil
+| PBin of (pat, val0) segment list
+
+(** val errorVal : val0 **)
+
+let errorVal =
+  VLit (Atom ('e'::('r'::('r'::('o'::('r'::[]))))))
+
+type excClass =
+| Error
+| Throw
+| Exit
+
+(** val exclass_to_value : excClass -> val0 **)
+
+let exclass_to_value = function
+| Error -> VLit (Atom ('e'::('r'::('r'::('o'::('r'::[]))))))
+| Throw -> VLit (Atom ('t'::('h'::('r'::('o'::('w'::[]))))))
+| Exit -> VLit (Atom ('e'::('x'::('i'::('t'::[])))))
+
+type exception0 = (excClass * val0) * val0
+
+(** val badarith : val0 -> exception0 **)
+
+let badarith v =
+  ((Error, (VLit (Atom
+    ('b'::('a'::('d'::('a'::('r'::('i'::('t'::('h'::[]))))))))))), v)
+
+(** val badarg : val0 -> exception0 **)
+
+let badarg v =
+  ((Error, (VLit (Atom ('b'::('a'::('d'::('a'::('r'::('g'::[]))))))))), v)
+
+(** val badmap : val0 -> exception0 **)
+
+let badmap v =
+  ((Error, (VTuple ((VLit (Atom
+    ('b'::('a'::('d'::('m'::('a'::('p'::[])))))))) :: (v :: [])))), VNil)
+
+(** val badkey : val0 -> exception0 **)
+
+let badkey v =
+  ((Error, (VTuple ((VLit (Atom
+    ('b'::('a'::('d'::('k'::('e'::('y'::[])))))))) :: (v :: [])))), VNil)
+
+(** val undef : val0 -> exception0 **)
+
+let undef v =
+  ((Error, (VLit (Atom ('u'::('n'::('d'::('e'::('f'::[])))))))), v)
+
+(** val badfun : val0 -> exception0 **)
+
+let badfun v =
+  ((Error, (VTuple ((VLit (Atom
+    ('b'::('a'::('d'::('f'::('u'::('n'::[])))))))) :: (v :: [])))), VNil)
+
+(** val badarity : val0 -> val0 -> exception0 **)
+
+let badarity f args =
+  ((Error, (VTuple ((VLit (Atom
+    ('b'::('a'::('d'::('a'::('r'::('i'::('t'::('y'::[])))))))))) :: ((VTuple
+    (f :: (args :: []))) :: [])))), VNil)
+
+(** val if_clause : exception0 **)
+
+let if_clause =
+  ((Error, (VLit (Atom
+    ('i'::('f'::('_'::('c'::('l'::('a'::('u'::('s'::('e'::[])))))))))))),
+    VNil)
+
+(** val timeout_value : val0 -> exception0 **)
+
+let timeout_value v =
+  ((Error, (VLit (Atom
+    ('t'::('i'::('m'::('e'::('o'::('u'::('t'::('_'::('v'::('a'::('l'::('u'::('e'::[])))))))))))))))),
+    v)
+
+type valSeq = val0 list
+
+type redex =
+| RExp of exp
+| RValSeq of valSeq
+| RExc of exception0
+| RBox
+
+(** val convert_to_closlist : ((int * int) * exp) list -> val0 list **)
+
+let convert_to_closlist l =
+  map (fun pat0 ->
+    let (y, e) = pat0 in let (id0, vc) = y in VClos (l, id0, vc, e)) l
+
+(** val patVars : pat -> int **)
+
+let rec patVars = function
+| PVar -> Stdlib.Int.succ 0
+| PCons (hd, tl) -> add (patVars hd) (patVars tl)
+| PTuple l -> fold_right (fun x y -> add (patVars x) y) 0 l
+| PMap l ->
+  fold_right (fun pat0 y ->
+    let (a, b) = pat0 in add (add (patVars a) (patVars b)) y) 0 l
+| PBin l -> fold_right (fun seg acc -> add (patVars seg.seg_val) acc) 0 l
+| _ -> 0
+
+(** val patListVars : pat list -> int **)
+
+let patListVars pl =
+  fold_right (fun x y -> add (patVars x) y) 0 pl
+
+type renaming = int -> int
+
+(** val upren : renaming -> renaming **)
+
+let upren _UU03c1_ n0 =
+  (fun fO fS n -> if n=0 then fO () else fS (n-1))
+    (fun _ -> 0)
+    (fun n' -> Stdlib.Int.succ (_UU03c1_ n'))
+    n0
+
+(** val iterate : ('a1 -> 'a1) -> int -> 'a1 -> 'a1 **)
+
+let rec iterate f n0 a =
+  (fun fO fS n -> if n=0 then fO () else fS (n-1))
+    (fun _ -> a)
+    (fun n' -> f (iterate f n' a))
+    n0
+
+(** val rename : renaming -> exp -> exp **)
+
+let rec rename _UU03c1_ = function
+| VVal e -> VVal (renameVal _UU03c1_ e)
+| EExp e -> EExp (renameNonVal _UU03c1_ e)
+
+(** val renameVal : renaming -> val0 -> val0 **)
+
+and renameVal _UU03c1_ ex = match ex with
+| VCons (hd, tl) -> VCons ((renameVal _UU03c1_ hd), (renameVal _UU03c1_ tl))
+| VTuple l -> VTuple (map (renameVal _UU03c1_) l)
+| VMap l -> VMap (map (prod_map (renameVal _UU03c1_) (renameVal _UU03c1_)) l)
+| VVar n0 -> VVar (_UU03c1_ n0)
+| VFunId n0 -> let (n1, a) = n0 in VFunId ((_UU03c1_ n1), a)
+| VClos (ext, id0, vl, e) ->
+  VClos
+    ((map (fun pat0 ->
+       let (y, x) = pat0 in
+       let (i, ls) = y in
+       ((i, ls), (rename (iterate upren (add (length ext) ls) _UU03c1_) x)))
+       ext),
+    id0, vl, (rename (iterate upren (add (length ext) vl) _UU03c1_) e))
+| VBitstring b -> VBitstring b
+| _ -> ex
+
+(** val renameNonVal : renaming -> nonVal -> nonVal **)
+
+and renameNonVal _UU03c1_ = function
+| EFun (vl, e) -> EFun (vl, (rename (iterate upren vl _UU03c1_) e))
+| EValues el -> EValues (map (rename _UU03c1_) el)
+| ECons (hd, tl) -> ECons ((rename _UU03c1_ hd), (rename _UU03c1_ tl))
+| ETuple l -> ETuple (map (rename _UU03c1_) l)
+| EMap l -> EMap (map (prod_map (rename _UU03c1_) (rename _UU03c1_)) l)
 | ECall (m, f, l) ->
-  pids_union (usedPIDsExp_Interp m)
-    (pids_union (usedPIDsExp_Interp f)
-      (flat_union_Interp usedPIDsExp_Interp l))
-| EPrimOp (_, l) -> flat_union_Interp usedPIDsExp_Interp l
-| EApp (exp0, l) ->
-  pids_union (usedPIDsExp_Interp exp0)
-    (flat_union_Interp usedPIDsExp_Interp l)
+  ECall ((rename _UU03c1_ m), (rename _UU03c1_ f), (map (rename _UU03c1_) l))
+| EPrimOp (f, l) -> EPrimOp (f, (map (rename _UU03c1_) l))
+| EApp (e, l) -> EApp ((rename _UU03c1_ e), (map (rename _UU03c1_) l))
 | ECase (e, l) ->
-  pids_union (usedPIDsExp_Interp e)
-    (flat_union_Interp (fun x ->
-      pids_union (usedPIDsExp_Interp (snd (fst x)))
-        (usedPIDsExp_Interp (snd x)))
-      l)
-| ELet (_, e1, e2) ->
-  pids_union (usedPIDsExp_Interp e1) (usedPIDsExp_Interp e2)
-| ESeq (e1, e2) -> pids_union (usedPIDsExp_Interp e1) (usedPIDsExp_Interp e2)
+  ECase ((rename _UU03c1_ e),
+    (map (fun pat0 ->
+      let (y0, y) = pat0 in
+      let (p, x) = y0 in
+      (((map (renamePat _UU03c1_) p),
+      (rename (iterate upren (patListVars p) _UU03c1_) x)),
+      (rename (iterate upren (patListVars p) _UU03c1_) y))) l))
+| ELet (l, e1, e2) ->
+  ELet (l, (rename _UU03c1_ e1), (rename (iterate upren l _UU03c1_) e2))
+| ESeq (e1, e2) -> ESeq ((rename _UU03c1_ e1), (rename _UU03c1_ e2))
 | ELetRec (l, e) ->
-  pids_union (usedPIDsExp_Interp e)
-    (flat_union_Interp (fun x -> usedPIDsExp_Interp (snd x)) l)
-| ETry (e1, _, e2, _, e3) ->
-  pids_union (usedPIDsExp_Interp e1)
-    (pids_union (usedPIDsExp_Interp e2) (usedPIDsExp_Interp e3))
+  ELetRec
+    ((map (fun pat0 ->
+       let (n0, x) = pat0 in
+       (n0, (rename (iterate upren (add (length l) n0) _UU03c1_) x))) l),
+    (rename (iterate upren (length l) _UU03c1_) e))
+| ETry (e1, vl1, e2, vl2, e3) ->
+  ETry ((rename _UU03c1_ e1), vl1, (rename (iterate upren vl1 _UU03c1_) e2),
+    vl2, (rename (iterate upren vl2 _UU03c1_) e3))
+| EBin l -> EBin (map (rename _UU03c1_) l)
+| ESeg seg ->
+  let { seg_val = val1; seg_size = size1; seg_unit = u; seg_type = t;
+    seg_sign = s; seg_endian = e } = seg
+  in
+  ESeg { seg_val = (rename _UU03c1_ val1); seg_size =
+  (rename _UU03c1_ size1); seg_unit = u; seg_type = t; seg_sign = s;
+  seg_endian = e }
 
-(** val usedPIDsRed_Interp : redex -> pID gset **)
+(** val renamePat : renaming -> pat -> pat **)
 
-let usedPIDsRed_Interp = function
-| RExp e -> usedPIDsExp_Interp e
-| RValSeq vs -> flat_union_Interp usedPIDsVal_Interp vs
-| RExc e ->
-  pids_union (usedPIDsVal_Interp (snd (fst e))) (usedPIDsVal_Interp (snd e))
-| RBox -> pids_empty
+and renamePat _UU03c1_ p = match p with
+| PCons (hd, tl) -> PCons ((renamePat _UU03c1_ hd), (renamePat _UU03c1_ tl))
+| PTuple l -> PTuple (map (renamePat _UU03c1_) l)
+| PMap l -> PMap (map (prod_map (renamePat _UU03c1_) (renamePat _UU03c1_)) l)
+| PBin segments ->
+  PBin
+    (map (fun seg ->
+      let { seg_val = val1; seg_size = size1; seg_unit = u; seg_type = t;
+        seg_sign = s; seg_endian = e } = seg
+      in
+      { seg_val = (renamePat _UU03c1_ val1); seg_size =
+      (renameVal _UU03c1_ size1); seg_unit = u; seg_type = t; seg_sign = s;
+      seg_endian = e }) segments)
+| _ -> p
 
-(** val usedPIDsFrameId_Interp : frameIdent -> pID gset **)
+type substitution = int -> (val0, int) sum
 
-let usedPIDsFrameId_Interp = function
-| ICall (m, f) -> pids_union (usedPIDsVal_Interp m) (usedPIDsVal_Interp f)
-| IApp v -> usedPIDsVal_Interp v
-| _ -> pids_empty
+(** val idsubst : substitution **)
 
-(** val usedPIDsFrame_Interp : frame -> pID gset **)
+let idsubst x =
+  Inr x
 
-let usedPIDsFrame_Interp = function
-| FCons1 hd -> usedPIDsExp_Interp hd
-| FCons2 tl -> usedPIDsVal_Interp tl
-| FParams (ident, vl, el) ->
-  pids_union (usedPIDsFrameId_Interp ident)
-    (pids_union (flat_union_Interp usedPIDsVal_Interp vl)
-      (flat_union_Interp usedPIDsExp_Interp el))
-| FApp1 l -> flat_union_Interp usedPIDsExp_Interp l
-| FCallMod (f0, l) ->
-  pids_union (usedPIDsExp_Interp f0) (flat_union_Interp usedPIDsExp_Interp l)
-| FCallFun (m, l) ->
-  pids_union (usedPIDsVal_Interp m) (flat_union_Interp usedPIDsExp_Interp l)
-| FCase1 l ->
-  flat_union_Interp (fun x ->
-    pids_union (usedPIDsExp_Interp (snd (fst x))) (usedPIDsExp_Interp (snd x)))
-    l
-| FCase2 (lv, ex, le) ->
-  pids_union (usedPIDsExp_Interp ex)
-    (pids_union (flat_union_Interp usedPIDsVal_Interp lv)
-      (flat_union_Interp (fun x ->
-        pids_union (usedPIDsExp_Interp (snd (fst x)))
-          (usedPIDsExp_Interp (snd x)))
-        le))
-| FLet (_, e) -> usedPIDsExp_Interp e
-| FSeq e -> usedPIDsExp_Interp e
-| FTry (_, e2, _, e3) ->
-  pids_union (usedPIDsExp_Interp e2) (usedPIDsExp_Interp e3)
+(** val shift0 : substitution -> substitution **)
 
-(** val usedPIDsStack_Interp : frameStack -> pID gset **)
+let shift0 _UU03be_ s =
+  match _UU03be_ s with
+  | Inl exp0 -> Inl (renameVal (fun x -> Stdlib.Int.succ x) exp0)
+  | Inr num -> Inr (Stdlib.Int.succ num)
 
-let usedPIDsStack_Interp fs =
-  flat_union_Interp usedPIDsFrame_Interp fs
+(** val up_subst : substitution -> substitution **)
 
-(** val usedPIDsProc_Interp : process -> pID gset **)
+let up_subst _UU03be_ x =
+  (fun fO fS n -> if n=0 then fO () else fS (n-1))
+    (fun _ -> Inr 0)
+    (fun x' -> shift0 _UU03be_ x')
+    x
 
-let usedPIDsProc_Interp = function
-| Inl l ->
-  let (p0, _) = l in
-  let (p1, links) = p0 in
-  let (p2, mb) = p1 in
-  let (fs, r) = p2 in
-  pids_union (usedPIDsStack_Interp fs)
-    (pids_union (usedPIDsRed_Interp r)
-      (pids_union links
-        (pids_union (flat_union_Interp usedPIDsVal_Interp (fst mb))
-          (flat_union_Interp usedPIDsVal_Interp (snd mb)))))
-| Inr links ->
-  (fun _ l -> pids_foldWithKey (fun k x acc -> 
-    pids_union (pids_insert k (usedPIDsVal_Interp x)) acc) pids_empty l)
-    (fun k x -> pids_insert k (usedPIDsVal_Interp x)) links
+(** val subst : substitution -> exp -> exp **)
 
-(** val allPIDsPool_Interp : processPool -> pID gset **)
+let rec subst _UU03be_ = function
+| VVal v -> VVal (substVal _UU03be_ v)
+| EExp e -> EExp (substNonVal _UU03be_ e)
 
-let allPIDsPool_Interp _UU03a0_ =
-  flat_union_Interp (fun pat0 ->
-    let (_UU03b9_, proc) = pat0 in
-    pids_insert _UU03b9_ (usedPIDsProc_Interp proc))
-    ((PIDMap.bindings) _UU03a0_)
+(** val substVal : substitution -> val0 -> val0 **)
 
-(** val usedPIDsSignal_Interp : signal -> pID gset **)
+and substVal _UU03be_ ex = match ex with
+| VCons (hd, tl) -> VCons ((substVal _UU03be_ hd), (substVal _UU03be_ tl))
+| VTuple l -> VTuple (map (substVal _UU03be_) l)
+| VMap l -> VMap (map (prod_map (substVal _UU03be_) (substVal _UU03be_)) l)
+| VVar n0 -> (match _UU03be_ n0 with
+              | Inl exp0 -> exp0
+              | Inr num -> VVar num)
+| VFunId n0 ->
+  let (n1, a) = n0 in
+  (match _UU03be_ n1 with
+   | Inl exp0 -> exp0
+   | Inr num -> VFunId (num, a))
+| VClos (ext, id0, vl, e) ->
+  VClos
+    ((map (fun pat0 ->
+       let (y, x) = pat0 in
+       let (i, ls) = y in
+       ((i, ls), (subst (iterate up_subst (add (length ext) ls) _UU03be_) x)))
+       ext),
+    id0, vl, (subst (iterate up_subst (add (length ext) vl) _UU03be_) e))
+| VBitstring b -> VBitstring b
+| _ -> ex
 
-let usedPIDsSignal_Interp = function
-| SMessage e -> usedPIDsVal_Interp e
-| SExit (r, _) -> usedPIDsVal_Interp r
-| _ -> pids_empty
+(** val substNonVal : substitution -> nonVal -> nonVal **)
 
-(** val allPIDsEther_Interp : ether -> pID gset **)
+and substNonVal _UU03be_ = function
+| EFun (vl, e) -> EFun (vl, (subst (iterate up_subst vl _UU03be_) e))
+| EValues el -> EValues (map (subst _UU03be_) el)
+| ECons (hd, tl) -> ECons ((subst _UU03be_ hd), (subst _UU03be_ tl))
+| ETuple l -> ETuple (map (subst _UU03be_) l)
+| EMap l -> EMap (map (prod_map (subst _UU03be_) (subst _UU03be_)) l)
+| ECall (m, f, l) ->
+  ECall ((subst _UU03be_ m), (subst _UU03be_ f), (map (subst _UU03be_) l))
+| EPrimOp (f, l) -> EPrimOp (f, (map (subst _UU03be_) l))
+| EApp (e, l) -> EApp ((subst _UU03be_ e), (map (subst _UU03be_) l))
+| ECase (e, l) ->
+  ECase ((subst _UU03be_ e),
+    (map (fun pat0 ->
+      let (y0, y) = pat0 in
+      let (p, x) = y0 in
+      (((map (substPat _UU03be_) p),
+      (subst (iterate up_subst (patListVars p) _UU03be_) x)),
+      (subst (iterate up_subst (patListVars p) _UU03be_) y))) l))
+| ELet (l, e1, e2) ->
+  ELet (l, (subst _UU03be_ e1), (subst (iterate up_subst l _UU03be_) e2))
+| ESeq (e1, e2) -> ESeq ((subst _UU03be_ e1), (subst _UU03be_ e2))
+| ELetRec (l, e) ->
+  ELetRec
+    ((map (fun pat0 ->
+       let (n0, x) = pat0 in
+       (n0, (subst (iterate up_subst (add (length l) n0) _UU03be_) x))) l),
+    (subst (iterate up_subst (length l) _UU03be_) e))
+| ETry (e1, vl1, e2, vl2, e3) ->
+  ETry ((subst _UU03be_ e1), vl1, (subst (iterate up_subst vl1 _UU03be_) e2),
+    vl2, (subst (iterate up_subst vl2 _UU03be_) e3))
+| EBin l -> EBin (map (subst _UU03be_) l)
+| ESeg seg ->
+  let { seg_val = val1; seg_size = size1; seg_unit = u; seg_type = t;
+    seg_sign = s; seg_endian = e } = seg
+  in
+  ESeg { seg_val = (subst _UU03be_ val1); seg_size = (subst _UU03be_ size1);
+  seg_unit = u; seg_type = t; seg_sign = s; seg_endian = e }
 
-let allPIDsEther_Interp eth =
-  flat_union_Interp (fun pat0 ->
-    let (y, sigs) = pat0 in
-    let (_UU03b9_s, _UU03b9_d) = y in
-    pids_union (pids_insert _UU03b9_s (pids_singleton _UU03b9_d))
-      (flat_union_Interp usedPIDsSignal_Interp sigs))
-    ((PIDPIDMap.bindings) eth)
+(** val substPat : substitution -> pat -> pat **)
 
-(** val usedInPool_Interp : pID -> processPool -> bool **)
+and substPat _UU03c3_ p = match p with
+| PCons (hd, tl) -> PCons ((substPat _UU03c3_ hd), (substPat _UU03c3_ tl))
+| PTuple l -> PTuple (map (substPat _UU03c3_) l)
+| PMap l -> PMap (map (prod_map (substPat _UU03c3_) (substPat _UU03c3_)) l)
+| PBin segments ->
+  PBin
+    (map (fun seg ->
+      let { seg_val = val1; seg_size = size1; seg_unit = u; seg_type = t;
+        seg_sign = s; seg_endian = e } = seg
+      in
+      { seg_val = (substPat _UU03c3_ val1); seg_size =
+      (substVal _UU03c3_ size1); seg_unit = u; seg_type = t; seg_sign = s;
+      seg_endian = e }) segments)
+| _ -> p
 
-let usedInPool_Interp pid prs =
-  pids_member pid (allPIDsPool_Interp prs)
+(** val scons : 'a1 -> (int -> 'a1) -> int -> 'a1 **)
 
-(** val usedInEther_Interp : pID -> ether -> bool **)
+let scons s _UU03c3_ x =
+  (fun fO fS n -> if n=0 then fO () else fS (n-1))
+    (fun _ -> s)
+    (fun y -> _UU03c3_ y)
+    x
 
-let usedInEther_Interp pid eth =
-  pids_member pid (allPIDsEther_Interp eth)
+(** val list_subst : val0 list -> substitution -> substitution **)
 
-(** val convert_primop_to_code_Interp : char list -> primopCode **)
+let list_subst l _UU03be_ =
+  fold_right (fun v acc -> scons (Inl v) acc) _UU03be_ l
 
-let convert_primop_to_code_Interp s =
+(** val bvn_eqb : bvn -> bvn -> bool **)
+
+let bvn_eqb b1 b2 =
+  (&&) (Coq_N.eqb b1.bvn_n b2.bvn_n)
+    (Z.eqb (bvn_unsigned b1) (bvn_unsigned b2))
+
+(** val bvn_ltb : bvn -> bvn -> bool **)
+
+let bvn_ltb b1 b2 =
+  let n1 = b1.bvn_n in
+  let n2 = b2.bvn_n in
+  let m = Coq_N.min n1 n2 in
+  let p1 = Z.shiftr b1.bvn_val (Z.of_N (Coq_N.sub n1 m)) in
+  let p2 = Z.shiftr b2.bvn_val (Z.of_N (Coq_N.sub n2 m)) in
+  (||) (Z.ltb p1 p2) ((&&) (Z.eqb p1 p2) (Coq_N.ltb n1 n2))
+
+(** val z_to_bv_little : int -> int -> bv **)
+
+let z_to_bv_little n0 z0 =
+  let k =
+    Coq_N.div (Coq_N.add n0 ((fun p->1+2*p) ((fun p->1+2*p) 1)))
+      ((fun p->2*p) ((fun p->2*p) ((fun p->2*p) 1)))
+  in
+  let last_width =
+    Coq_N.sub n0
+      (Coq_N.mul ((fun p->2*p) ((fun p->2*p) ((fun p->2*p) 1)))
+        (Coq_N.sub k 1))
+  in
+  let high_bytes =
+    Coq2_list.coq_Z_to_little_endian (Z.of_N (Coq_N.sub k 1)) ((fun p->2*p)
+      ((fun p->2*p) ((fun p->2*p) 1))) z0
+  in
+  let high_part =
+    Coq2_list.little_endian_to_Z ((fun p->2*p) ((fun p->2*p) ((fun p->2*p)
+      1))) (Coq_list.reverse high_bytes)
+  in
+  let last_digit =
+    Z.modulo
+      (Z.shiftr z0
+        (Z.of_N
+          (Coq_N.mul ((fun p->2*p) ((fun p->2*p) ((fun p->2*p) 1)))
+            (Coq_N.sub k 1))))
+      (Z.pow ((fun p->2*p) 1) (Z.of_N last_width))
+  in
+  z_to_bv n0
+    (Z.add (Z.mul high_part (Z.pow ((fun p->2*p) 1) (Z.of_N last_width)))
+      last_digit)
+
+(** val little_bv_to_Z : int -> bv -> int **)
+
+let little_bv_to_Z n0 bits =
+  let k =
+    Coq_N.div (Coq_N.add n0 ((fun p->1+2*p) ((fun p->1+2*p) 1)))
+      ((fun p->2*p) ((fun p->2*p) ((fun p->2*p) 1)))
+  in
+  let last_width =
+    Coq_N.sub n0
+      (Coq_N.mul ((fun p->2*p) ((fun p->2*p) ((fun p->2*p) 1)))
+        (Coq_N.sub k 1))
+  in
+  let last_digit = Z.modulo bits (Z.pow ((fun p->2*p) 1) (Z.of_N last_width))
+  in
+  let high_part = Z.div bits (Z.pow ((fun p->2*p) 1) (Z.of_N last_width)) in
+  let high_bytes =
+    Coq_list.reverse
+      (Coq2_list.coq_Z_to_little_endian (Z.of_N (Coq_N.sub k 1))
+        ((fun p->2*p) ((fun p->2*p) ((fun p->2*p) 1))) high_part)
+  in
+  Coq2_list.little_endian_to_Z ((fun p->2*p) ((fun p->2*p) ((fun p->2*p) 1)))
+    (app high_bytes (last_digit :: []))
+
+(** val bvn_empty : bvn **)
+
+let bvn_empty =
+  { bvn_n = 0; bvn_val = (z_to_bv 0 0) }
+
+(** val bvn_app : bvn -> bvn -> bvn **)
+
+let bvn_app a b =
+  { bvn_n = (Coq_N.add a.bvn_n b.bvn_n); bvn_val =
+    (bv_concat (Coq_N.add a.bvn_n b.bvn_n) a.bvn_n b.bvn_n a.bvn_val
+      b.bvn_val) }
+
+(** val bvn_byte : int -> bvn **)
+
+let bvn_byte z0 =
+  { bvn_n = ((fun p->2*p) ((fun p->2*p) ((fun p->2*p) 1))); bvn_val =
+    (z_to_bv ((fun p->2*p) ((fun p->2*p) ((fun p->2*p) 1))) z0) }
+
+(** val bvn_aligned : bvn -> bool **)
+
+let bvn_aligned b =
+  Coq_N.eqb
+    (Coq_N.modulo b.bvn_n ((fun p->2*p) ((fun p->2*p) ((fun p->2*p) 1)))) 0
+
+(** val bvn_byte_size : bvn -> int **)
+
+let bvn_byte_size b =
+  Coq_N.add
+    (Coq_N.div b.bvn_n ((fun p->2*p) ((fun p->2*p) ((fun p->2*p) 1))))
+    (if bvn_aligned b then 0 else 1)
+
+(** val bvn_to_bytes : bvn -> int list * bvn **)
+
+let bvn_to_bytes b =
+  let n0 = b.bvn_n in
+  let r = Coq_N.modulo n0 ((fun p->2*p) ((fun p->2*p) ((fun p->2*p) 1))) in
+  let m = Coq_N.div n0 ((fun p->2*p) ((fun p->2*p) ((fun p->2*p) 1))) in
+  ((Coq_list.reverse
+     (Coq2_list.coq_Z_to_little_endian (Z.of_N m) ((fun p->2*p) ((fun p->2*p)
+       ((fun p->2*p) 1))) (Z.shiftr (bvn_unsigned b) (Z.of_N r)))),
+  { bvn_n = r; bvn_val = (bv_extract b.bvn_n 0 r b.bvn_val) })
+
+(** val bvn_split : int -> bvn -> bvn * bvn **)
+
+let bvn_split n0 b =
+  let front = bv_extract b.bvn_n (Coq_N.sub b.bvn_n n0) n0 b.bvn_val in
+  let rest = bv_extract b.bvn_n 0 (Coq_N.sub b.bvn_n n0) b.bvn_val in
+  ({ bvn_n = n0; bvn_val = front }, { bvn_n = (Coq_N.sub b.bvn_n n0);
+  bvn_val = rest })
+
+(** val bvn_to_chars : bvn -> char list **)
+
+let bvn_to_chars b =
+  map (fun z0 -> ascii_of_nat (Z.to_nat z0)) (fst (bvn_to_bytes b))
+
+module String_as_OT =
+ struct
+  (** val cmp : char list -> char list -> comparison **)
+
+  let cmp =
+    compare1
+ end
+
+(** val list_eqb : ('a1 -> 'a1 -> bool) -> 'a1 list -> 'a1 list -> bool **)
+
+let rec list_eqb eq l1 l2 =
+  match l1 with
+  | [] -> (match l2 with
+           | [] -> true
+           | _ :: _ -> false)
+  | x :: xs ->
+    (match l2 with
+     | [] -> false
+     | y :: ys -> (&&) (eq x y) (list_eqb eq xs ys))
+
+(** val lit_beq : lit -> lit -> bool **)
+
+let lit_beq l1 l2 =
+  match l1 with
+  | Atom a1 ->
+    (match l2 with
+     | Atom a2 -> if string_dec a1 a2 then true else false
+     | Integer _ -> false)
+  | Integer i1 -> (match l2 with
+                   | Atom _ -> false
+                   | Integer i2 -> Z.eqb i1 i2)
+
+(** val funid_eqb : funId -> funId -> bool **)
+
+let funid_eqb v1 v2 =
+  let (fid1, num1) = v1 in
+  let (fid2, num2) = v2 in (&&) ((=) fid1 fid2) ((=) num1 num2)
+
+(** val val_eqb : val0 -> val0 -> bool **)
+
+let rec val_eqb e1 e2 =
+  match e1 with
+  | VNil -> (match e2 with
+             | VNil -> true
+             | _ -> false)
+  | VLit l -> (match e2 with
+               | VLit l' -> lit_beq l l'
+               | _ -> false)
+  | VPid _ -> (match e2 with
+               | VPid _ -> true
+               | _ -> false)
+  | VCons (hd, tl) ->
+    (match e2 with
+     | VCons (hd', tl') -> (&&) (val_eqb hd hd') (val_eqb tl tl')
+     | _ -> false)
+  | VTuple l ->
+    (match e2 with
+     | VTuple l' ->
+       let rec blist l0 l'0 =
+         match l0 with
+         | [] -> (match l'0 with
+                  | [] -> true
+                  | _ :: _ -> false)
+         | x :: xs ->
+           (match l'0 with
+            | [] -> false
+            | x' :: xs' -> (&&) (val_eqb x x') (blist xs xs'))
+       in blist l l'
+     | _ -> false)
+  | VMap l ->
+    (match e2 with
+     | VMap l' ->
+       let rec blist l0 l'0 =
+         match l0 with
+         | [] -> (match l'0 with
+                  | [] -> true
+                  | _ :: _ -> false)
+         | y0 :: xs ->
+           let (x, y) = y0 in
+           (match l'0 with
+            | [] -> false
+            | y1 :: xs' ->
+              let (x', y') = y1 in
+              (&&) (val_eqb x x') ((&&) (val_eqb y y') (blist xs xs')))
+       in blist l l'
+     | _ -> false)
+  | VVar v -> (match e2 with
+               | VVar v' -> (=) v v'
+               | _ -> false)
+  | VFunId v -> (match e2 with
+                 | VFunId v' -> funid_eqb v v'
+                 | _ -> false)
+  | VClos (_, id0, _, _) ->
+    (match e2 with
+     | VClos (_, id', _, _) -> (=) id0 id'
+     | _ -> false)
+  | VBitstring b1 ->
+    (match e2 with
+     | VBitstring b2 -> bvn_eqb b1 b2
+     | _ -> false)
+
+(** val string_ltb : char list -> char list -> bool **)
+
+let string_ltb s1 s2 =
+  match String_as_OT.cmp s1 s2 with
+  | Lt -> true
+  | _ -> false
+
+(** val lit_ltb : lit -> lit -> bool **)
+
+let lit_ltb l1 l2 =
+  match l1 with
+  | Atom s -> (match l2 with
+               | Atom s' -> string_ltb s s'
+               | Integer _ -> false)
+  | Integer x -> (match l2 with
+                  | Atom _ -> true
+                  | Integer x' -> Z.ltb x x')
+
+(** val list_less :
+    ('a1 -> 'a1 -> bool) -> ('a1 -> 'a1 -> bool) -> 'a1 list -> 'a1 list ->
+    bool **)
+
+let rec list_less less eq a b =
+  match a with
+  | [] -> (match b with
+           | [] -> false
+           | _ :: _ -> true)
+  | x :: xs ->
+    (match b with
+     | [] -> false
+     | y :: ys -> if eq x y then list_less less eq xs ys else less x y)
+
+(** val val_ltb : val0 -> val0 -> bool **)
+
+let rec val_ltb k v =
+  match k with
+  | VNil ->
+    (match v with
+     | VCons (_, _) -> true
+     | VBitstring _ -> true
+     | _ -> false)
+  | VLit l -> (match v with
+               | VLit l' -> lit_ltb l l'
+               | _ -> true)
+  | VPid _ ->
+    (match v with
+     | VNil -> true
+     | VCons (_, _) -> true
+     | VTuple _ -> true
+     | VMap _ -> true
+     | VBitstring _ -> true
+     | _ -> false)
+  | VCons (hd, tl) ->
+    (match v with
+     | VCons (hd', tl') ->
+       if val_eqb hd hd' then val_ltb tl tl' else val_ltb hd hd'
+     | VBitstring _ -> true
+     | _ -> false)
+  | VTuple l ->
+    (match v with
+     | VNil -> true
+     | VCons (_, _) -> true
+     | VTuple l' ->
+       (||) (Nat.ltb (length l) (length l'))
+         ((&&) ((=) (length l) (length l')) (list_less val_ltb val_eqb l l'))
+     | VMap _ -> true
+     | VBitstring _ -> true
+     | _ -> false)
+  | VMap l ->
+    (match v with
+     | VNil -> true
+     | VCons (_, _) -> true
+     | VMap l' ->
+       (||) (Nat.ltb (length l) (length l'))
+         ((&&) ((=) (length l) (length l'))
+           ((||)
+             (let rec list_less0 l0 l'0 =
+                match l0 with
+                | [] -> (match l'0 with
+                         | [] -> false
+                         | _ :: _ -> true)
+                | p :: xs ->
+                  let (x, _) = p in
+                  (match l'0 with
+                   | [] -> false
+                   | p0 :: ys ->
+                     let (x', _) = p0 in
+                     if val_eqb x x' then list_less0 xs ys else val_ltb x x')
+              in list_less0 l l')
+             ((&&) (list_eqb val_eqb (map fst l) (map fst l'))
+               (let rec list_less0 l0 l'0 =
+                  match l0 with
+                  | [] -> (match l'0 with
+                           | [] -> false
+                           | _ :: _ -> true)
+                  | p :: xs ->
+                    let (_, y) = p in
+                    (match l'0 with
+                     | [] -> false
+                     | p0 :: ys ->
+                       let (_, y') = p0 in
+                       if val_eqb y y' then list_less0 xs ys else val_ltb y y')
+                in list_less0 l l'))))
+     | VBitstring _ -> true
+     | _ -> false)
+  | VClos (_, id0, _, _) ->
+    (match v with
+     | VLit _ -> false
+     | VVar _ -> false
+     | VFunId _ -> false
+     | VClos (_, id', _, _) -> Nat.ltb id0 id'
+     | _ -> true)
+  | VBitstring b1 ->
+    (match v with
+     | VBitstring b2 -> bvn_ltb b1 b2
+     | _ -> false)
+  | _ -> false
+
+(** val map_insert :
+    val0 -> val0 -> (val0 * val0) list -> (val0 * val0) list **)
+
+let rec map_insert k v m = match m with
+| [] -> (k, v) :: []
+| p :: ms ->
+  let (k', v') = p in
+  if val_ltb k k'
+  then (k, v) :: ((k', v') :: ms)
+  else if val_eqb k k' then m else (k', v') :: (map_insert k v ms)
+
+(** val map_put : val0 -> val0 -> (val0 * val0) list -> (val0 * val0) list **)
+
+let rec map_put k v = function
+| [] -> (k, v) :: []
+| p :: ms ->
+  let (k', v') = p in
+  if val_ltb k k'
+  then (k, v) :: ((k', v') :: ms)
+  else if val_eqb k k' then (k, v) :: ms else (k', v') :: (map_put k v ms)
+
+(** val map_get : val0 -> (val0 * val0) list -> val0 option **)
+
+let rec map_get k = function
+| [] -> None
+| p :: ms ->
+  let (k', v') = p in
+  if val_ltb k' k
+  then map_get k ms
+  else if val_eqb k k' then Some v' else None
+
+(** val make_val_map : (val0 * val0) list -> (val0 * val0) list **)
+
+let rec make_val_map = function
+| [] -> []
+| p :: vs -> let (k, v) = p in map_insert k v (make_val_map vs)
+
+(** val flatten_list : ('a1 * 'a1) list -> 'a1 list **)
+
+let rec flatten_list = function
+| [] -> []
+| p :: xs -> let (x, y) = p in x :: (y :: (flatten_list xs))
+
+(** val deflatten_list : 'a1 list -> ('a1 * 'a1) list **)
+
+let rec deflatten_list = function
+| [] -> []
+| x :: l0 ->
+  (match l0 with
+   | [] -> []
+   | y :: xs -> (x, y) :: (deflatten_list xs))
+
+(** val decode_int : int -> binSign -> binEnd -> bv -> int **)
+
+let decode_int w sign endi bits =
+  let raw =
+    match endi with
+    | LittleEndian -> z_to_bv w (little_bv_to_Z w bits)
+    | _ -> bits
+  in
+  (match sign with
+   | Signed -> bv_signed w raw
+   | Unsigned -> raw)
+
+type 'a match0 =
+| Matches of 'a
+| NotMatches
+| NotSupported
+
+(** val bind_match : 'a1 match0 -> ('a1 -> 'a2 match0) -> 'a2 match0 **)
+
+let bind_match r f =
+  match r with
+  | Matches a -> f a
+  | NotMatches -> NotMatches
+  | NotSupported -> NotSupported
+
+(** val match_and :
+    ('a1 -> 'a2 -> 'a3) -> 'a1 match0 -> 'a2 match0 -> 'a3 match0 **)
+
+let match_and f r1 r2 =
+  match r1 with
+  | Matches a ->
+    (match r2 with
+     | Matches b -> Matches (f a b)
+     | NotMatches -> NotMatches
+     | NotSupported -> NotSupported)
+  | NotMatches ->
+    (match r2 with
+     | NotSupported -> NotSupported
+     | _ -> NotMatches)
+  | NotSupported -> NotSupported
+
+(** val decode_bits :
+    bvn -> binType -> int -> binSign -> binEnd -> val0 match0 **)
+
+let decode_bits bits type0 unit1 sign endi =
+  match type0 with
+  | IntType ->
+    Matches (VLit (Integer (decode_int bits.bvn_n sign endi bits.bvn_val)))
+  | BinaryType ->
+    if Coq_N.eqb (Coq_N.modulo bits.bvn_n unit1) 0
+    then Matches (VBitstring bits)
+    else NotMatches
+  | BitstringType -> Matches (VBitstring bits)
+  | _ -> NotSupported
+
+(** val match_pattern : pat -> val0 -> val0 list match0 **)
+
+let rec match_pattern p e =
+  match p with
+  | PVar -> Matches (e :: [])
+  | PLit l0 ->
+    (match e with
+     | VLit l -> if lit_beq l l0 then Matches [] else NotMatches
+     | _ -> NotMatches)
+  | PCons (p1, p2) ->
+    (match e with
+     | VCons (v1, v2) ->
+       match_and app (match_pattern p1 v1) (match_pattern p2 v2)
+     | _ -> NotMatches)
+  | PTuple pl ->
+    (match e with
+     | VTuple vl ->
+       let rec match_and_bind_elements pl0 vl0 =
+         match pl0 with
+         | [] -> (match vl0 with
+                  | [] -> Matches []
+                  | _ :: _ -> NotMatches)
+         | p0 :: ps ->
+           (match vl0 with
+            | [] -> NotMatches
+            | v :: vs ->
+              match_and app (match_pattern p0 v)
+                (match_and_bind_elements ps vs))
+       in match_and_bind_elements pl vl
+     | _ -> NotMatches)
+  | PMap pl ->
+    (match e with
+     | VMap vl ->
+       let rec match_and_bind_elements pl0 vl0 =
+         match pl0 with
+         | [] -> (match vl0 with
+                  | [] -> Matches []
+                  | _ :: _ -> NotMatches)
+         | y :: ps ->
+           let (p1, p2) = y in
+           (match vl0 with
+            | [] -> NotMatches
+            | y0 :: vs ->
+              let (v1, v2) = y0 in
+              match_and app
+                (match_and app (match_pattern p1 v1) (match_pattern p2 v2))
+                (match_and_bind_elements ps vs))
+       in match_and_bind_elements pl vl
+     | _ -> NotMatches)
+  | PNil -> (match e with
+             | VNil -> Matches []
+             | _ -> NotMatches)
+  | PBin segs ->
+    (match e with
+     | VBitstring bits ->
+       let rec match_segs l bits0 =
+         match l with
+         | [] -> if Coq_N.eqb bits0.bvn_n 0 then Matches [] else NotMatches
+         | s :: segs0 ->
+           let { seg_val = pv; seg_size = seg_size0; seg_unit = u; seg_type =
+             ty; seg_sign = sg; seg_endian = endi } = s
+           in
+           (match seg_size0 with
+            | VLit sz ->
+              if (&&) (null segs0) (lit_beq sz (Atom ('a'::('l'::('l'::[])))))
+              then bind_match (decode_bits bits0 ty (Coq_N.of_nat u) sg endi)
+                     (match_pattern pv)
+              else (match sz with
+                    | Atom _ -> NotMatches
+                    | Integer n0 ->
+                      let total = Coq_N.mul (Z.to_N n0) (Coq_N.of_nat u) in
+                      if (||) (Z.ltb n0 0) (Coq_N.ltb bits0.bvn_n total)
+                      then NotMatches
+                      else let (front, rest) = bvn_split total bits0 in
+                           match_and app
+                             (bind_match
+                               (decode_bits front ty (Coq_N.of_nat u) sg endi)
+                               (match_pattern pv))
+                             (match_segs segs0 rest))
+            | _ -> NotMatches)
+       in match_segs segs bits
+     | _ -> NotMatches)
+
+(** val match_pattern_list : pat list -> valSeq -> val0 list match0 **)
+
+let rec match_pattern_list pl vl =
+  match pl with
+  | [] -> (match vl with
+           | [] -> Matches []
+           | _ :: _ -> NotMatches)
+  | p :: ps ->
+    (match vl with
+     | [] -> NotMatches
+     | v :: vs -> match_and app (match_pattern p v) (match_pattern_list ps vs))
+
+type sideEffectId =
+| Input
+| Output
+| AtomCreation
+
+type sideEffect = sideEffectId * val0 list
+
+type primopCode =
+| PMatchFail
+| PRaise
+| PNothing
+| PRecvNext
+| PPeekMsg
+| PRemoveMsg
+| PRecvWaitTimeout
+
+type bIFCode =
+| BPlus
+| BMinus
+| BMult
+| BDivide
+| BRem
+| BDiv
+| BSl
+| BSr
+| BAbs
+| BBXor
+| BBNot
+| BBOr
+| BBAnd
+| BFwrite
+| BFread
+| BAnd
+| BOr
+| BNot
+| BXor
+| BEq
+| BTypeEq
+| BNeq
+| BTypeNeq
+| BApp
+| BMinusMinus
+| BSplit
+| BMember
+| BKeyfind
+| BKeymember
+| BReverse
+| BTupleToList
+| BListToTuple
+| BListToAtom
+| BIntegerToList
+| BListToInteger
+| BBinaryToInteger
+| BAtomToList
+| BBinaryToAtom
+| BListToBinary
+| BIolistToBinary
+| BIolistSize
+| BLt
+| BLe
+| BGt
+| BGe
+| BLength
+| BTupleSize
+| BTl
+| BHd
+| BElement
+| BSetElement
+| BIsNumber
+| BIsInteger
+| BIsAtom
+| BIsBoolean
+| BIsBinary
+| BIsBitstring
+| BIsList
+| BIsTuple
+| BIsFunction
+| BIsMap
+| BIsPid
+| BIsPort
+| BError
+| BExit
+| BThrow
+| BSend
+| BSpawn
+| BSpawnLink
+| BProcessFlag
+| BSelf
+| BLink
+| BUnLink
+| BNothing
+| BFunInfo
+| BGet
+| BPut
+| BByteSize
+| BBitSize
+| BBinaryToList
+| BBitstringToList
+| BDeleteElement
+| BInsertElement
+| BMakeTuple
+| BSize
+| BMapSize
+| BFromKeys
+| BMax
+| BMin
+| BSplitBinary
+
+(** val convert_primop_to_code : char list -> primopCode **)
+
+let convert_primop_to_code s =
   if eqb0 s
        ('m'::('a'::('t'::('c'::('h'::('_'::('f'::('a'::('i'::('l'::[]))))))))))
   then PMatchFail
@@ -3521,49 +3196,9 @@ let convert_primop_to_code_Interp s =
                            then PRecvWaitTimeout
                            else PNothing
 
-(** val eval_primop_error_Interp :
-    char list -> val0 list -> exception0 option **)
+(** val convert_string_to_code : (char list * char list) -> bIFCode **)
 
-let eval_primop_error_Interp fname params =
-  match convert_primop_to_code_Interp fname with
-  | PMatchFail ->
-    (match params with
-     | [] -> None
-     | val1 :: l ->
-       (match l with
-        | [] -> Some ((Error, val1), VNil)
-        | _ :: _ -> None))
-  | PRaise ->
-    (match params with
-     | [] -> None
-     | stacktrace :: l ->
-       (match l with
-        | [] -> None
-        | reas :: l0 ->
-          (match l0 with
-           | [] -> Some ((Error, reas), stacktrace)
-           | _ :: _ -> None)))
-  | _ -> Some (undef (VLit (Atom fname)))
-
-(** val primop_eval_Interp :
-    char list -> val0 list -> (redex * sideEffect option) option **)
-
-let primop_eval_Interp fname params =
-  match convert_primop_to_code_Interp fname with
-  | PMatchFail ->
-    (match eval_primop_error_Interp fname params with
-     | Some exc -> Some ((RExc exc), None)
-     | None -> None)
-  | PRaise ->
-    (match eval_primop_error_Interp fname params with
-     | Some exc -> Some ((RExc exc), None)
-     | None -> None)
-  | PNothing -> Some ((RExc (undef (VLit (Atom fname)))), None)
-  | _ -> None
-
-(** val convert_string_to_code_Interp : (char list * char list) -> bIFCode **)
-
-let convert_string_to_code_Interp = function
+let convert_string_to_code = function
 | (sf, sn) ->
   if eqb0 sf ('e'::('r'::('l'::('a'::('n'::('g'::[]))))))
   then if eqb0 sn ('+'::[])
@@ -3586,19 +3221,44 @@ let convert_string_to_code_Interp = function
                                                     ('a'::('b'::('s'::[])))
                                                then BAbs
                                                else if eqb0 sn
-                                                         ('a'::('n'::('d'::[])))
-                                                    then BAnd
+                                                         ('b'::('x'::('o'::('r'::[]))))
+                                                    then BBXor
                                                     else if eqb0 sn
-                                                              ('o'::('r'::[]))
-                                                         then BOr
+                                                              ('b'::('n'::('o'::('t'::[]))))
+                                                         then BBNot
                                                          else if eqb0 sn
-                                                                   ('n'::('o'::('t'::[])))
-                                                              then BNot
+                                                                   ('b'::('a'::('n'::('d'::[]))))
+                                                              then BBAnd
                                                               else if 
                                                                     eqb0 sn
-                                                                    ('='::('='::[]))
-                                                                   then BEq
+                                                                    ('b'::('o'::('r'::[])))
+                                                                   then BBOr
                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('a'::('n'::('d'::[])))
+                                                                    then BAnd
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('o'::('r'::[]))
+                                                                    then BOr
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('n'::('o'::('t'::[])))
+                                                                    then BNot
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('x'::('o'::('r'::[])))
+                                                                    then BXor
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('='::('='::[]))
+                                                                    then BEq
+                                                                    else 
                                                                     if 
                                                                     eqb0 sn
                                                                     ('='::(':'::('='::[])))
@@ -3731,6 +3391,18 @@ let convert_string_to_code_Interp = function
                                                                     else 
                                                                     if 
                                                                     eqb0 sn
+                                                                    ('i'::('s'::('_'::('l'::('i'::('s'::('t'::[])))))))
+                                                                    then 
+                                                                    BIsList
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('i'::('s'::('_'::('t'::('u'::('p'::('l'::('e'::[]))))))))
+                                                                    then 
+                                                                    BIsTuple
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
                                                                     ('f'::('u'::('n'::('_'::('i'::('n'::('f'::('o'::[]))))))))
                                                                     then 
                                                                     BFunInfo
@@ -3791,6 +3463,153 @@ let convert_string_to_code_Interp = function
                                                                     then 
                                                                     BUnLink
                                                                     else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('i'::('s'::('_'::('b'::('i'::('t'::('s'::('t'::('r'::('i'::('n'::('g'::[]))))))))))))
+                                                                    then 
+                                                                    BIsBitstring
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('i'::('s'::('_'::('b'::('i'::('n'::('a'::('r'::('y'::[])))))))))
+                                                                    then 
+                                                                    BIsBinary
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('b'::('y'::('t'::('e'::('_'::('s'::('i'::('z'::('e'::[])))))))))
+                                                                    then 
+                                                                    BByteSize
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('b'::('i'::('t'::('_'::('s'::('i'::('z'::('e'::[]))))))))
+                                                                    then 
+                                                                    BBitSize
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('b'::('i'::('n'::('a'::('r'::('y'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))
+                                                                    then 
+                                                                    BBinaryToList
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('b'::('i'::('t'::('s'::('t'::('r'::('i'::('n'::('g'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[])))))))))))))))))
+                                                                    then 
+                                                                    BBitstringToList
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('s'::('p'::('l'::('i'::('t'::('_'::('b'::('i'::('n'::('a'::('r'::('y'::[]))))))))))))
+                                                                    then 
+                                                                    BSplitBinary
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('i'::('o'::('l'::('i'::('s'::('t'::('_'::('t'::('o'::('_'::('b'::('i'::('n'::('a'::('r'::('y'::[]))))))))))))))))
+                                                                    then 
+                                                                    BIolistToBinary
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('i'::('o'::('l'::('i'::('s'::('t'::('_'::('s'::('i'::('z'::('e'::[])))))))))))
+                                                                    then 
+                                                                    BIolistSize
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('l'::('i'::('s'::('t'::('_'::('t'::('o'::('_'::('b'::('i'::('n'::('a'::('r'::('y'::[]))))))))))))))
+                                                                    then 
+                                                                    BListToBinary
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('l'::('i'::('s'::('t'::('_'::('t'::('o'::('_'::('i'::('n'::('t'::('e'::('g'::('e'::('r'::[])))))))))))))))
+                                                                    then 
+                                                                    BListToInteger
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('b'::('i'::('n'::('a'::('r'::('y'::('_'::('t'::('o'::('_'::('i'::('n'::('t'::('e'::('g'::('e'::('r'::[])))))))))))))))))
+                                                                    then 
+                                                                    BBinaryToInteger
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('a'::('t'::('o'::('m'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))
+                                                                    then 
+                                                                    BAtomToList
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('b'::('i'::('n'::('a'::('r'::('y'::('_'::('t'::('o'::('_'::('a'::('t'::('o'::('m'::[]))))))))))))))
+                                                                    then 
+                                                                    BBinaryToAtom
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('i'::('s'::('_'::('f'::('u'::('n'::('c'::('t'::('i'::('o'::('n'::[])))))))))))
+                                                                    then 
+                                                                    BIsFunction
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('i'::('s'::('_'::('m'::('a'::('p'::[]))))))
+                                                                    then 
+                                                                    BIsMap
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('i'::('s'::('_'::('p'::('i'::('d'::[]))))))
+                                                                    then 
+                                                                    BIsPid
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('i'::('s'::('_'::('p'::('o'::('r'::('t'::[])))))))
+                                                                    then 
+                                                                    BIsPort
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('d'::('e'::('l'::('e'::('t'::('e'::('_'::('e'::('l'::('e'::('m'::('e'::('n'::('t'::[]))))))))))))))
+                                                                    then 
+                                                                    BDeleteElement
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('i'::('n'::('s'::('e'::('r'::('t'::('_'::('e'::('l'::('e'::('m'::('e'::('n'::('t'::[]))))))))))))))
+                                                                    then 
+                                                                    BInsertElement
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('m'::('a'::('k'::('e'::('_'::('t'::('u'::('p'::('l'::('e'::[]))))))))))
+                                                                    then 
+                                                                    BMakeTuple
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('s'::('i'::('z'::('e'::[]))))
+                                                                    then BSize
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('m'::('a'::('p'::('_'::('s'::('i'::('z'::('e'::[]))))))))
+                                                                    then 
+                                                                    BMapSize
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('m'::('a'::('x'::[])))
+                                                                    then BMax
+                                                                    else 
+                                                                    if 
+                                                                    eqb0 sn
+                                                                    ('m'::('i'::('n'::[])))
+                                                                    then BMin
+                                                                    else 
                                                                     BNothing
   else if eqb0 sf ('i'::('o'::[]))
        then if eqb0 sn ('f'::('w'::('r'::('i'::('t'::('e'::[]))))))
@@ -3801,19 +3620,33 @@ let convert_string_to_code_Interp = function
        else if eqb0 sf ('l'::('i'::('s'::('t'::('s'::[])))))
             then if eqb0 sn ('s'::('p'::('l'::('i'::('t'::[])))))
                  then BSplit
-                 else BNothing
+                 else if eqb0 sn ('m'::('e'::('m'::('b'::('e'::('r'::[]))))))
+                      then BMember
+                      else if eqb0 sn
+                                ('k'::('e'::('y'::('f'::('i'::('n'::('d'::[])))))))
+                           then BKeyfind
+                           else if eqb0 sn
+                                     ('k'::('e'::('y'::('m'::('e'::('m'::('b'::('e'::('r'::[])))))))))
+                                then BKeymember
+                                else if eqb0 sn
+                                          ('r'::('e'::('v'::('e'::('r'::('s'::('e'::[])))))))
+                                     then BReverse
+                                     else BNothing
             else if eqb0 sf ('m'::('a'::('p'::('s'::[]))))
                  then if eqb0 sn ('g'::('e'::('t'::[])))
                       then BGet
                       else if eqb0 sn ('p'::('u'::('t'::[])))
                            then BPut
-                           else BNothing
+                           else if eqb0 sn
+                                     ('f'::('r'::('o'::('m'::('_'::('k'::('e'::('y'::('s'::[])))))))))
+                                then BFromKeys
+                                else BNothing
                  else BNothing
 
-(** val eval_arith_Interp : char list -> char list -> val0 list -> redex **)
+(** val eval_arith : char list -> char list -> val0 list -> redex **)
 
-let eval_arith_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
+let eval_arith mname fname params =
+  match convert_string_to_code (mname, fname) with
   | BPlus ->
     (match params with
      | [] -> RExc (undef (VLit (Atom fname)))
@@ -4582,13 +4415,302 @@ let eval_arith_Interp mname fname params =
           (match l with
            | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (a :: []))))
            | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BBXor ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | a :: l ->
+       (match a with
+        | VLit l0 ->
+          (match l0 with
+           | Atom _ ->
+             (match l with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | b :: l1 ->
+                (match l1 with
+                 | [] ->
+                   RExc
+                     (badarith (VTuple ((VLit (Atom
+                       fname)) :: (a :: (b :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+           | Integer a0 ->
+             (match l with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | b :: l1 ->
+                (match b with
+                 | VLit l2 ->
+                   (match l2 with
+                    | Atom _ ->
+                      (match l1 with
+                       | [] ->
+                         RExc
+                           (badarith (VTuple ((VLit (Atom
+                             fname)) :: (a :: (b :: [])))))
+                       | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                    | Integer b0 ->
+                      (match l1 with
+                       | [] ->
+                         RValSeq ((VLit (Integer (Z.coq_lxor a0 b0))) :: [])
+                       | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+                 | VTuple _ ->
+                   (match l1 with
+                    | [] ->
+                      RExc
+                        (badarith (VTuple ((VLit (Atom
+                          fname)) :: (a :: (b :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | VMap _ ->
+                   (match l1 with
+                    | [] ->
+                      RExc
+                        (badarith (VTuple ((VLit (Atom
+                          fname)) :: (a :: (b :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | _ ->
+                   (match l1 with
+                    | [] ->
+                      RExc
+                        (badarith (VTuple ((VLit (Atom
+                          fname)) :: (a :: (b :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
+        | VTuple _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | b :: l1 ->
+             (match l1 with
+              | [] ->
+                RExc
+                  (badarith (VTuple ((VLit (Atom
+                    fname)) :: (a :: (b :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+        | VMap _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | b :: l1 ->
+             (match l1 with
+              | [] ->
+                RExc
+                  (badarith (VTuple ((VLit (Atom
+                    fname)) :: (a :: (b :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+        | _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | b :: l0 ->
+             (match l0 with
+              | [] ->
+                RExc
+                  (badarith (VTuple ((VLit (Atom
+                    fname)) :: (a :: (b :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
+  | BBNot ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | a :: l ->
+       (match a with
+        | VLit l0 ->
+          (match l0 with
+           | Atom _ ->
+             (match l with
+              | [] ->
+                RExc (badarith (VTuple ((VLit (Atom fname)) :: (a :: []))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname))))
+           | Integer a0 ->
+             (match l with
+              | [] -> RValSeq ((VLit (Integer (Z.lnot a0))) :: [])
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+        | VTuple _ ->
+          (match l with
+           | [] -> RExc (badarith (VTuple ((VLit (Atom fname)) :: (a :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VMap _ ->
+          (match l with
+           | [] -> RExc (badarith (VTuple ((VLit (Atom fname)) :: (a :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | _ ->
+          (match l with
+           | [] -> RExc (badarith (VTuple ((VLit (Atom fname)) :: (a :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BBOr ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | a :: l ->
+       (match a with
+        | VLit l0 ->
+          (match l0 with
+           | Atom _ ->
+             (match l with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | b :: l1 ->
+                (match l1 with
+                 | [] ->
+                   RExc
+                     (badarith (VTuple ((VLit (Atom
+                       fname)) :: (a :: (b :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+           | Integer a0 ->
+             (match l with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | b :: l1 ->
+                (match b with
+                 | VLit l2 ->
+                   (match l2 with
+                    | Atom _ ->
+                      (match l1 with
+                       | [] ->
+                         RExc
+                           (badarith (VTuple ((VLit (Atom
+                             fname)) :: (a :: (b :: [])))))
+                       | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                    | Integer b0 ->
+                      (match l1 with
+                       | [] ->
+                         RValSeq ((VLit (Integer (Z.coq_lor a0 b0))) :: [])
+                       | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+                 | VTuple _ ->
+                   (match l1 with
+                    | [] ->
+                      RExc
+                        (badarith (VTuple ((VLit (Atom
+                          fname)) :: (a :: (b :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | VMap _ ->
+                   (match l1 with
+                    | [] ->
+                      RExc
+                        (badarith (VTuple ((VLit (Atom
+                          fname)) :: (a :: (b :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | _ ->
+                   (match l1 with
+                    | [] ->
+                      RExc
+                        (badarith (VTuple ((VLit (Atom
+                          fname)) :: (a :: (b :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
+        | VTuple _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | b :: l1 ->
+             (match l1 with
+              | [] ->
+                RExc
+                  (badarith (VTuple ((VLit (Atom
+                    fname)) :: (a :: (b :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+        | VMap _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | b :: l1 ->
+             (match l1 with
+              | [] ->
+                RExc
+                  (badarith (VTuple ((VLit (Atom
+                    fname)) :: (a :: (b :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+        | _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | b :: l0 ->
+             (match l0 with
+              | [] ->
+                RExc
+                  (badarith (VTuple ((VLit (Atom
+                    fname)) :: (a :: (b :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
+  | BBAnd ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | a :: l ->
+       (match a with
+        | VLit l0 ->
+          (match l0 with
+           | Atom _ ->
+             (match l with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | b :: l1 ->
+                (match l1 with
+                 | [] ->
+                   RExc
+                     (badarith (VTuple ((VLit (Atom
+                       fname)) :: (a :: (b :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+           | Integer a0 ->
+             (match l with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | b :: l1 ->
+                (match b with
+                 | VLit l2 ->
+                   (match l2 with
+                    | Atom _ ->
+                      (match l1 with
+                       | [] ->
+                         RExc
+                           (badarith (VTuple ((VLit (Atom
+                             fname)) :: (a :: (b :: [])))))
+                       | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                    | Integer b0 ->
+                      (match l1 with
+                       | [] ->
+                         RValSeq ((VLit (Integer (Z.coq_land a0 b0))) :: [])
+                       | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+                 | VTuple _ ->
+                   (match l1 with
+                    | [] ->
+                      RExc
+                        (badarith (VTuple ((VLit (Atom
+                          fname)) :: (a :: (b :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | VMap _ ->
+                   (match l1 with
+                    | [] ->
+                      RExc
+                        (badarith (VTuple ((VLit (Atom
+                          fname)) :: (a :: (b :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | _ ->
+                   (match l1 with
+                    | [] ->
+                      RExc
+                        (badarith (VTuple ((VLit (Atom
+                          fname)) :: (a :: (b :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
+        | VTuple _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | b :: l1 ->
+             (match l1 with
+              | [] ->
+                RExc
+                  (badarith (VTuple ((VLit (Atom
+                    fname)) :: (a :: (b :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+        | VMap _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | b :: l1 ->
+             (match l1 with
+              | [] ->
+                RExc
+                  (badarith (VTuple ((VLit (Atom
+                    fname)) :: (a :: (b :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+        | _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | b :: l0 ->
+             (match l0 with
+              | [] ->
+                RExc
+                  (badarith (VTuple ((VLit (Atom
+                    fname)) :: (a :: (b :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
   | _ -> RExc (undef (VLit (Atom fname)))
 
-(** val eval_io_Interp :
+(** val eval_io :
     char list -> char list -> val0 list -> redex * sideEffect option **)
 
-let eval_io_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
+let eval_io mname fname params =
+  match convert_string_to_code (mname, fname) with
   | BFwrite ->
     ((fun fO fS n -> if n=0 then fO () else fS (n-1))
        (fun _ -> ((RExc (undef (VLit (Atom fname)))), None))
@@ -4616,101 +4738,10 @@ let eval_io_Interp mname fname params =
        (length params))
   | _ -> ((RExc (undef (VLit (Atom fname)))), None)
 
-(** val eval_logical_Interp : char list -> char list -> val0 list -> redex **)
+(** val eval_equality : char list -> char list -> val0 list -> redex **)
 
-let eval_logical_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
-  | BAnd ->
-    (match params with
-     | [] -> RExc (undef (VLit (Atom fname)))
-     | a :: l ->
-       (match l with
-        | [] -> RExc (undef (VLit (Atom fname)))
-        | b :: l0 ->
-          (match l0 with
-           | [] ->
-             if (=) a (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
-             then if (=) b (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
-                  then RValSeq ((VLit (Atom
-                         ('t'::('r'::('u'::('e'::[])))))) :: [])
-                  else if (=) b (VLit (Atom
-                            ('f'::('a'::('l'::('s'::('e'::[])))))))
-                       then RValSeq ((VLit (Atom
-                              ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
-                       else RExc
-                              (badarg (VTuple ((VLit (Atom
-                                fname)) :: (a :: (b :: [])))))
-             else if (=) a (VLit (Atom ('f'::('a'::('l'::('s'::('e'::[])))))))
-                  then if (=) b (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
-                       then RValSeq ((VLit (Atom
-                              ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
-                       else if (=) b (VLit (Atom
-                                 ('f'::('a'::('l'::('s'::('e'::[])))))))
-                            then RValSeq ((VLit (Atom
-                                   ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
-                            else RExc
-                                   (badarg (VTuple ((VLit (Atom
-                                     fname)) :: (a :: (b :: [])))))
-                  else RExc
-                         (badarg (VTuple ((VLit (Atom
-                           fname)) :: (a :: (b :: [])))))
-           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
-  | BOr ->
-    (match params with
-     | [] -> RExc (undef (VLit (Atom fname)))
-     | a :: l ->
-       (match l with
-        | [] -> RExc (undef (VLit (Atom fname)))
-        | b :: l0 ->
-          (match l0 with
-           | [] ->
-             if (=) a (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
-             then if (=) b (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
-                  then RValSeq ((VLit (Atom
-                         ('t'::('r'::('u'::('e'::[])))))) :: [])
-                  else if (=) b (VLit (Atom
-                            ('f'::('a'::('l'::('s'::('e'::[])))))))
-                       then RValSeq ((VLit (Atom
-                              ('t'::('r'::('u'::('e'::[])))))) :: [])
-                       else RExc
-                              (badarg (VTuple ((VLit (Atom
-                                fname)) :: (a :: (b :: [])))))
-             else if (=) a (VLit (Atom ('f'::('a'::('l'::('s'::('e'::[])))))))
-                  then if (=) b (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
-                       then RValSeq ((VLit (Atom
-                              ('t'::('r'::('u'::('e'::[])))))) :: [])
-                       else if (=) b (VLit (Atom
-                                 ('f'::('a'::('l'::('s'::('e'::[])))))))
-                            then RValSeq ((VLit (Atom
-                                   ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
-                            else RExc
-                                   (badarg (VTuple ((VLit (Atom
-                                     fname)) :: (a :: (b :: [])))))
-                  else RExc
-                         (badarg (VTuple ((VLit (Atom
-                           fname)) :: (a :: (b :: [])))))
-           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
-  | BNot ->
-    (match params with
-     | [] -> RExc (undef (VLit (Atom fname)))
-     | a :: l ->
-       (match l with
-        | [] ->
-          if (=) a (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
-          then RValSeq ((VLit (Atom
-                 ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
-          else if (=) a (VLit (Atom ('f'::('a'::('l'::('s'::('e'::[])))))))
-               then RValSeq ((VLit (Atom
-                      ('t'::('r'::('u'::('e'::[])))))) :: [])
-               else RExc (badarg (VTuple ((VLit (Atom fname)) :: (a :: []))))
-        | _ :: _ -> RExc (undef (VLit (Atom fname)))))
-  | _ -> RExc (undef (VLit (Atom fname)))
-
-(** val eval_equality_Interp :
-    char list -> char list -> val0 list -> redex **)
-
-let eval_equality_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
+let eval_equality mname fname params =
+  match convert_string_to_code (mname, fname) with
   | BEq ->
     (match params with
      | [] -> RExc (undef (VLit (Atom fname)))
@@ -4769,11 +4800,130 @@ let eval_equality_Interp mname fname params =
            | _ :: _ -> RExc (undef (VLit (Atom fname))))))
   | _ -> RExc (undef (VLit (Atom fname)))
 
-(** val eval_transform_list_Interp :
-    char list -> char list -> val0 list -> redex **)
+(** val is_shallow_proper_list : val0 -> bool **)
 
-let eval_transform_list_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
+let rec is_shallow_proper_list = function
+| VNil -> true
+| VCons (_, y) -> is_shallow_proper_list y
+| _ -> false
+
+(** val eval_append : val0 -> val0 -> redex **)
+
+let rec eval_append v1 v2 =
+  match v1 with
+  | VNil -> RValSeq (v2 :: [])
+  | VCons (x, y) ->
+    (match eval_append y v2 with
+     | RValSeq vs ->
+       (match vs with
+        | [] ->
+          RExc
+            (badarg (VTuple ((VLit (Atom
+              ('+'::('+'::[])))) :: (v1 :: (v2 :: [])))))
+        | res :: l ->
+          (match l with
+           | [] -> RValSeq ((VCons (x, res)) :: [])
+           | _ :: _ ->
+             RExc
+               (badarg (VTuple ((VLit (Atom
+                 ('+'::('+'::[])))) :: (v1 :: (v2 :: [])))))))
+     | _ ->
+       RExc
+         (badarg (VTuple ((VLit (Atom
+           ('+'::('+'::[])))) :: (v1 :: (v2 :: []))))))
+  | _ ->
+    RExc
+      (badarg (VTuple ((VLit (Atom ('+'::('+'::[])))) :: (v1 :: (v2 :: [])))))
+
+(** val subtract_elem : val0 -> val0 -> val0 **)
+
+let rec subtract_elem v1 v2 =
+  match v1 with
+  | VNil -> VNil
+  | VCons (x, y) ->
+    if val_eqb x v2 then y else VCons (x, (subtract_elem y v2))
+  | _ -> errorVal
+
+(** val eval_subtract : val0 -> val0 -> redex **)
+
+let rec eval_subtract v1 v2 =
+  if (&&) (is_shallow_proper_list v1) (is_shallow_proper_list v2)
+  then (match v2 with
+        | VNil -> RValSeq (v1 :: [])
+        | VCons (hd, tl) -> eval_subtract (subtract_elem v1 hd) tl
+        | _ ->
+          RExc
+            (badarg (VTuple ((VLit (Atom
+              ('-'::('-'::[])))) :: (v1 :: (v2 :: []))))))
+  else RExc
+         (badarg (VTuple ((VLit (Atom
+           ('-'::('-'::[])))) :: (v1 :: (v2 :: [])))))
+
+(** val split_cons : int -> val0 -> (val0 * val0) option **)
+
+let rec split_cons n0 v =
+  (fun fO fS n -> if n=0 then fO () else fS (n-1))
+    (fun _ -> Some (VNil, v))
+    (fun n' ->
+    match v with
+    | VCons (hd, tl) ->
+      (match split_cons n' tl with
+       | Some p -> let (v1, v2) = p in Some ((VCons (hd, v1)), v2)
+       | None -> None)
+    | _ -> None)
+    n0
+
+(** val eval_split : val0 -> val0 -> redex **)
+
+let eval_split v1 v2 =
+  match v1 with
+  | VLit l ->
+    (match l with
+     | Atom _ ->
+       RExc
+         (badarg (VTuple ((VLit (Atom
+           ('s'::('p'::('l'::('i'::('t'::[]))))))) :: (v1 :: (v2 :: [])))))
+     | Integer i ->
+       (match v2 with
+        | VNil ->
+          if Z.ltb i 0
+          then RExc
+                 (badarg (VTuple ((VLit (Atom
+                   ('s'::('p'::('l'::('i'::('t'::[]))))))) :: (v1 :: (v2 :: [])))))
+          else (match split_cons (Z.to_nat i) v2 with
+                | Some p ->
+                  let (l1, l2) = p in
+                  RValSeq ((VTuple (l1 :: (l2 :: []))) :: [])
+                | None ->
+                  RExc
+                    (badarg (VTuple ((VLit (Atom
+                      ('s'::('p'::('l'::('i'::('t'::[]))))))) :: (v1 :: (v2 :: []))))))
+        | VCons (_, _) ->
+          if Z.ltb i 0
+          then RExc
+                 (badarg (VTuple ((VLit (Atom
+                   ('s'::('p'::('l'::('i'::('t'::[]))))))) :: (v1 :: (v2 :: [])))))
+          else (match split_cons (Z.to_nat i) v2 with
+                | Some p ->
+                  let (l1, l2) = p in
+                  RValSeq ((VTuple (l1 :: (l2 :: []))) :: [])
+                | None ->
+                  RExc
+                    (badarg (VTuple ((VLit (Atom
+                      ('s'::('p'::('l'::('i'::('t'::[]))))))) :: (v1 :: (v2 :: []))))))
+        | _ ->
+          RExc
+            (badarg (VTuple ((VLit (Atom
+              ('s'::('p'::('l'::('i'::('t'::[]))))))) :: (v1 :: (v2 :: [])))))))
+  | _ ->
+    RExc
+      (badarg (VTuple ((VLit (Atom
+        ('s'::('p'::('l'::('i'::('t'::[]))))))) :: (v1 :: (v2 :: [])))))
+
+(** val eval_transform_list : char list -> char list -> val0 list -> redex **)
+
+let eval_transform_list mname fname params =
+  match convert_string_to_code (mname, fname) with
   | BApp ->
     (match params with
      | [] -> RExc (undef (VLit (Atom fname)))
@@ -4806,11 +4956,35 @@ let eval_transform_list_Interp mname fname params =
            | _ :: _ -> RExc (undef (VLit (Atom fname))))))
   | _ -> RExc (undef (VLit (Atom fname)))
 
-(** val eval_list_tuple_Interp :
-    char list -> char list -> val0 list -> redex **)
+(** val meta_to_cons : val0 list -> val0 **)
 
-let eval_list_tuple_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
+let rec meta_to_cons = function
+| [] -> VNil
+| x :: xs -> VCons (x, (meta_to_cons xs))
+
+(** val transform_tuple : val0 -> redex **)
+
+let transform_tuple v = match v with
+| VTuple l -> RValSeq ((meta_to_cons l) :: [])
+| _ ->
+  RExc
+    (badarg (VTuple ((VLit (Atom
+      ('t'::('u'::('p'::('l'::('e'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))) :: (v :: []))))
+
+(** val mk_list : val0 -> val0 list option **)
+
+let rec mk_list = function
+| VNil -> Some []
+| VCons (v1, v2) ->
+  (match mk_list v2 with
+   | Some l0 -> Some (v1 :: l0)
+   | None -> None)
+| _ -> None
+
+(** val eval_list_tuple : char list -> char list -> val0 list -> redex **)
+
+let eval_list_tuple mname fname params =
+  match convert_string_to_code (mname, fname) with
   | BTupleToList ->
     (match params with
      | [] -> RExc (undef (VLit (Atom fname)))
@@ -4833,11 +5007,431 @@ let eval_list_tuple_Interp mname fname params =
         | _ :: _ -> RExc (undef (VLit (Atom fname)))))
   | _ -> RExc (undef (VLit (Atom fname)))
 
-(** val eval_convert_Interp :
+(** val mk_ascii_list : val0 -> char list option **)
+
+let rec mk_ascii_list = function
+| VNil -> Some []
+| VCons (hd, v2) ->
+  (match hd with
+   | VLit l0 ->
+     (match l0 with
+      | Atom _ -> None
+      | Integer v1 ->
+        if (&&) (Z.leb 0 v1)
+             (Z.leb v1 ((fun p->1+2*p) ((fun p->1+2*p) ((fun p->1+2*p)
+               ((fun p->1+2*p) ((fun p->1+2*p) ((fun p->1+2*p)
+               ((fun p->1+2*p) 1))))))))
+        then (match mk_ascii_list v2 with
+              | Some s -> Some ((ascii_of_nat (Z.to_nat v1)) :: s)
+              | None -> None)
+        else None)
+   | _ -> None)
+| _ -> None
+
+(** val mk_byte_list : val0 -> char list option **)
+
+let rec mk_byte_list = function
+| VNil -> Some []
+| VCons (hd, v2) ->
+  (match hd with
+   | VLit l0 ->
+     (match l0 with
+      | Atom _ -> None
+      | Integer v1 ->
+        (match mk_byte_list v2 with
+         | Some s ->
+           Some
+             ((ascii_of_nat
+                (Z.to_nat
+                  (Z.coq_land v1 ((fun p->1+2*p) ((fun p->1+2*p)
+                    ((fun p->1+2*p) ((fun p->1+2*p) ((fun p->1+2*p)
+                    ((fun p->1+2*p) ((fun p->1+2*p) 1)))))))))) :: s)
+         | None -> None))
+   | _ -> None)
+| _ -> None
+
+(** val string_to_vcons : char list -> val0 **)
+
+let rec string_to_vcons = function
+| [] -> VNil
+| x::xs ->
+  VCons ((VLit (Integer (Z.of_nat (nat_of_ascii x)))), (string_to_vcons xs))
+
+(** val digit_value : char -> int option **)
+
+let digit_value c =
+  let n0 = nat_of_ascii c in
+  if (&&)
+       ((<=) (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ 0))))))))))))))))))))))))))))))))))))))))))))))))
+         n0)
+       ((<=) n0 (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+         (Stdlib.Int.succ (Stdlib.Int.succ
+         0))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  then Some
+         (sub n0 (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           0)))))))))))))))))))))))))))))))))))))))))))))))))
+  else if (&&)
+            ((<=) (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ
+              0)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+              n0)
+            ((<=) n0 (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+              (Stdlib.Int.succ (Stdlib.Int.succ
+              0)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+       then Some
+              (add
+                (sub n0 (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                  (Stdlib.Int.succ
+                  0))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+                (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                (Stdlib.Int.succ 0)))))))))))
+       else if (&&)
+                 ((<=) (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ
+                   0)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+                   n0)
+                 ((<=) n0 (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                   0)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+            then Some
+                   (add
+                     (sub n0 (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                       0))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+                     (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                     (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                     (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                     (Stdlib.Int.succ 0)))))))))))
+            else None
+
+(** val parse_digits : int -> char list -> int -> int option **)
+
+let rec parse_digits base l acc =
+  match l with
+  | [] -> Some acc
+  | c :: cs ->
+    (match digit_value c with
+     | Some d ->
+       if Nat.ltb d base
+       then parse_digits base cs
+              (Z.add (Z.mul acc (Z.of_nat base)) (Z.of_nat d))
+       else None
+     | None -> None)
+
+(** val parse_integer : int -> char list -> int option **)
+
+let parse_integer base l =
+  if negb
+       ((&&) ((<=) (Stdlib.Int.succ (Stdlib.Int.succ 0)) base)
+         ((<=) base (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           0))))))))))))))))))))))))))))))))))))))
+  then None
+  else (match l with
+        | [] -> None
+        | c :: cs ->
+          if (=) c '-'
+          then (match cs with
+                | [] -> None
+                | _ :: _ -> option_map Z.opp (parse_digits base cs 0))
+          else if (=) c '+'
+               then (match cs with
+                     | [] -> None
+                     | _ :: _ -> parse_digits base cs 0)
+               else parse_digits base l 0)
+
+(** val digit_char : int -> char **)
+
+let digit_char d =
+  if Z.ltb d ((fun p->2*p) ((fun p->1+2*p) ((fun p->2*p) 1)))
+  then ascii_of_nat
+         (add (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           0)))))))))))))))))))))))))))))))))))))))))))))))) (Z.to_nat d))
+  else ascii_of_nat
+         (add (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+           (Stdlib.Int.succ
+           0)))))))))))))))))))))))))))))))))))))))))))))))))))))))
+           (Z.to_nat d))
+
+(** val integer_digits : int -> int -> int -> char list -> char list **)
+
+let rec integer_digits fuel base n0 acc =
+  (fun fO fS n -> if n=0 then fO () else fS (n-1))
+    (fun _ -> acc)
+    (fun fuel' ->
+    let acc' = (digit_char (Z.modulo n0 base)) :: acc in
+    if Z.ltb n0 base
+    then acc'
+    else integer_digits fuel' base (Z.div n0 base) acc')
+    fuel
+
+(** val integer_to_digits : int -> int -> char list **)
+
+let integer_to_digits base z0 =
+  let digits =
+    integer_digits (Stdlib.Int.succ (Z.to_nat (Z.log2 (Z.abs z0)))) base
+      (Z.abs z0) []
+  in
+  if Z.ltb z0 0 then '-' :: digits else digits
+
+(** val eval_convert :
     char list -> char list -> val0 list -> redex * sideEffect option **)
 
-let eval_convert_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
+let eval_convert mname fname params =
+  match convert_string_to_code (mname, fname) with
   | BListToAtom ->
     (match params with
      | [] -> ((RExc (undef (VLit (Atom fname)))), None)
@@ -4858,33 +5452,206 @@ let eval_convert_Interp mname fname params =
   | BIntegerToList ->
     (match params with
      | [] -> ((RExc (undef (VLit (Atom fname)))), None)
-     | v :: l ->
-       (match l with
-        | [] ->
-          (match v with
-           | VLit l0 ->
-             (match l0 with
-              | Atom _ ->
+     | v1 :: l ->
+       (match v1 with
+        | VLit l0 ->
+          (match l0 with
+           | Atom _ ->
+             (match l with
+              | [] ->
+                (match v1 with
+                 | VLit l1 ->
+                   (match l1 with
+                    | Atom _ ->
+                      ((RExc
+                        (badarg (VTuple ((VLit (Atom
+                          ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: []))))),
+                        None)
+                    | Integer z0 ->
+                      ((RValSeq
+                        ((string_to_vcons
+                           (NilZero.string_of_int (Z.to_int z0))) :: [])),
+                        None))
+                 | _ ->
+                   ((RExc
+                     (badarg (VTuple ((VLit (Atom
+                       ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: []))))),
+                     None))
+              | v2 :: l1 ->
+                (match l1 with
+                 | [] ->
+                   ((RExc
+                     (badarg (VTuple ((VLit (Atom
+                       ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: (v2 :: [])))))),
+                     None)
+                 | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+           | Integer z0 ->
+             (match l with
+              | [] ->
+                (match v1 with
+                 | VLit l1 ->
+                   (match l1 with
+                    | Atom _ ->
+                      ((RExc
+                        (badarg (VTuple ((VLit (Atom
+                          ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: []))))),
+                        None)
+                    | Integer z1 ->
+                      ((RValSeq
+                        ((string_to_vcons
+                           (NilZero.string_of_int (Z.to_int z1))) :: [])),
+                        None))
+                 | _ ->
+                   ((RExc
+                     (badarg (VTuple ((VLit (Atom
+                       ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: []))))),
+                     None))
+              | v2 :: l1 ->
+                (match v2 with
+                 | VLit l2 ->
+                   (match l2 with
+                    | Atom _ ->
+                      (match l1 with
+                       | [] ->
+                         ((RExc
+                           (badarg (VTuple ((VLit (Atom
+                             ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: (v2 :: [])))))),
+                           None)
+                       | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+                    | Integer base ->
+                      (match l1 with
+                       | [] ->
+                         if negb
+                              ((&&) (Z.leb ((fun p->2*p) 1) base)
+                                (Z.leb base ((fun p->2*p) ((fun p->2*p)
+                                  ((fun p->1+2*p) ((fun p->2*p) ((fun p->2*p)
+                                  1)))))))
+                         then ((RExc
+                                (badarg (VTuple ((VLit (Atom
+                                  ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: ((VLit
+                                  (Integer z0)) :: ((VLit (Integer
+                                  base)) :: [])))))),
+                                None)
+                         else ((RValSeq
+                                ((string_to_vcons
+                                   (string_of_list_ascii
+                                     (integer_to_digits base z0))) :: [])),
+                                None)
+                       | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+                 | VTuple _ ->
+                   (match l1 with
+                    | [] ->
+                      ((RExc
+                        (badarg (VTuple ((VLit (Atom
+                          ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: (v2 :: [])))))),
+                        None)
+                    | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+                 | VMap _ ->
+                   (match l1 with
+                    | [] ->
+                      ((RExc
+                        (badarg (VTuple ((VLit (Atom
+                          ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: (v2 :: [])))))),
+                        None)
+                    | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+                 | _ ->
+                   (match l1 with
+                    | [] ->
+                      ((RExc
+                        (badarg (VTuple ((VLit (Atom
+                          ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: (v2 :: [])))))),
+                        None)
+                    | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))))
+        | VTuple _ ->
+          (match l with
+           | [] ->
+             (match v1 with
+              | VLit l0 ->
+                (match l0 with
+                 | Atom _ ->
+                   ((RExc
+                     (badarg (VTuple ((VLit (Atom
+                       ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: []))))),
+                     None)
+                 | Integer z0 ->
+                   ((RValSeq
+                     ((string_to_vcons (NilZero.string_of_int (Z.to_int z0))) :: [])),
+                     None))
+              | _ ->
                 ((RExc
                   (badarg (VTuple ((VLit (Atom
-                    ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v :: []))))),
-                  None)
-              | Integer z0 ->
-                ((RValSeq
-                  ((string_to_vcons (NilZero.string_of_int (Z.to_int z0))) :: [])),
+                    ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: []))))),
                   None))
-           | _ ->
-             ((RExc
-               (badarg (VTuple ((VLit (Atom
-                 ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v :: []))))),
-               None))
-        | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: (v2 :: [])))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+        | VMap _ ->
+          (match l with
+           | [] ->
+             (match v1 with
+              | VLit l0 ->
+                (match l0 with
+                 | Atom _ ->
+                   ((RExc
+                     (badarg (VTuple ((VLit (Atom
+                       ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: []))))),
+                     None)
+                 | Integer z0 ->
+                   ((RValSeq
+                     ((string_to_vcons (NilZero.string_of_int (Z.to_int z0))) :: [])),
+                     None))
+              | _ ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: []))))),
+                  None))
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: (v2 :: [])))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+        | _ ->
+          (match l with
+           | [] ->
+             (match v1 with
+              | VLit l0 ->
+                (match l0 with
+                 | Atom _ ->
+                   ((RExc
+                     (badarg (VTuple ((VLit (Atom
+                       ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: []))))),
+                     None)
+                 | Integer z0 ->
+                   ((RValSeq
+                     ((string_to_vcons (NilZero.string_of_int (Z.to_int z0))) :: [])),
+                     None))
+              | _ ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: []))))),
+                  None))
+           | v2 :: l0 ->
+             (match l0 with
+              | [] ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    ('i'::('n'::('t'::('e'::('g'::('e'::('r'::('_'::('t'::('o'::('_'::('l'::('i'::('s'::('t'::[]))))))))))))))))) :: (v1 :: (v2 :: [])))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))))
   | _ -> ((RExc (undef (VLit (Atom fname)))), None)
 
-(** val eval_cmp_Interp : char list -> char list -> val0 list -> redex **)
+(** val eval_cmp : char list -> char list -> val0 list -> redex **)
 
-let eval_cmp_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
+let eval_cmp mname fname params =
+  match convert_string_to_code (mname, fname) with
   | BLt ->
     (match params with
      | [] -> RExc (undef (VLit (Atom fname)))
@@ -4941,12 +5708,108 @@ let eval_cmp_Interp mname fname params =
              else RValSeq ((VLit (Atom
                     ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
            | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BMax ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v1 :: l ->
+       (match l with
+        | [] -> RExc (undef (VLit (Atom fname)))
+        | v2 :: l0 ->
+          (match l0 with
+           | [] ->
+             if val_ltb v1 v2 then RValSeq (v2 :: []) else RValSeq (v1 :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BMin ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v1 :: l ->
+       (match l with
+        | [] -> RExc (undef (VLit (Atom fname)))
+        | v2 :: l0 ->
+          (match l0 with
+           | [] ->
+             if val_ltb v2 v1 then RValSeq (v2 :: []) else RValSeq (v1 :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
   | _ -> RExc (undef (VLit (Atom fname)))
 
-(** val eval_hd_tl_Interp : char list -> char list -> val0 list -> redex **)
+(** val len : val0 -> int option **)
 
-let eval_hd_tl_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
+let rec len = function
+| VNil -> Some 0
+| VCons (_, v2) ->
+  (match len v2 with
+   | Some n2 -> Some (Stdlib.Int.succ n2)
+   | None -> None)
+| _ -> None
+
+(** val eval_length : val0 list -> redex **)
+
+let eval_length = function
+| [] ->
+  RExc (undef (VLit (Atom ('l'::('e'::('n'::('g'::('t'::('h'::[])))))))))
+| v :: l ->
+  (match l with
+   | [] ->
+     (match len v with
+      | Some n0 -> RValSeq ((VLit (Integer (Z.of_nat n0))) :: [])
+      | None ->
+        RExc
+          (badarg (VTuple ((VLit (Atom
+            ('l'::('e'::('n'::('g'::('t'::('h'::[])))))))) :: (v :: [])))))
+   | _ :: _ ->
+     RExc (undef (VLit (Atom ('l'::('e'::('n'::('g'::('t'::('h'::[]))))))))))
+
+(** val eval_tuple_size : val0 list -> redex **)
+
+let eval_tuple_size = function
+| [] ->
+  RExc
+    (undef (VLit (Atom
+      ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[])))))))))))))
+| v :: l0 ->
+  (match v with
+   | VLit _ ->
+     (match l0 with
+      | [] ->
+        RExc
+          (badarg (VTuple ((VLit (Atom
+            ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[])))))))))))) :: (v :: []))))
+      | _ :: _ ->
+        RExc
+          (undef (VLit (Atom
+            ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[]))))))))))))))
+   | VTuple l ->
+     (match l0 with
+      | [] -> RValSeq ((VLit (Integer (Z.of_nat (length l)))) :: [])
+      | _ :: _ ->
+        RExc
+          (undef (VLit (Atom
+            ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[]))))))))))))))
+   | VMap _ ->
+     (match l0 with
+      | [] ->
+        RExc
+          (badarg (VTuple ((VLit (Atom
+            ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[])))))))))))) :: (v :: []))))
+      | _ :: _ ->
+        RExc
+          (undef (VLit (Atom
+            ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[]))))))))))))))
+   | _ ->
+     (match l0 with
+      | [] ->
+        RExc
+          (badarg (VTuple ((VLit (Atom
+            ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[])))))))))))) :: (v :: []))))
+      | _ :: _ ->
+        RExc
+          (undef (VLit (Atom
+            ('t'::('u'::('p'::('l'::('e'::('_'::('s'::('i'::('z'::('e'::[])))))))))))))))
+
+(** val eval_hd_tl : char list -> char list -> val0 list -> redex **)
+
+let eval_hd_tl mname fname params =
+  match convert_string_to_code (mname, fname) with
   | BTl ->
     (match params with
      | [] -> RExc (undef (VLit (Atom fname)))
@@ -4999,11 +5862,10 @@ let eval_hd_tl_Interp mname fname params =
            | _ :: _ -> RExc (undef (VLit (Atom fname))))))
   | _ -> RExc (undef (VLit (Atom fname)))
 
-(** val eval_elem_tuple_Interp :
-    char list -> char list -> val0 list -> redex **)
+(** val eval_elem_tuple : char list -> char list -> val0 list -> redex **)
 
-let eval_elem_tuple_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
+let eval_elem_tuple mname fname params =
+  match convert_string_to_code (mname, fname) with
   | BElement ->
     (match params with
      | [] -> RExc (undef (VLit (Atom fname)))
@@ -5140,7 +6002,7 @@ let eval_elem_tuple_Interp mname fname params =
                          ((fun f0 fp fn z -> if z=0 then f0 () else if z>0 then fp z else fn (-z))
                             (fun _ -> RExc
                             (badarg (VTuple ((VLit (Atom fname)) :: ((VLit
-                              (Integer i)) :: ((VTuple l) :: []))))))
+                              (Integer i)) :: ((VTuple l) :: (v3 :: [])))))))
                             (fun p ->
                             match replace_nth_error l
                                     (pred (Coq_Pos.to_nat p)) v3 with
@@ -5152,7 +6014,7 @@ let eval_elem_tuple_Interp mname fname params =
                                   l) :: (v3 :: [])))))))
                             (fun _ -> RExc
                             (badarg (VTuple ((VLit (Atom fname)) :: ((VLit
-                              (Integer i)) :: ((VTuple l) :: []))))))
+                              (Integer i)) :: ((VTuple l) :: (v3 :: [])))))))
                             i)
                        | _ :: _ -> RExc (undef (VLit (Atom fname)))))
                  | VMap _ ->
@@ -5216,10 +6078,2724 @@ let eval_elem_tuple_Interp mname fname params =
                  | _ :: _ -> RExc (undef (VLit (Atom fname))))))))
   | _ -> RExc (undef (VLit (Atom fname)))
 
+(** val eval_tuple_bifs : char list -> char list -> val0 list -> redex **)
+
+let eval_tuple_bifs mname fname params =
+  match convert_string_to_code (mname, fname) with
+  | BDeleteElement ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v1 :: l0 ->
+       (match v1 with
+        | VLit l1 ->
+          (match l1 with
+           | Atom _ ->
+             (match l0 with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | v2 :: l ->
+                (match l with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+           | Integer i ->
+             (match l0 with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | v2 :: l2 ->
+                (match v2 with
+                 | VLit _ ->
+                   (match l2 with
+                    | [] ->
+                      RExc
+                        (badarg (VTuple ((VLit (Atom
+                          fname)) :: (v1 :: (v2 :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | VTuple l ->
+                   (match l2 with
+                    | [] ->
+                      if (&&) (Z.leb 1 i) (Z.leb i (Z.of_nat (length l)))
+                      then RValSeq ((VTuple
+                             (app
+                               (firstn (sub (Z.to_nat i) (Stdlib.Int.succ 0))
+                                 l)
+                               (skipn (Z.to_nat i) l))) :: [])
+                      else RExc
+                             (badarg (VTuple ((VLit (Atom fname)) :: ((VLit
+                               (Integer i)) :: ((VTuple l) :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | VMap _ ->
+                   (match l2 with
+                    | [] ->
+                      RExc
+                        (badarg (VTuple ((VLit (Atom
+                          fname)) :: (v1 :: (v2 :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | _ ->
+                   (match l2 with
+                    | [] ->
+                      RExc
+                        (badarg (VTuple ((VLit (Atom
+                          fname)) :: (v1 :: (v2 :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
+        | VTuple _ ->
+          (match l0 with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+        | VMap _ ->
+          (match l0 with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+        | _ ->
+          (match l0 with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | v2 :: l ->
+             (match l with
+              | [] ->
+                RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
+  | BInsertElement ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v1 :: l0 ->
+       (match v1 with
+        | VLit l1 ->
+          (match l1 with
+           | Atom _ ->
+             (match l0 with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | v2 :: l ->
+                (match l with
+                 | [] -> RExc (undef (VLit (Atom fname)))
+                 | v3 :: l2 ->
+                   (match l2 with
+                    | [] ->
+                      RExc
+                        (badarg (VTuple ((VLit (Atom
+                          fname)) :: (v1 :: (v2 :: (v3 :: []))))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+           | Integer i ->
+             (match l0 with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | v2 :: l2 ->
+                (match v2 with
+                 | VLit _ ->
+                   (match l2 with
+                    | [] -> RExc (undef (VLit (Atom fname)))
+                    | v3 :: l3 ->
+                      (match l3 with
+                       | [] ->
+                         RExc
+                           (badarg (VTuple ((VLit (Atom
+                             fname)) :: (v1 :: (v2 :: (v3 :: []))))))
+                       | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+                 | VTuple l ->
+                   (match l2 with
+                    | [] -> RExc (undef (VLit (Atom fname)))
+                    | v3 :: l3 ->
+                      (match l3 with
+                       | [] ->
+                         if (&&) (Z.leb 1 i)
+                              (Z.leb i (Z.add (Z.of_nat (length l)) 1))
+                         then RValSeq ((VTuple
+                                (app
+                                  (firstn
+                                    (sub (Z.to_nat i) (Stdlib.Int.succ 0)) l)
+                                  (v3 :: (skipn
+                                           (sub (Z.to_nat i) (Stdlib.Int.succ
+                                             0))
+                                           l)))) :: [])
+                         else RExc
+                                (badarg (VTuple ((VLit (Atom
+                                  fname)) :: ((VLit (Integer i)) :: ((VTuple
+                                  l) :: (v3 :: []))))))
+                       | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+                 | VMap _ ->
+                   (match l2 with
+                    | [] -> RExc (undef (VLit (Atom fname)))
+                    | v3 :: l3 ->
+                      (match l3 with
+                       | [] ->
+                         RExc
+                           (badarg (VTuple ((VLit (Atom
+                             fname)) :: (v1 :: (v2 :: (v3 :: []))))))
+                       | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+                 | _ ->
+                   (match l2 with
+                    | [] -> RExc (undef (VLit (Atom fname)))
+                    | v3 :: l ->
+                      (match l with
+                       | [] ->
+                         RExc
+                           (badarg (VTuple ((VLit (Atom
+                             fname)) :: (v1 :: (v2 :: (v3 :: []))))))
+                       | _ :: _ -> RExc (undef (VLit (Atom fname))))))))
+        | VTuple _ ->
+          (match l0 with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | v2 :: l1 ->
+             (match l1 with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | v3 :: l2 ->
+                (match l2 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: (v3 :: []))))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+        | VMap _ ->
+          (match l0 with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | v2 :: l1 ->
+             (match l1 with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | v3 :: l2 ->
+                (match l2 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: (v3 :: []))))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+        | _ ->
+          (match l0 with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | v2 :: l ->
+             (match l with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | v3 :: l1 ->
+                (match l1 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: (v3 :: []))))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))))))
+  | BMakeTuple ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v1 :: l ->
+       (match v1 with
+        | VLit l0 ->
+          (match l0 with
+           | Atom _ ->
+             (match l with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | v2 :: l1 ->
+                (match l1 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+           | Integer n0 ->
+             (match l with
+              | [] -> RExc (undef (VLit (Atom fname)))
+              | v2 :: l1 ->
+                (match l1 with
+                 | [] ->
+                   if Z.leb 0 n0
+                   then RValSeq ((VTuple (repeat v2 (Z.to_nat n0))) :: [])
+                   else RExc
+                          (badarg (VTuple ((VLit (Atom fname)) :: ((VLit
+                            (Integer n0)) :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+        | VTuple _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+        | VMap _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+        | _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | v2 :: l0 ->
+             (match l0 with
+              | [] ->
+                RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
+  | BSize ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v :: l0 ->
+       (match v with
+        | VLit _ ->
+          (match l0 with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VTuple l ->
+          (match l0 with
+           | [] -> RValSeq ((VLit (Integer (Z.of_nat (length l)))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VMap _ ->
+          (match l0 with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VBitstring b ->
+          (match l0 with
+           | [] ->
+             RValSeq ((VLit (Integer
+               (Z.of_N
+                 (Coq_N.div b.bvn_n ((fun p->2*p) ((fun p->2*p) ((fun p->2*p)
+                   1))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | _ ->
+          (match l0 with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | _ -> RExc (undef (VLit (Atom fname)))
+
+(** val eval_error :
+    char list -> char list -> val0 list -> exception0 option **)
+
+let eval_error mname fname params =
+  match convert_string_to_code (mname, fname) with
+  | BError ->
+    (match params with
+     | [] -> Some (undef (VLit (Atom fname)))
+     | reason :: l ->
+       (match l with
+        | [] -> Some ((Error, reason), VNil)
+        | args :: l0 ->
+          (match l0 with
+           | [] -> Some ((Error, reason), args)
+           | _ :: l1 ->
+             (match l1 with
+              | [] -> Some ((Error, reason), args)
+              | _ :: _ -> Some (undef (VLit (Atom fname)))))))
+  | BExit ->
+    (match params with
+     | [] -> Some (undef (VLit (Atom fname)))
+     | reason :: l ->
+       (match l with
+        | [] -> Some ((Exit, reason), VNil)
+        | _ :: l0 ->
+          (match l0 with
+           | [] -> None
+           | _ :: _ -> Some (undef (VLit (Atom fname))))))
+  | BThrow ->
+    (match params with
+     | [] -> Some (undef (VLit (Atom fname)))
+     | reason :: l ->
+       (match l with
+        | [] -> Some ((Throw, reason), VNil)
+        | _ :: _ -> Some (undef (VLit (Atom fname)))))
+  | _ -> Some (undef (VLit (Atom fname)))
+
+(** val eval_primop_error : char list -> val0 list -> exception0 option **)
+
+let eval_primop_error fname params =
+  match convert_primop_to_code fname with
+  | PMatchFail ->
+    (match params with
+     | [] -> None
+     | val1 :: l ->
+       (match val1 with
+        | VLit _ ->
+          (match l with
+           | [] -> Some ((Error, val1), VNil)
+           | _ :: _ -> None)
+        | VTuple l0 ->
+          (match l0 with
+           | [] ->
+             (match l with
+              | [] -> Some ((Error, val1), VNil)
+              | _ :: _ -> None)
+           | v :: args ->
+             (match v with
+              | VLit l1 ->
+                (match l1 with
+                 | Atom a ->
+                   (match l with
+                    | [] ->
+                      if eqb0 a
+                           ('f'::('u'::('n'::('c'::('t'::('i'::('o'::('n'::('_'::('c'::('l'::('a'::('u'::('s'::('e'::[])))))))))))))))
+                      then Some ((Error, (VLit (Atom a))), (VTuple args))
+                      else Some ((Error, (VTuple ((VLit (Atom a)) :: args))),
+                             VNil)
+                    | _ :: _ -> None)
+                 | Integer _ ->
+                   (match l with
+                    | [] -> Some ((Error, val1), VNil)
+                    | _ :: _ -> None))
+              | VTuple _ ->
+                (match l with
+                 | [] -> Some ((Error, val1), VNil)
+                 | _ :: _ -> None)
+              | VMap _ ->
+                (match l with
+                 | [] -> Some ((Error, val1), VNil)
+                 | _ :: _ -> None)
+              | _ ->
+                (match l with
+                 | [] -> Some ((Error, val1), VNil)
+                 | _ :: _ -> None)))
+        | VMap _ ->
+          (match l with
+           | [] -> Some ((Error, val1), VNil)
+           | _ :: _ -> None)
+        | _ ->
+          (match l with
+           | [] -> Some ((Error, val1), VNil)
+           | _ :: _ -> None)))
+  | PRaise ->
+    (match params with
+     | [] -> None
+     | stacktrace :: l ->
+       (match l with
+        | [] -> None
+        | reas :: l0 ->
+          (match l0 with
+           | [] -> Some ((Error, reas), stacktrace)
+           | _ :: _ -> None)))
+  | _ -> Some (undef (VLit (Atom fname)))
+
+(** val primop_eval :
+    char list -> val0 list -> (redex * sideEffect option) option **)
+
+let primop_eval fname params =
+  match convert_primop_to_code fname with
+  | PMatchFail ->
+    (match eval_primop_error fname params with
+     | Some exc -> Some ((RExc exc), None)
+     | None -> None)
+  | PRaise ->
+    (match eval_primop_error fname params with
+     | Some exc -> Some ((RExc exc), None)
+     | None -> None)
+  | PNothing -> Some ((RExc (undef (VLit (Atom fname)))), None)
+  | _ -> None
+
+(** val eval_concurrent :
+    char list -> char list -> val0 list -> exception0 option **)
+
+let eval_concurrent mname fname params =
+  match convert_string_to_code (mname, fname) with
+  | BSend ->
+    (match params with
+     | [] -> Some (undef (VLit (Atom fname)))
+     | _ :: l ->
+       (match l with
+        | [] -> Some (undef (VLit (Atom fname)))
+        | _ :: l0 ->
+          (match l0 with
+           | [] -> None
+           | _ :: _ -> Some (undef (VLit (Atom fname))))))
+  | BSpawn ->
+    (match params with
+     | [] -> Some (undef (VLit (Atom fname)))
+     | _ :: l ->
+       (match l with
+        | [] -> Some (undef (VLit (Atom fname)))
+        | _ :: l0 ->
+          (match l0 with
+           | [] -> None
+           | _ :: _ -> Some (undef (VLit (Atom fname))))))
+  | BSpawnLink ->
+    (match params with
+     | [] -> Some (undef (VLit (Atom fname)))
+     | _ :: l ->
+       (match l with
+        | [] -> Some (undef (VLit (Atom fname)))
+        | _ :: l0 ->
+          (match l0 with
+           | [] -> None
+           | _ :: _ -> Some (undef (VLit (Atom fname))))))
+  | BProcessFlag ->
+    (match params with
+     | [] -> Some (undef (VLit (Atom fname)))
+     | _ :: l ->
+       (match l with
+        | [] -> Some (undef (VLit (Atom fname)))
+        | _ :: l0 ->
+          (match l0 with
+           | [] -> None
+           | _ :: _ -> Some (undef (VLit (Atom fname))))))
+  | BSelf ->
+    (match params with
+     | [] -> None
+     | _ :: _ -> Some (undef (VLit (Atom fname))))
+  | BLink ->
+    (match params with
+     | [] -> Some (undef (VLit (Atom fname)))
+     | _ :: l ->
+       (match l with
+        | [] -> None
+        | _ :: _ -> Some (undef (VLit (Atom fname)))))
+  | BUnLink ->
+    (match params with
+     | [] -> Some (undef (VLit (Atom fname)))
+     | _ :: l ->
+       (match l with
+        | [] -> None
+        | _ :: _ -> Some (undef (VLit (Atom fname)))))
+  | _ -> Some (undef (VLit (Atom fname)))
+
+(** val eval_map_bifs : char list -> char list -> val0 list -> redex **)
+
+let eval_map_bifs mname fname params =
+  match convert_string_to_code (mname, fname) with
+  | BGet ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | key :: l ->
+       (match l with
+        | [] -> RExc (undef (VLit (Atom fname)))
+        | map0 :: l0 ->
+          (match l0 with
+           | [] ->
+             (match map0 with
+              | VMap contents ->
+                (match map_get key contents with
+                 | Some v -> RValSeq (v :: [])
+                 | None -> RExc (badkey key))
+              | _ -> RExc (badmap map0))
+           | default :: l1 ->
+             (match l1 with
+              | [] ->
+                (match map0 with
+                 | VMap contents ->
+                   (match map_get key contents with
+                    | Some v -> RValSeq (v :: [])
+                    | None -> RValSeq (default :: []))
+                 | _ -> RExc (badmap map0))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
+  | BPut ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | key :: l ->
+       (match l with
+        | [] -> RExc (undef (VLit (Atom fname)))
+        | value :: l0 ->
+          (match l0 with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | map0 :: l1 ->
+             (match l1 with
+              | [] ->
+                (match map0 with
+                 | VMap contents ->
+                   RValSeq ((VMap (map_put key value contents)) :: [])
+                 | _ -> RExc (badmap map0))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
+  | BMapSize ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | map0 :: l ->
+       (match map0 with
+        | VLit _ ->
+          (match l with
+           | [] -> RExc (badmap map0)
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VTuple _ ->
+          (match l with
+           | [] -> RExc (badmap map0)
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VMap contents ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Integer (Z.of_nat (length contents)))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | _ ->
+          (match l with
+           | [] -> RExc (badmap map0)
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BFromKeys ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | keys :: l ->
+       (match l with
+        | [] -> RExc (undef (VLit (Atom fname)))
+        | value :: l0 ->
+          (match l0 with
+           | [] ->
+             (match mk_list keys with
+              | Some l1 ->
+                RValSeq ((VMap
+                  (fold_left (fun m k -> map_put k value m) l1 [])) :: [])
+              | None ->
+                RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (keys :: (value :: []))))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | _ -> RExc (undef (VLit (Atom fname)))
+
+(** val eval_bin_size : char list -> char list -> val0 list -> redex **)
+
+let eval_bin_size mname fname params =
+  match convert_string_to_code (mname, fname) with
+  | BByteSize ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v :: l ->
+       (match v with
+        | VLit _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VTuple _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VMap _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VBitstring b ->
+          (match l with
+           | [] -> RValSeq ((VLit (Integer (Z.of_N (bvn_byte_size b)))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BBitSize ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v :: l ->
+       (match v with
+        | VLit _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VTuple _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VMap _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VBitstring b ->
+          (match l with
+           | [] -> RValSeq ((VLit (Integer (Z.of_N b.bvn_n))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | _ -> RExc (undef (VLit (Atom fname)))
+
+(** val get_bin_size : val0 -> int -> int -> int option **)
+
+let get_bin_size v unit1 default =
+  match v with
+  | VLit l ->
+    (match l with
+     | Atom a -> if eqb0 a ('a'::('l'::('l'::[]))) then Some default else None
+     | Integer x ->
+       if Z.ltb x 0
+       then None
+       else Some (Coq_N.mul (Z.abs_N x) (Coq_N.of_nat unit1)))
+  | _ -> None
+
+(** val segment_to_bitstring :
+    val0 -> val0 -> int -> binType -> binEnd -> redex option **)
+
+let segment_to_bitstring v size1 unit1 type0 endian =
+  match type0 with
+  | IntType ->
+    (match size1 with
+     | VLit l ->
+       (match l with
+        | Atom _ ->
+          Some (RExc
+            (badarg (VTuple ((VLit (Atom
+              ('e'::('v'::('a'::('l'::('_'::('b'::('i'::('t'::('s'::[]))))))))))) :: ((VTuple
+              (v :: (size1 :: []))) :: [])))))
+        | Integer vsize ->
+          if Z.ltb vsize 0
+          then Some (RExc
+                 (badarg (VTuple ((VLit (Atom
+                   ('e'::('v'::('a'::('l'::('_'::('b'::('i'::('t'::('s'::[]))))))))))) :: ((VTuple
+                   (v :: (size1 :: []))) :: [])))))
+          else let fullsize = Coq_N.mul (Z.abs_N vsize) (Coq_N.of_nat unit1)
+               in
+               (match v with
+                | VLit l0 ->
+                  (match l0 with
+                   | Atom _ ->
+                     Some (RExc
+                       (badarg (VTuple ((VLit (Atom
+                         ('e'::('v'::('a'::('l'::('_'::('b'::('i'::('t'::('s'::[]))))))))))) :: ((VTuple
+                         (v :: (size1 :: []))) :: [])))))
+                   | Integer x ->
+                     (match endian with
+                      | LittleEndian ->
+                        Some (RValSeq ((VBitstring { bvn_n = fullsize;
+                          bvn_val = (z_to_bv_little fullsize x) }) :: []))
+                      | _ ->
+                        Some (RValSeq ((VBitstring { bvn_n = fullsize;
+                          bvn_val = (z_to_bv fullsize x) }) :: []))))
+                | _ ->
+                  Some (RExc
+                    (badarg (VTuple ((VLit (Atom
+                      ('e'::('v'::('a'::('l'::('_'::('b'::('i'::('t'::('s'::[]))))))))))) :: ((VTuple
+                      (v :: (size1 :: []))) :: [])))))))
+     | _ ->
+       Some (RExc
+         (badarg (VTuple ((VLit (Atom
+           ('e'::('v'::('a'::('l'::('_'::('b'::('i'::('t'::('s'::[]))))))))))) :: ((VTuple
+           (v :: (size1 :: []))) :: []))))))
+  | BinaryType ->
+    (match v with
+     | VBitstring bits ->
+       (match get_bin_size size1 unit1 bits.bvn_n with
+        | Some fullsize ->
+          if (&&)
+               (Coq_N.eqb
+                 (Coq_N.modulo fullsize ((fun p->2*p) ((fun p->2*p)
+                   ((fun p->2*p) 1))))
+                 0)
+               ((<=) (Coq_N.to_nat fullsize) (Coq_N.to_nat bits.bvn_n))
+          then Some (RValSeq ((VBitstring { bvn_n = fullsize; bvn_val =
+                 (bv_extract bits.bvn_n (Coq_N.sub bits.bvn_n fullsize)
+                   fullsize bits.bvn_val) }) :: []))
+          else Some (RExc
+                 (badarg (VTuple ((VLit (Atom
+                   ('e'::('v'::('a'::('l'::('_'::('b'::('i'::('t'::('s'::[]))))))))))) :: ((VTuple
+                   (v :: (size1 :: []))) :: [])))))
+        | None ->
+          Some (RExc
+            (badarg (VTuple ((VLit (Atom
+              ('e'::('v'::('a'::('l'::('_'::('b'::('i'::('t'::('s'::[]))))))))))) :: ((VTuple
+              (v :: (size1 :: []))) :: []))))))
+     | _ ->
+       Some (RExc
+         (badarg (VTuple ((VLit (Atom
+           ('e'::('v'::('a'::('l'::('_'::('b'::('i'::('t'::('s'::[]))))))))))) :: ((VTuple
+           (v :: (size1 :: []))) :: []))))))
+  | BitstringType ->
+    if (=) unit1 (Stdlib.Int.succ 0)
+    then (match v with
+          | VBitstring bits ->
+            (match get_bin_size size1 unit1 bits.bvn_n with
+             | Some fullsize ->
+               if (<=) (Coq_N.to_nat fullsize) (Coq_N.to_nat bits.bvn_n)
+               then Some (RValSeq ((VBitstring { bvn_n = fullsize; bvn_val =
+                      (bv_extract bits.bvn_n (Coq_N.sub bits.bvn_n fullsize)
+                        fullsize bits.bvn_val) }) :: []))
+               else Some (RExc
+                      (badarg (VTuple ((VLit (Atom
+                        ('e'::('v'::('a'::('l'::('_'::('b'::('i'::('t'::('s'::[]))))))))))) :: ((VTuple
+                        (v :: (size1 :: []))) :: [])))))
+             | None ->
+               Some (RExc
+                 (badarg (VTuple ((VLit (Atom
+                   ('e'::('v'::('a'::('l'::('_'::('b'::('i'::('t'::('s'::[]))))))))))) :: ((VTuple
+                   (v :: (size1 :: []))) :: []))))))
+          | _ ->
+            Some (RExc
+              (badarg (VTuple ((VLit (Atom
+                ('e'::('v'::('a'::('l'::('_'::('b'::('i'::('t'::('s'::[]))))))))))) :: ((VTuple
+                (v :: (size1 :: []))) :: []))))))
+    else Some (RExc
+           (badarg (VTuple ((VLit (Atom
+             ('e'::('v'::('a'::('l'::('_'::('b'::('i'::('t'::('s'::[]))))))))))) :: ((VTuple
+             (v :: (size1 :: []))) :: [])))))
+  | _ -> None
+
+(** val eval_bin_to_list : char list -> char list -> val0 list -> redex **)
+
+let eval_bin_to_list mname fname params =
+  match convert_string_to_code (mname, fname) with
+  | BBinaryToList ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v :: l ->
+       (match v with
+        | VLit _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VTuple _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VMap _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VBitstring b ->
+          (match l with
+           | [] ->
+             if Coq_N.eqb
+                  (Coq_N.modulo b.bvn_n ((fun p->2*p) ((fun p->2*p)
+                    ((fun p->2*p) 1))))
+                  0
+             then let (bytes, _) = bvn_to_bytes b in
+                  RValSeq
+                  ((meta_to_cons
+                     (map (compose (fun x -> VLit x) (fun x -> Integer x))
+                       bytes)) :: [])
+             else RExc
+                    (badarg (VTuple ((VLit (Atom fname)) :: ((VBitstring
+                      b) :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BBitstringToList ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v :: l ->
+       (match v with
+        | VLit _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VTuple _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VMap _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VBitstring b ->
+          (match l with
+           | [] ->
+             let (bytes, rems) = bvn_to_bytes b in
+             RValSeq
+             ((meta_to_cons
+                (app
+                  (map (compose (fun x -> VLit x) (fun x -> Integer x)) bytes)
+                  (if Coq_N.eqb
+                        (Coq_N.modulo b.bvn_n ((fun p->2*p) ((fun p->2*p)
+                          ((fun p->2*p) 1))))
+                        0
+                   then []
+                   else (VBitstring rems) :: []))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | _ ->
+          (match l with
+           | [] -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | _ -> RExc (undef (VLit (Atom fname)))
+
+(** val iolist_bits : val0 -> bvn option **)
+
+let rec iolist_bits = function
+| VNil -> Some bvn_empty
+| VCons (h, t) ->
+  (match h with
+   | VLit l ->
+     (match l with
+      | Atom _ ->
+        (match iolist_bits h with
+         | Some a ->
+           (match iolist_bits t with
+            | Some b -> Some (bvn_app a b)
+            | None -> None)
+         | None -> None)
+      | Integer z0 ->
+        if (&&) (Z.leb 0 z0)
+             (Z.leb z0 ((fun p->1+2*p) ((fun p->1+2*p) ((fun p->1+2*p)
+               ((fun p->1+2*p) ((fun p->1+2*p) ((fun p->1+2*p)
+               ((fun p->1+2*p) 1))))))))
+        then option_map (bvn_app (bvn_byte z0)) (iolist_bits t)
+        else None)
+   | _ ->
+     (match iolist_bits h with
+      | Some a ->
+        (match iolist_bits t with
+         | Some b -> Some (bvn_app a b)
+         | None -> None)
+      | None -> None))
+| VBitstring b -> if bvn_aligned b then Some b else None
+| _ -> None
+
+(** val eval_conversion :
+    char list -> char list -> val0 list -> redex * sideEffect option **)
+
+let eval_conversion mname fname params =
+  match convert_string_to_code (mname, fname) with
+  | BListToInteger ->
+    (match params with
+     | [] -> ((RExc (undef (VLit (Atom fname)))), None)
+     | v1 :: l ->
+       (match l with
+        | [] ->
+          (match mk_byte_list v1 with
+           | Some cs ->
+             (match parse_integer (Stdlib.Int.succ (Stdlib.Int.succ
+                      (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                      (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                      (Stdlib.Int.succ (Stdlib.Int.succ 0)))))))))) cs with
+              | Some z0 -> ((RValSeq ((VLit (Integer z0)) :: [])), None)
+              | None ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom fname)) :: (v1 :: []))))),
+                  None))
+           | None ->
+             ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v1 :: []))))),
+               None))
+        | v2 :: l0 ->
+          (match v2 with
+           | VLit l1 ->
+             (match l1 with
+              | Atom _ ->
+                (match l0 with
+                 | [] ->
+                   ((RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))),
+                     None)
+                 | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+              | Integer base ->
+                (match l0 with
+                 | [] ->
+                   (match mk_byte_list v1 with
+                    | Some cs ->
+                      (match parse_integer (Z.to_nat base) cs with
+                       | Some z0 ->
+                         ((RValSeq ((VLit (Integer z0)) :: [])), None)
+                       | None ->
+                         ((RExc
+                           (badarg (VTuple ((VLit (Atom
+                             fname)) :: (v1 :: ((VLit (Integer
+                             base)) :: [])))))),
+                           None))
+                    | None ->
+                      ((RExc
+                        (badarg (VTuple ((VLit (Atom fname)) :: (v1 :: ((VLit
+                          (Integer base)) :: [])))))),
+                        None))
+                 | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+           | VTuple _ ->
+             (match l0 with
+              | [] ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+           | VMap _ ->
+             (match l0 with
+              | [] ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+           | _ ->
+             (match l0 with
+              | [] ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))))
+  | BBinaryToInteger ->
+    (match params with
+     | [] -> ((RExc (undef (VLit (Atom fname)))), None)
+     | v1 :: l ->
+       (match v1 with
+        | VLit _ ->
+          (match l with
+           | [] ->
+             ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v1 :: []))))),
+               None)
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+        | VTuple _ ->
+          (match l with
+           | [] ->
+             ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v1 :: []))))),
+               None)
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+        | VMap _ ->
+          (match l with
+           | [] ->
+             ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v1 :: []))))),
+               None)
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+        | VBitstring b ->
+          (match l with
+           | [] ->
+             (match if bvn_aligned b
+                    then parse_integer (Stdlib.Int.succ (Stdlib.Int.succ
+                           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                           (Stdlib.Int.succ (Stdlib.Int.succ (Stdlib.Int.succ
+                           (Stdlib.Int.succ (Stdlib.Int.succ 0))))))))))
+                           (bvn_to_chars b)
+                    else None with
+              | Some z0 -> ((RValSeq ((VLit (Integer z0)) :: [])), None)
+              | None ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom fname)) :: ((VBitstring
+                    b) :: []))))),
+                  None))
+           | v2 :: l0 ->
+             (match v2 with
+              | VLit l1 ->
+                (match l1 with
+                 | Atom _ ->
+                   (match l0 with
+                    | [] ->
+                      ((RExc
+                        (badarg (VTuple ((VLit (Atom
+                          fname)) :: (v1 :: (v2 :: [])))))),
+                        None)
+                    | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+                 | Integer base ->
+                   (match l0 with
+                    | [] ->
+                      (match if bvn_aligned b
+                             then parse_integer (Z.to_nat base)
+                                    (bvn_to_chars b)
+                             else None with
+                       | Some z0 ->
+                         ((RValSeq ((VLit (Integer z0)) :: [])), None)
+                       | None ->
+                         ((RExc
+                           (badarg (VTuple ((VLit (Atom
+                             fname)) :: ((VBitstring b) :: ((VLit (Integer
+                             base)) :: [])))))),
+                           None))
+                    | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+              | VTuple _ ->
+                (match l0 with
+                 | [] ->
+                   ((RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))),
+                     None)
+                 | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+              | VMap _ ->
+                (match l0 with
+                 | [] ->
+                   ((RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))),
+                     None)
+                 | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+              | _ ->
+                (match l0 with
+                 | [] ->
+                   ((RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))),
+                     None)
+                 | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))))
+        | _ ->
+          (match l with
+           | [] ->
+             ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v1 :: []))))),
+               None)
+           | v2 :: l0 ->
+             (match l0 with
+              | [] ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))))
+  | BAtomToList ->
+    (match params with
+     | [] -> ((RExc (undef (VLit (Atom fname)))), None)
+     | v :: l ->
+       (match v with
+        | VLit l0 ->
+          (match l0 with
+           | Atom a ->
+             (match l with
+              | [] -> ((RValSeq ((string_to_vcons a) :: [])), None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+           | Integer _ ->
+             (match l with
+              | [] ->
+                ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+        | VTuple _ ->
+          (match l with
+           | [] ->
+             ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))),
+               None)
+           | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+        | VMap _ ->
+          (match l with
+           | [] ->
+             ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))),
+               None)
+           | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+        | _ ->
+          (match l with
+           | [] ->
+             ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))),
+               None)
+           | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))))
+  | BBinaryToAtom ->
+    (match params with
+     | [] -> ((RExc (undef (VLit (Atom fname)))), None)
+     | v1 :: l ->
+       (match v1 with
+        | VLit _ ->
+          (match l with
+           | [] -> ((RExc (undef (VLit (Atom fname)))), None)
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+        | VTuple _ ->
+          (match l with
+           | [] -> ((RExc (undef (VLit (Atom fname)))), None)
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+        | VMap _ ->
+          (match l with
+           | [] -> ((RExc (undef (VLit (Atom fname)))), None)
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+        | VBitstring b ->
+          (match l with
+           | [] -> ((RExc (undef (VLit (Atom fname)))), None)
+           | v2 :: l0 ->
+             (match v2 with
+              | VLit l1 ->
+                (match l1 with
+                 | Atom enc ->
+                   (match l0 with
+                    | [] ->
+                      if (&&) (bvn_aligned b)
+                           ((||)
+                             ((||) (eqb0 enc ('u'::('t'::('f'::('8'::[])))))
+                               (eqb0 enc
+                                 ('l'::('a'::('t'::('i'::('n'::('1'::[]))))))))
+                             (eqb0 enc
+                               ('u'::('n'::('i'::('c'::('o'::('d'::('e'::[])))))))))
+                      then let a = string_of_list_ascii (bvn_to_chars b) in
+                           ((RValSeq ((VLit (Atom a)) :: [])), (Some
+                           (AtomCreation, ((VLit (Atom a)) :: []))))
+                      else ((RExc
+                             (badarg (VTuple ((VLit (Atom
+                               fname)) :: ((VBitstring b) :: ((VLit (Atom
+                               enc)) :: [])))))),
+                             None)
+                    | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+                 | Integer _ ->
+                   (match l0 with
+                    | [] ->
+                      ((RExc
+                        (badarg (VTuple ((VLit (Atom
+                          fname)) :: (v1 :: (v2 :: [])))))),
+                        None)
+                    | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+              | VTuple _ ->
+                (match l0 with
+                 | [] ->
+                   ((RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))),
+                     None)
+                 | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+              | VMap _ ->
+                (match l0 with
+                 | [] ->
+                   ((RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))),
+                     None)
+                 | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+              | _ ->
+                (match l0 with
+                 | [] ->
+                   ((RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))),
+                     None)
+                 | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))))
+        | _ ->
+          (match l with
+           | [] -> ((RExc (undef (VLit (Atom fname)))), None)
+           | v2 :: l0 ->
+             (match l0 with
+              | [] ->
+                ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))),
+                  None)
+              | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))))
+  | BListToBinary ->
+    (match params with
+     | [] -> ((RExc (undef (VLit (Atom fname)))), None)
+     | v :: l ->
+       (match v with
+        | VLit _ ->
+          (match l with
+           | [] ->
+             (match iolist_bits v with
+              | Some b -> ((RValSeq ((VBitstring b) :: [])), None)
+              | None ->
+                ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))),
+                  None))
+           | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+        | VTuple _ ->
+          (match l with
+           | [] ->
+             (match iolist_bits v with
+              | Some b -> ((RValSeq ((VBitstring b) :: [])), None)
+              | None ->
+                ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))),
+                  None))
+           | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+        | VMap _ ->
+          (match l with
+           | [] ->
+             (match iolist_bits v with
+              | Some b -> ((RValSeq ((VBitstring b) :: [])), None)
+              | None ->
+                ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))),
+                  None))
+           | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+        | VBitstring b ->
+          (match l with
+           | [] ->
+             ((RExc
+               (badarg (VTuple ((VLit (Atom fname)) :: ((VBitstring
+                 b) :: []))))),
+               None)
+           | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))
+        | _ ->
+          (match l with
+           | [] ->
+             (match iolist_bits v with
+              | Some b -> ((RValSeq ((VBitstring b) :: [])), None)
+              | None ->
+                ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))),
+                  None))
+           | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None))))
+  | BIolistToBinary ->
+    (match params with
+     | [] -> ((RExc (undef (VLit (Atom fname)))), None)
+     | v :: l ->
+       (match l with
+        | [] ->
+          (match iolist_bits v with
+           | Some b -> ((RValSeq ((VBitstring b) :: [])), None)
+           | None ->
+             ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))),
+               None))
+        | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+  | BIolistSize ->
+    (match params with
+     | [] -> ((RExc (undef (VLit (Atom fname)))), None)
+     | v :: l ->
+       (match l with
+        | [] ->
+          (match iolist_bits v with
+           | Some b ->
+             ((RValSeq ((VLit (Integer
+               (Z.of_N
+                 (Coq_N.div b.bvn_n ((fun p->2*p) ((fun p->2*p) ((fun p->2*p)
+                   1))))))) :: [])),
+               None)
+           | None ->
+             ((RExc (badarg (VTuple ((VLit (Atom fname)) :: (v :: []))))),
+               None))
+        | _ :: _ -> ((RExc (undef (VLit (Atom fname)))), None)))
+  | _ -> ((RExc (undef (VLit (Atom fname)))), None)
+
+(** val eval_split_binary : char list -> char list -> val0 list -> redex **)
+
+let eval_split_binary mname fname params =
+  match convert_string_to_code (mname, fname) with
+  | BSplitBinary ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v1 :: l ->
+       (match v1 with
+        | VLit _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+        | VTuple _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+        | VMap _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | v2 :: l1 ->
+             (match l1 with
+              | [] ->
+                RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+        | VBitstring b ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | v2 :: l0 ->
+             (match v2 with
+              | VLit l1 ->
+                (match l1 with
+                 | Atom _ ->
+                   (match l0 with
+                    | [] ->
+                      RExc
+                        (badarg (VTuple ((VLit (Atom
+                          fname)) :: (v1 :: (v2 :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | Integer p ->
+                   (match l0 with
+                    | [] ->
+                      if (&&) ((&&) (bvn_aligned b) (Z.leb 0 p))
+                           (Z.leb
+                             (Z.mul p ((fun p->2*p) ((fun p->2*p)
+                               ((fun p->2*p) 1))))
+                             (Z.of_N b.bvn_n))
+                      then let k =
+                             Z.to_N
+                               (Z.mul p ((fun p->2*p) ((fun p->2*p)
+                                 ((fun p->2*p) 1))))
+                           in
+                           RValSeq ((VTuple ((VBitstring { bvn_n = k;
+                           bvn_val =
+                           (bv_extract b.bvn_n (Coq_N.sub b.bvn_n k) k
+                             b.bvn_val) }) :: ((VBitstring
+                           { bvn_n = (Coq_N.sub b.bvn_n k); bvn_val =
+                           (bv_extract b.bvn_n 0 (Coq_N.sub b.bvn_n k)
+                             b.bvn_val) }) :: []))) :: [])
+                      else RExc
+                             (badarg (VTuple ((VLit (Atom
+                               fname)) :: ((VBitstring b) :: ((VLit (Integer
+                               p)) :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+              | VTuple _ ->
+                (match l0 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))
+              | VMap _ ->
+                (match l0 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))
+              | _ ->
+                (match l0 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+        | _ ->
+          (match l with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | v2 :: l0 ->
+             (match l0 with
+              | [] ->
+                RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (v1 :: (v2 :: [])))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
+  | _ -> RExc (undef (VLit (Atom fname)))
+
+(** val find_key : val0 -> int -> val0 list -> val0 option **)
+
+let find_key key n0 items =
+  find (fun e ->
+    match e with
+    | VTuple t ->
+      (match nth_error t (sub (Z.to_nat n0) (Stdlib.Int.succ 0)) with
+       | Some k -> val_eqb key k
+       | None -> false)
+    | _ -> false) items
+
+(** val eval_lists_bifs : char list -> char list -> val0 list -> redex **)
+
+let eval_lists_bifs mname fname params =
+  match convert_string_to_code (mname, fname) with
+  | BMember ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | x :: l0 ->
+       (match l0 with
+        | [] -> RExc (undef (VLit (Atom fname)))
+        | l :: l1 ->
+          (match l1 with
+           | [] ->
+             (match mk_list l with
+              | Some items ->
+                if existsb (val_eqb x) items
+                then RValSeq ((VLit (Atom
+                       ('t'::('r'::('u'::('e'::[])))))) :: [])
+                else RValSeq ((VLit (Atom
+                       ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+              | None ->
+                RExc
+                  (badarg (VTuple ((VLit (Atom fname)) :: (x :: (l :: []))))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BKeyfind ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | key :: l0 ->
+       (match l0 with
+        | [] -> RExc (undef (VLit (Atom fname)))
+        | pos :: l1 ->
+          (match l1 with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | l :: l2 ->
+             (match l2 with
+              | [] ->
+                (match pos with
+                 | VLit l3 ->
+                   (match l3 with
+                    | Atom _ ->
+                      RExc
+                        (badarg (VTuple ((VLit (Atom
+                          fname)) :: (key :: (pos :: (l :: []))))))
+                    | Integer n0 ->
+                      (match mk_list l with
+                       | Some items ->
+                         if Z.leb 1 n0
+                         then (match find_key key n0 items with
+                               | Some e -> RValSeq (e :: [])
+                               | None ->
+                                 RValSeq ((VLit (Atom
+                                   ('f'::('a'::('l'::('s'::('e'::[]))))))) :: []))
+                         else RExc
+                                (badarg (VTuple ((VLit (Atom
+                                  fname)) :: (key :: (pos :: (l :: []))))))
+                       | None ->
+                         RExc
+                           (badarg (VTuple ((VLit (Atom
+                             fname)) :: (key :: (pos :: (l :: []))))))))
+                 | _ ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (key :: (pos :: (l :: [])))))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
+  | BKeymember ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | key :: l0 ->
+       (match l0 with
+        | [] -> RExc (undef (VLit (Atom fname)))
+        | pos :: l1 ->
+          (match l1 with
+           | [] -> RExc (undef (VLit (Atom fname)))
+           | l :: l2 ->
+             (match l2 with
+              | [] ->
+                (match pos with
+                 | VLit l3 ->
+                   (match l3 with
+                    | Atom _ ->
+                      RExc
+                        (badarg (VTuple ((VLit (Atom
+                          fname)) :: (key :: (pos :: (l :: []))))))
+                    | Integer n0 ->
+                      (match mk_list l with
+                       | Some items ->
+                         if Z.leb 1 n0
+                         then (match find_key key n0 items with
+                               | Some _ ->
+                                 RValSeq ((VLit (Atom
+                                   ('t'::('r'::('u'::('e'::[])))))) :: [])
+                               | None ->
+                                 RValSeq ((VLit (Atom
+                                   ('f'::('a'::('l'::('s'::('e'::[]))))))) :: []))
+                         else RExc
+                                (badarg (VTuple ((VLit (Atom
+                                  fname)) :: (key :: (pos :: (l :: []))))))
+                       | None ->
+                         RExc
+                           (badarg (VTuple ((VLit (Atom
+                             fname)) :: (key :: (pos :: (l :: []))))))))
+                 | _ ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (key :: (pos :: (l :: [])))))))
+              | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
+  | BReverse ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | l :: l0 ->
+       (match l0 with
+        | [] ->
+          (match mk_list l with
+           | Some items -> RValSeq ((meta_to_cons (rev0 items)) :: [])
+           | None -> RExc (badarg (VTuple ((VLit (Atom fname)) :: (l :: [])))))
+        | tail :: l1 ->
+          (match l1 with
+           | [] ->
+             (match mk_list l with
+              | Some items ->
+                RValSeq
+                  ((fold_left (fun acc x -> VCons (x, acc)) items tail) :: [])
+              | None ->
+                RExc
+                  (badarg (VTuple ((VLit (Atom
+                    fname)) :: (l :: (tail :: []))))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | _ -> RExc (undef (VLit (Atom fname)))
+
+type frameIdent =
+| IValues
+| ITuple
+| IMap
+| IBin
+| ICall of val0 * val0
+| IPrimOp of char list
+| IApp of val0
+
+type frame =
+| FCons1 of exp
+| FCons2 of val0
+| FParams of frameIdent * val0 list * exp list
+| FApp1 of exp list
+| FCallMod of exp * exp list
+| FCallFun of val0 * exp list
+| FCase1 of ((pat list * exp) * exp) list
+| FCase2 of val0 list * exp * ((pat list * exp) * exp) list
+| FLet of int * exp
+| FSeq of exp
+| FTry of int * exp * int * exp
+| FSeg1 of exp * int * binType * binSign * binEnd
+| FSeg2 of val0 * int * binType * binSign * binEnd
+
+type frameStack = frame list
+
+(** val construct_bitstring : val0 list -> bvn option **)
+
+let rec construct_bitstring = function
+| [] -> Some bvn_empty
+| v :: rest ->
+  (match v with
+   | VBitstring bits ->
+     (match construct_bitstring rest with
+      | Some restbits -> Some (bvn_app bits restbits)
+      | None -> None)
+   | _ -> None)
+
+(** val isPropagatable : frame -> bool **)
+
+let isPropagatable = function
+| FTry (_, _, _, _) -> false
+| _ -> true
+
+(** val max_infinite : ('a1 -> 'a1 -> 'a1) -> 'a1 -> 'a1 infinite **)
+
+let max_infinite =
+  fold_right
+
+(** val nat_infinite : int infinite **)
+
+let nat_infinite =
+  max_infinite (compose Nat.max (fun x -> Stdlib.Int.succ x)) 0
+
+(** val set_fresh :
+    ('a1, 'a2) elements -> ('a1, 'a1 list) fresh -> ('a1, 'a2) fresh **)
+
+let set_fresh h h0 =
+  compose (fresh0 h0) (elements0 h)
+
+type ('k, 'a, 'm) mapFold = __ -> ('k -> 'a -> __ -> __) -> __ -> 'm -> __
+
+(** val map_fold :
+    ('a1, 'a2, 'a3) mapFold -> ('a1 -> 'a2 -> 'a4 -> 'a4) -> 'a4 -> 'a3 -> 'a4 **)
+
+let map_fold mapFold0 x x0 x1 =
+  Obj.magic mapFold0 __ x x0 x1
+
+(** val map_insert0 :
+    ('a1, 'a2, 'a3) partialAlter -> ('a1, 'a2, 'a3) insert **)
+
+let map_insert0 h i x =
+  partial_alter h (fun _ -> Some x) i
+
+(** val map_delete : ('a1, 'a2, 'a3) partialAlter -> ('a1, 'a3) delete **)
+
+let map_delete h =
+  partial_alter h (fun _ -> None)
+
+(** val map_singleton :
+    ('a1, 'a2, 'a3) partialAlter -> 'a3 empty -> ('a1, 'a2, 'a3) singletonM **)
+
+let map_singleton h h0 i x =
+  insert0 (map_insert0 h) i x (empty0 h0)
+
+(** val map_size : ('a1, 'a2, 'a3) mapFold -> 'a3 size0 **)
+
+let map_size h =
+  map_fold h (fun _ _ x -> Stdlib.Int.succ x) 0
+
+(** val map_to_list : ('a1, 'a2, 'a3) mapFold -> 'a3 -> ('a1 * 'a2) list **)
+
+let map_to_list h =
+  map_fold h (fun i x x0 -> (i, x) :: x0) []
+
+(** val map_union_with : 'a1 merge -> ('a2, 'a1) unionWith **)
+
+let map_union_with h f =
+  merge0 h (union_with option_union_with f)
+
+(** val map_difference_with : 'a1 merge -> ('a2, 'a1) differenceWith **)
+
+let map_difference_with h f =
+  merge0 h (difference_with option_difference_with f)
+
+(** val map_union : 'a1 merge -> 'a1 union **)
+
+let map_union h =
+  union_with (map_union_with h) (fun x _ -> Some x)
+
+(** val map_difference : 'a1 merge -> 'a1 difference **)
+
+let map_difference h =
+  difference_with (map_difference_with h) (fun _ _ -> None)
+
+type 'munit mapset' =
+  'munit
+  (* singleton inductive, whose constructor was Mapset *)
+
+(** val mapset_empty : (__ -> 'a1 empty) -> 'a1 mapset' empty **)
+
+let mapset_empty h1 =
+  empty0 (h1 __)
+
+(** val mapset_singleton :
+    (__ -> 'a2 empty) -> (__ -> ('a1, __, 'a2) partialAlter) -> ('a1, 'a2
+    mapset') singleton **)
+
+let mapset_singleton h1 h2 x =
+  singletonM0 (map_singleton (Obj.magic h2 __) (h1 __)) x ()
+
+(** val mapset_union : 'a1 merge -> 'a1 mapset' union **)
+
+let mapset_union h4 x1 x2 =
+  union0 (map_union h4) x1 x2
+
+(** val mapset_difference : 'a1 merge -> 'a1 mapset' difference **)
+
+let mapset_difference h4 x1 x2 =
+  difference0 (map_difference h4) x1 x2
+
+(** val mapset_elements :
+    (__ -> ('a1, __, 'a2) mapFold) -> ('a1, 'a2 mapset') elements **)
+
+let mapset_elements h5 x =
+  fmap (Obj.magic (fun _ _ -> Coq0_list.list_fmap)) fst
+    (Obj.magic map_to_list (h5 __) x)
+
+(** val mapset_elem_of_dec :
+    (__ -> ('a1, __, 'a2) lookup) -> ('a1, 'a2 mapset') relDecision **)
+
+let mapset_elem_of_dec h0 x x0 =
+  decide
+    (decide_rel (Obj.magic option_eq_dec unit_eq_dec) (lookup0 (h0 __) x x0)
+      (Some ()))
+
+(** val mapset_dom : 'a1 fMap -> ('a1, 'a1 mapset') dom **)
+
+let mapset_dom h m =
+  fmap h (fun _ -> ()) m
+
+type 'a gmap_dep_ne =
+| GNode001 of 'a gmap_dep_ne
+| GNode010 of 'a
+| GNode011 of 'a * 'a gmap_dep_ne
+| GNode100 of 'a gmap_dep_ne
+| GNode101 of 'a gmap_dep_ne * 'a gmap_dep_ne
+| GNode110 of 'a gmap_dep_ne * 'a
+| GNode111 of 'a gmap_dep_ne * 'a * 'a gmap_dep_ne
+
+type 'a gmap_dep =
+| GEmpty
+| GNodes of 'a gmap_dep_ne
+
+type ('k, 'a) gmap =
+  'a gmap_dep
+  (* singleton inductive, whose constructor was GMap *)
+
+(** val gNode :
+    'a1 gmap_dep -> (__ * 'a1) option -> 'a1 gmap_dep -> 'a1 gmap_dep **)
+
+let gNode ml mx mr =
+  match ml with
+  | GEmpty ->
+    (match mx with
+     | Some p0 ->
+       let (_, x) = p0 in
+       (match mr with
+        | GEmpty -> GNodes (GNode010 x)
+        | GNodes r -> GNodes (GNode011 (x, r)))
+     | None ->
+       (match mr with
+        | GEmpty -> GEmpty
+        | GNodes r -> GNodes (GNode001 r)))
+  | GNodes l ->
+    (match mx with
+     | Some p0 ->
+       let (_, x) = p0 in
+       (match mr with
+        | GEmpty -> GNodes (GNode110 (l, x))
+        | GNodes r -> GNodes (GNode111 (l, x, r)))
+     | None ->
+       (match mr with
+        | GEmpty -> GNodes (GNode100 l)
+        | GNodes r -> GNodes (GNode101 (l, r))))
+
+(** val gmap_dep_ne_case :
+    'a1 gmap_dep_ne -> ('a1 gmap_dep -> (__ * 'a1) option -> 'a1 gmap_dep ->
+    'a2) -> 'a2 **)
+
+let gmap_dep_ne_case t f =
+  match t with
+  | GNode001 r -> f GEmpty None (GNodes r)
+  | GNode010 x -> f GEmpty (Some (__, x)) GEmpty
+  | GNode011 (x, r) -> f GEmpty (Some (__, x)) (GNodes r)
+  | GNode100 l -> f (GNodes l) None GEmpty
+  | GNode101 (l, r) -> f (GNodes l) None (GNodes r)
+  | GNode110 (l, x) -> f (GNodes l) (Some (__, x)) GEmpty
+  | GNode111 (l, x, r) -> f (GNodes l) (Some (__, x)) (GNodes r)
+
+(** val gmap_dep_ne_lookup : int -> 'a1 gmap_dep_ne -> 'a1 option **)
+
+let rec gmap_dep_ne_lookup i = function
+| GNode001 r ->
+  ((fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+     (fun i0 -> gmap_dep_ne_lookup i0 r)
+     (fun _ -> None)
+     (fun _ -> None)
+     i)
+| GNode010 x ->
+  ((fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+     (fun _ -> None)
+     (fun _ -> None)
+     (fun _ -> Some x)
+     i)
+| GNode011 (x, r) ->
+  ((fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+     (fun i0 -> gmap_dep_ne_lookup i0 r)
+     (fun _ -> None)
+     (fun _ -> Some x)
+     i)
+| GNode100 l ->
+  ((fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+     (fun _ -> None)
+     (fun i0 -> gmap_dep_ne_lookup i0 l)
+     (fun _ -> None)
+     i)
+| GNode101 (l, r) ->
+  ((fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+     (fun i0 -> gmap_dep_ne_lookup i0 r)
+     (fun i0 -> gmap_dep_ne_lookup i0 l)
+     (fun _ -> None)
+     i)
+| GNode110 (l, x) ->
+  ((fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+     (fun _ -> None)
+     (fun i0 -> gmap_dep_ne_lookup i0 l)
+     (fun _ -> Some x)
+     i)
+| GNode111 (l, x, r) ->
+  ((fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+     (fun i0 -> gmap_dep_ne_lookup i0 r)
+     (fun i0 -> gmap_dep_ne_lookup i0 l)
+     (fun _ -> Some x)
+     i)
+
+(** val gmap_dep_lookup : int -> 'a1 gmap_dep -> 'a1 option **)
+
+let gmap_dep_lookup i = function
+| GEmpty -> None
+| GNodes t -> gmap_dep_ne_lookup i t
+
+(** val gmap_lookup :
+    ('a1, 'a1) relDecision -> 'a1 countable -> ('a1, 'a2, ('a1, 'a2) gmap)
+    lookup **)
+
+let gmap_lookup _ h k mt =
+  gmap_dep_lookup (h.encode k) mt
+
+(** val gmap_empty :
+    ('a1, 'a1) relDecision -> 'a1 countable -> ('a1, 'a2) gmap empty **)
+
+let gmap_empty _ _ =
+  GEmpty
+
+(** val gmap_dep_ne_singleton : int -> 'a1 -> 'a1 gmap_dep_ne **)
+
+let rec gmap_dep_ne_singleton i x =
+  (fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+    (fun i0 -> GNode001 (gmap_dep_ne_singleton i0 x))
+    (fun i0 -> GNode100 (gmap_dep_ne_singleton i0 x))
+    (fun _ -> GNode010 x)
+    i
+
+(** val gmap_partial_alter_aux :
+    (int -> __ -> 'a1 gmap_dep_ne -> 'a1 gmap_dep) -> ('a1 option -> 'a1
+    option) -> int -> 'a1 gmap_dep -> 'a1 gmap_dep **)
+
+let gmap_partial_alter_aux go f i = function
+| GEmpty ->
+  (match f None with
+   | Some x -> GNodes (gmap_dep_ne_singleton i x)
+   | None -> GEmpty)
+| GNodes t -> go i __ t
+
+(** val gmap_dep_ne_partial_alter :
+    ('a1 option -> 'a1 option) -> int -> 'a1 gmap_dep_ne -> 'a1 gmap_dep **)
+
+let rec gmap_dep_ne_partial_alter f i = function
+| GNode001 r ->
+  ((fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+     (fun i0 ->
+     match gmap_dep_ne_partial_alter f i0 r with
+     | GEmpty -> GEmpty
+     | GNodes r0 -> GNodes (GNode001 r0))
+     (fun i0 ->
+     match f None with
+     | Some x0 ->
+       let l = gmap_dep_ne_singleton i0 x0 in GNodes (GNode101 (l, r))
+     | None -> GNodes (GNode001 r))
+     (fun _ ->
+     match f None with
+     | Some a ->
+       let p0 = (__, a) in let (_, x0) = p0 in GNodes (GNode011 (x0, r))
+     | None -> GNodes (GNode001 r))
+     i)
+| GNode010 x0 ->
+  ((fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+     (fun i0 ->
+     match f None with
+     | Some x1 ->
+       let r = gmap_dep_ne_singleton i0 x1 in GNodes (GNode011 (x0, r))
+     | None -> GNodes (GNode010 x0))
+     (fun i0 ->
+     match f None with
+     | Some x1 ->
+       let l = gmap_dep_ne_singleton i0 x1 in GNodes (GNode110 (l, x0))
+     | None -> GNodes (GNode010 x0))
+     (fun _ ->
+     match f (Some x0) with
+     | Some a -> let p0 = (__, a) in let (_, x1) = p0 in GNodes (GNode010 x1)
+     | None -> GEmpty)
+     i)
+| GNode011 (x0, r) ->
+  ((fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+     (fun i0 ->
+     match gmap_dep_ne_partial_alter f i0 r with
+     | GEmpty -> GNodes (GNode010 x0)
+     | GNodes r0 -> GNodes (GNode011 (x0, r0)))
+     (fun i0 ->
+     match f None with
+     | Some x1 ->
+       let l = gmap_dep_ne_singleton i0 x1 in GNodes (GNode111 (l, x0, r))
+     | None -> GNodes (GNode011 (x0, r)))
+     (fun _ ->
+     match f (Some x0) with
+     | Some a ->
+       let p0 = (__, a) in let (_, x1) = p0 in GNodes (GNode011 (x1, r))
+     | None -> GNodes (GNode001 r))
+     i)
+| GNode100 l ->
+  ((fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+     (fun i0 ->
+     match f None with
+     | Some x0 ->
+       let r = gmap_dep_ne_singleton i0 x0 in GNodes (GNode101 (l, r))
+     | None -> GNodes (GNode100 l))
+     (fun i0 ->
+     match gmap_dep_ne_partial_alter f i0 l with
+     | GEmpty -> GEmpty
+     | GNodes l0 -> GNodes (GNode100 l0))
+     (fun _ ->
+     match f None with
+     | Some a ->
+       let p0 = (__, a) in let (_, x0) = p0 in GNodes (GNode110 (l, x0))
+     | None -> GNodes (GNode100 l))
+     i)
+| GNode101 (l, r) ->
+  ((fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+     (fun i0 ->
+     match gmap_dep_ne_partial_alter f i0 r with
+     | GEmpty -> GNodes (GNode100 l)
+     | GNodes r0 -> GNodes (GNode101 (l, r0)))
+     (fun i0 ->
+     match gmap_dep_ne_partial_alter f i0 l with
+     | GEmpty -> GNodes (GNode001 r)
+     | GNodes l0 -> GNodes (GNode101 (l0, r)))
+     (fun _ ->
+     match f None with
+     | Some a ->
+       let p0 = (__, a) in let (_, x0) = p0 in GNodes (GNode111 (l, x0, r))
+     | None -> GNodes (GNode101 (l, r)))
+     i)
+| GNode110 (l, x0) ->
+  ((fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+     (fun i0 ->
+     match f None with
+     | Some x1 ->
+       let r = gmap_dep_ne_singleton i0 x1 in GNodes (GNode111 (l, x0, r))
+     | None -> GNodes (GNode110 (l, x0)))
+     (fun i0 ->
+     match gmap_dep_ne_partial_alter f i0 l with
+     | GEmpty -> GNodes (GNode010 x0)
+     | GNodes l0 -> GNodes (GNode110 (l0, x0)))
+     (fun _ ->
+     match f (Some x0) with
+     | Some a ->
+       let p0 = (__, a) in let (_, x1) = p0 in GNodes (GNode110 (l, x1))
+     | None -> GNodes (GNode100 l))
+     i)
+| GNode111 (l, x0, r) ->
+  ((fun f2p1 f2p f1 p ->
+  if p<=1 then f1 () else if p mod 2 = 0 then f2p (p/2) else f2p1 (p/2))
+     (fun i0 ->
+     match gmap_dep_ne_partial_alter f i0 r with
+     | GEmpty -> GNodes (GNode110 (l, x0))
+     | GNodes r0 -> GNodes (GNode111 (l, x0, r0)))
+     (fun i0 ->
+     match gmap_dep_ne_partial_alter f i0 l with
+     | GEmpty -> GNodes (GNode011 (x0, r))
+     | GNodes l0 -> GNodes (GNode111 (l0, x0, r)))
+     (fun _ ->
+     match f (Some x0) with
+     | Some a ->
+       let p0 = (__, a) in let (_, x1) = p0 in GNodes (GNode111 (l, x1, r))
+     | None -> GNodes (GNode101 (l, r)))
+     i)
+
+(** val gmap_dep_partial_alter :
+    ('a1 option -> 'a1 option) -> int -> 'a1 gmap_dep -> 'a1 gmap_dep **)
+
+let gmap_dep_partial_alter f i x =
+  gmap_partial_alter_aux (fun x0 _ -> gmap_dep_ne_partial_alter f x0) f i x
+
+(** val gmap_partial_alter :
+    ('a1, 'a1) relDecision -> 'a1 countable -> ('a1, 'a2, ('a1, 'a2) gmap)
+    partialAlter **)
+
+let gmap_partial_alter _ h f k pat0 =
+  gmap_dep_partial_alter f (h.encode k) pat0
+
+(** val gmap_dep_ne_fmap :
+    ('a1 -> 'a2) -> 'a1 gmap_dep_ne -> 'a2 gmap_dep_ne **)
+
+let rec gmap_dep_ne_fmap f = function
+| GNode001 r -> GNode001 (gmap_dep_ne_fmap f r)
+| GNode010 x0 -> GNode010 (f x0)
+| GNode011 (x0, r) -> GNode011 ((f x0), (gmap_dep_ne_fmap f r))
+| GNode100 l -> GNode100 (gmap_dep_ne_fmap f l)
+| GNode101 (l, r) -> GNode101 ((gmap_dep_ne_fmap f l), (gmap_dep_ne_fmap f r))
+| GNode110 (l, x0) -> GNode110 ((gmap_dep_ne_fmap f l), (f x0))
+| GNode111 (l, x0, r) ->
+  GNode111 ((gmap_dep_ne_fmap f l), (f x0), (gmap_dep_ne_fmap f r))
+
+(** val gmap_dep_fmap : ('a1 -> 'a2) -> 'a1 gmap_dep -> 'a2 gmap_dep **)
+
+let gmap_dep_fmap f = function
+| GEmpty -> GEmpty
+| GNodes t -> GNodes (gmap_dep_ne_fmap f t)
+
+(** val gmap_fmap :
+    ('a1, 'a1) relDecision -> 'a1 countable -> (__ -> __) -> ('a1, __) gmap
+    -> ('a1, __) gmap **)
+
+let gmap_fmap _ _ =
+  gmap_dep_fmap
+
+(** val gmap_dep_omap_aux :
+    ('a1 gmap_dep_ne -> 'a2 gmap_dep) -> 'a1 gmap_dep -> 'a2 gmap_dep **)
+
+let gmap_dep_omap_aux go = function
+| GEmpty -> GEmpty
+| GNodes t' -> go t'
+
+(** val gmap_dep_ne_omap :
+    ('a1 -> 'a2 option) -> 'a1 gmap_dep_ne -> 'a2 gmap_dep **)
+
+let rec gmap_dep_ne_omap f x =
+  gmap_dep_ne_case x (fun ml mx mr ->
+    gNode (gmap_dep_omap_aux (fun x0 -> gmap_dep_ne_omap f x0) ml)
+      (mbind (Obj.magic (fun _ _ -> option_bind)) (fun pat0 ->
+        let (_, x0) = pat0 in
+        fmap (Obj.magic (fun _ _ -> option_fmap)) (fun x1 -> (__, x1))
+          (Obj.magic f x0))
+        (Obj.magic mx))
+      (gmap_dep_omap_aux (fun x0 -> gmap_dep_ne_omap f x0) mr))
+
+(** val gmap_merge_aux :
+    ('a1 gmap_dep_ne -> 'a2 gmap_dep_ne -> 'a3 gmap_dep) -> ('a1 option ->
+    'a2 option -> 'a3 option) -> 'a1 gmap_dep -> 'a2 gmap_dep -> 'a3 gmap_dep **)
+
+let gmap_merge_aux go f mt1 mt2 =
+  match mt1 with
+  | GEmpty ->
+    (match mt2 with
+     | GEmpty -> GEmpty
+     | GNodes t2' -> gmap_dep_ne_omap (fun x -> f None (Some x)) t2')
+  | GNodes t1' ->
+    (match mt2 with
+     | GEmpty -> gmap_dep_ne_omap (fun x -> f (Some x) None) t1'
+     | GNodes t2' -> go t1' t2')
+
+(** val diag_None' :
+    ('a1 option -> 'a2 option -> 'a3 option) -> (__ * 'a1) option ->
+    (__ * 'a2) option -> (__ * 'a3) option **)
+
+let diag_None' f mx my =
+  match mx with
+  | Some p0 ->
+    let (_, x) = p0 in
+    (match my with
+     | Some p1 ->
+       let (_, y) = p1 in
+       fmap (Obj.magic (fun _ _ -> option_fmap)) (fun x0 -> (__, x0))
+         (Obj.magic f (Some x) (Some y))
+     | None ->
+       fmap (Obj.magic (fun _ _ -> option_fmap)) (fun x0 -> (__, x0))
+         (Obj.magic f (Some x) None))
+  | None ->
+    (match my with
+     | Some p0 ->
+       let (_, y) = p0 in
+       fmap (Obj.magic (fun _ _ -> option_fmap)) (fun x -> (__, x))
+         (Obj.magic f None (Some y))
+     | None -> None)
+
+(** val gmap_dep_ne_merge :
+    ('a1 option -> 'a2 option -> 'a3 option) -> 'a1 gmap_dep_ne -> 'a2
+    gmap_dep_ne -> 'a3 gmap_dep **)
+
+let rec gmap_dep_ne_merge f x x0 =
+  gmap_dep_ne_case x (fun ml1 mx1 mr1 ->
+    gmap_dep_ne_case x0 (fun ml2 mx2 mr2 ->
+      gNode
+        (gmap_merge_aux (fun x1 x2 -> gmap_dep_ne_merge f x1 x2) f ml1 ml2)
+        (diag_None' f mx1 mx2)
+        (gmap_merge_aux (fun x1 x2 -> gmap_dep_ne_merge f x1 x2) f mr1 mr2)))
+
+(** val gmap_dep_merge :
+    ('a1 option -> 'a2 option -> 'a3 option) -> 'a1 gmap_dep -> 'a2 gmap_dep
+    -> 'a3 gmap_dep **)
+
+let gmap_dep_merge f =
+  gmap_merge_aux (gmap_dep_ne_merge f) f
+
+(** val gmap_merge :
+    ('a1, 'a1) relDecision -> 'a1 countable -> (__ option -> __ option -> __
+    option) -> ('a1, __) gmap -> ('a1, __) gmap -> ('a1, __) gmap **)
+
+let gmap_merge _ _ =
+  gmap_dep_merge
+
+(** val gmap_fold_aux :
+    (int -> 'a2 -> 'a1 gmap_dep_ne -> 'a2) -> int -> 'a2 -> 'a1 gmap_dep ->
+    'a2 **)
+
+let gmap_fold_aux go i y = function
+| GEmpty -> y
+| GNodes t -> go i y t
+
+(** val gmap_dep_ne_fold :
+    (int -> 'a1 -> 'a2 -> 'a2) -> int -> 'a2 -> 'a1 gmap_dep_ne -> 'a2 **)
+
+let rec gmap_dep_ne_fold f x x0 x1 =
+  gmap_dep_ne_case x1 (fun ml mx mr ->
+    gmap_fold_aux (fun x2 x3 x4 -> gmap_dep_ne_fold f x2 x3 x4)
+      ((fun p->1+2*p) x)
+      (gmap_fold_aux (fun x2 x3 x4 -> gmap_dep_ne_fold f x2 x3 x4)
+        ((fun p->2*p) x)
+        (match mx with
+         | Some p0 -> let (_, x2) = p0 in f (Coq0_Pos.reverse x) x2 x0
+         | None -> x0)
+        ml)
+      mr)
+
+(** val gmap_dep_fold :
+    (int -> 'a1 -> 'a2 -> 'a2) -> int -> 'a2 -> 'a1 gmap_dep -> 'a2 **)
+
+let gmap_dep_fold f =
+  gmap_fold_aux (gmap_dep_ne_fold f)
+
+(** val gmap_fold :
+    ('a1, 'a1) relDecision -> 'a1 countable -> ('a1 -> 'a2 -> __ -> __) -> __
+    -> ('a1, 'a2) gmap -> __ **)
+
+let gmap_fold _ h f y pat0 =
+  gmap_dep_fold (fun i x ->
+    match h.decode i with
+    | Some k -> f k x
+    | None -> id) 1 y pat0
+
+type 'k gset = ('k, unit) gmap mapset'
+
+(** val gset_empty :
+    ('a1, 'a1) relDecision -> 'a1 countable -> 'a1 gset empty **)
+
+let gset_empty eqDecision0 h =
+  mapset_empty (fun _ -> gmap_empty eqDecision0 h)
+
+(** val gset_singleton :
+    ('a1, 'a1) relDecision -> 'a1 countable -> ('a1, 'a1 gset) singleton **)
+
+let gset_singleton eqDecision0 h =
+  mapset_singleton (fun _ -> gmap_empty eqDecision0 h)
+    (Obj.magic (fun _ -> gmap_partial_alter eqDecision0 h))
+
+(** val gset_union :
+    ('a1, 'a1) relDecision -> 'a1 countable -> 'a1 gset union **)
+
+let gset_union eqDecision0 h =
+  mapset_union (Obj.magic (fun _ _ _ -> gmap_merge eqDecision0 h))
+
+(** val gset_difference :
+    ('a1, 'a1) relDecision -> 'a1 countable -> 'a1 gset difference **)
+
+let gset_difference eqDecision0 h =
+  mapset_difference (Obj.magic (fun _ _ _ -> gmap_merge eqDecision0 h))
+
+(** val gset_elements :
+    ('a1, 'a1) relDecision -> 'a1 countable -> ('a1, 'a1 gset) elements **)
+
+let gset_elements eqDecision0 h =
+  mapset_elements (Obj.magic (fun _ _ -> gmap_fold eqDecision0 h))
+
+(** val gset_elem_of_dec :
+    ('a1, 'a1) relDecision -> 'a1 countable -> ('a1, 'a1 gset) relDecision **)
+
+let gset_elem_of_dec eqDecision0 h =
+  mapset_elem_of_dec (Obj.magic (fun _ -> gmap_lookup eqDecision0 h))
+
+(** val gset_dom :
+    ('a1, 'a1) relDecision -> 'a1 countable -> (('a1, 'a2) gmap, 'a1 gset) dom **)
+
+let gset_dom eqDecision0 h m =
+  mapset_dom (Obj.magic (fun _ _ -> gmap_fmap eqDecision0 h)) (Obj.magic m)
+
+(** val gset_to_gmap :
+    ('a1, 'a1) relDecision -> 'a1 countable -> 'a2 -> 'a1 gset -> ('a1, 'a2)
+    gmap **)
+
+let gset_to_gmap eqDecision0 h x x0 =
+  fmap (Obj.magic (fun _ _ -> gmap_fmap eqDecision0 h)) (fun _ -> x)
+    (Obj.magic x0)
+
+type mailbox = val0 list * val0 list
+
+(** val emptyBox : mailbox **)
+
+let emptyBox =
+  ([], [])
+
+type processFlag = bool
+
+type liveProcess = (((frameStack * redex) * mailbox) * pID gset) * processFlag
+
+type deadProcess = (pID, val0) gmap
+
+type process = (liveProcess, deadProcess) sum
+
+type signal =
+| SMessage of val0
+| SExit of val0 * bool
+| SLink
+| SUnlink
+
+type action =
+| ASend of pID * pID * signal
+| AArrive of pID * pID * signal
+| ASelf of pID
+| ASpawn of pID * val0 * val0 * bool
+| Coq__UU03c4_
+| Coq__UU03b5_
+
+(** val removeMessage : mailbox -> mailbox option **)
+
+let removeMessage = function
+| (m1, l) -> (match l with
+              | [] -> None
+              | _ :: m2 -> Some ([], (app m1 m2)))
+
+(** val peekMessage : mailbox -> val0 option **)
+
+let peekMessage = function
+| (_, l) -> (match l with
+             | [] -> None
+             | msg :: _ -> Some msg)
+
+(** val recvNext : mailbox -> mailbox option **)
+
+let recvNext = function
+| (m1, l) ->
+  (match l with
+   | [] -> None
+   | msg :: m2 -> Some ((app m1 (msg :: [])), m2))
+
+(** val mailboxPush : mailbox -> val0 -> mailbox **)
+
+let mailboxPush m msg =
+  ((fst m), (app (snd m) (msg :: [])))
+
+(** val lit_from_bool : bool -> val0 **)
+
+let lit_from_bool = function
+| true -> VLit (Atom ('t'::('r'::('u'::('e'::[])))))
+| false -> VLit (Atom ('f'::('a'::('l'::('s'::('e'::[]))))))
+
+(** val bool_from_lit : val0 -> bool option **)
+
+let bool_from_lit = function
+| VLit l ->
+  (match l with
+   | Atom x ->
+     if eqb0 x ('t'::('r'::('u'::('e'::[]))))
+     then Some true
+     else if eqb0 x ('f'::('a'::('l'::('s'::('e'::[])))))
+          then Some false
+          else None
+   | Integer _ -> None)
+| _ -> None
+
+(** val make_exit_signal : exception0 -> val0 **)
+
+let make_exit_signal = function
+| (p, details) ->
+  let (e, reason) = p in
+  (match e with
+   | Error -> VTuple (reason :: (details :: []))
+   | Throw ->
+     VTuple ((VTuple ((VLit (Atom
+       ('n'::('o'::('c'::('a'::('t'::('c'::('h'::[]))))))))) :: (reason :: []))) :: (details :: []))
+   | Exit -> reason)
+
+(** val signal_eqb_strict : signal -> signal -> bool **)
+
+let signal_eqb_strict sig1 sig2 =
+  match sig1 with
+  | SMessage v1 -> (match sig2 with
+                    | SMessage v2 -> (=) v1 v2
+                    | _ -> false)
+  | SExit (v1, b1) ->
+    (match sig2 with
+     | SExit (v2, b2) -> (&&) ((=) v1 v2) (eqb b1 b2)
+     | _ -> false)
+  | SLink -> (match sig2 with
+              | SLink -> true
+              | _ -> false)
+  | SUnlink -> (match sig2 with
+                | SUnlink -> true
+                | _ -> false)
+
+type ether = (signal list) PIDPIDMap.t
+
+type processPool = process PIDMap.t
+
+type node = ether * processPool
+
+(** val dead_lookup : pID -> (pID, val0) gmap -> val0 option **)
+
+let dead_lookup pid links =
+  lookup0 (gmap_lookup Coq_Nat.eq_dec nat_countable) pid links
+
+(** val dead_delete : pID -> (pID, val0) gmap -> (pID, val0) gmap **)
+
+let dead_delete pid links =
+  delete0 (map_delete (gmap_partial_alter Coq_Nat.eq_dec nat_countable)) pid
+    links
+
+(** val dead_domain : (pID, val0) gmap -> pID gset **)
+
+let dead_domain links =
+  dom0 (gset_dom Coq_Nat.eq_dec nat_countable) links
+
+(** val dead_size : (pID, val0) gmap -> int **)
+
+let dead_size links =
+  map_size (fun _ -> gmap_fold Coq_Nat.eq_dec nat_countable) links
+
+(** val pids_set_to_map : val0 -> pID gset -> (pID, val0) gmap **)
+
+let pids_set_to_map reason links =
+  gset_to_gmap Coq_Nat.eq_dec nat_countable reason links
+
+(** val pids_insert : pID -> pID gset -> pID gset **)
+
+let pids_insert new0 links =
+  union0 (gset_union Coq_Nat.eq_dec nat_countable) links
+    (singleton0 (gset_singleton Coq_Nat.eq_dec nat_countable) new0)
+
+(** val pids_delete : pID -> pID gset -> pID gset **)
+
+let pids_delete to_del links =
+  difference0 (gset_difference Coq_Nat.eq_dec nat_countable) links
+    (singleton0 (gset_singleton Coq_Nat.eq_dec nat_countable) to_del)
+
+(** val pids_empty : pID gset **)
+
+let pids_empty =
+  empty0 (gset_empty Coq_Nat.eq_dec nat_countable)
+
+(** val pids_member : pID -> pID gset -> bool **)
+
+let pids_member pid pids =
+  if gset_elem_of_dec Coq_Nat.eq_dec nat_countable pid pids
+  then true
+  else false
+
+(** val pids_union : pID gset -> pID gset -> pID gset **)
+
+let pids_union pids1 pids2 =
+  union0 (gset_union Coq_Nat.eq_dec nat_countable) pids1 pids2
+
+(** val pids_singleton : pID -> pID gset **)
+
+let pids_singleton pid =
+  singleton0 (gset_singleton Coq_Nat.eq_dec nat_countable) pid
+
+(** val pids_toList : pID gset -> pID list **)
+
+let pids_toList pids =
+  elements0 (gset_elements Coq_Nat.eq_dec nat_countable) pids
+
+(** val pids_fresh : pID gset -> pID **)
+
+let pids_fresh pids =
+  fresh0
+    (set_fresh (gset_elements Coq_Nat.eq_dec nat_countable) nat_infinite) pids
+
+(** val pids_foldWithKey :
+    (pID -> val0 -> pID gset -> pID gset) -> pID gset -> (pID, val0) gmap ->
+    pID gset **)
+
+let pids_foldWithKey f acc linkmap =
+  map_fold (fun _ -> gmap_fold Coq_Nat.eq_dec nat_countable) f acc linkmap
+
+(** val etherAdd_Interp : pID -> pID -> signal -> ether -> ether **)
+
+let etherAdd_Interp source dest m n0 =
+  match (PIDPIDMap.find_opt) (source, dest) n0 with
+  | Some l -> (PIDPIDMap.add) (source, dest) (app l (m :: [])) n0
+  | None -> (PIDPIDMap.add) (source, dest) (m :: []) n0
+
+(** val etherPop_Interp : pID -> pID -> ether -> (signal * ether) option **)
+
+let etherPop_Interp source dest n0 =
+  match (PIDPIDMap.find_opt) (source, dest) n0 with
+  | Some l ->
+    (match l with
+     | [] -> None
+     | x :: xs -> Some (x, ((PIDPIDMap.add) (source, dest) xs n0)))
+  | None -> None
+
+(** val flat_union_Interp : ('a1 -> pID gset) -> 'a1 list -> pID gset **)
+
+let flat_union_Interp f l =
+  fold_right (fun x acc -> pids_union (f x) acc) pids_empty l
+
+(** val usedPIDsExp_Interp : exp -> pID gset **)
+
+let rec usedPIDsExp_Interp = function
+| VVal e0 -> usedPIDsVal_Interp e0
+| EExp e0 -> usedPIDsNVal_Interp e0
+
+(** val usedPIDsVal_Interp : val0 -> pID gset **)
+
+and usedPIDsVal_Interp = function
+| VPid p -> pids_singleton p
+| VCons (hd, tl) -> pids_union (usedPIDsVal_Interp hd) (usedPIDsVal_Interp tl)
+| VTuple l -> flat_union_Interp usedPIDsVal_Interp l
+| VMap l ->
+  flat_union_Interp (fun x ->
+    pids_union (usedPIDsVal_Interp (fst x)) (usedPIDsVal_Interp (snd x))) l
+| VClos (ext, _, _, e) ->
+  pids_union (usedPIDsExp_Interp e)
+    (flat_union_Interp (fun x -> usedPIDsExp_Interp (snd x)) ext)
+| _ -> pids_empty
+
+(** val usedPIDsNVal_Interp : nonVal -> pID gset **)
+
+and usedPIDsNVal_Interp = function
+| EFun (_, e) -> usedPIDsExp_Interp e
+| EValues el -> flat_union_Interp usedPIDsExp_Interp el
+| ECons (hd, tl) -> pids_union (usedPIDsExp_Interp hd) (usedPIDsExp_Interp tl)
+| ETuple l -> flat_union_Interp usedPIDsExp_Interp l
+| EMap l ->
+  flat_union_Interp (fun x ->
+    pids_union (usedPIDsExp_Interp (fst x)) (usedPIDsExp_Interp (snd x))) l
+| ECall (m, f, l) ->
+  pids_union (usedPIDsExp_Interp m)
+    (pids_union (usedPIDsExp_Interp f)
+      (flat_union_Interp usedPIDsExp_Interp l))
+| EPrimOp (_, l) -> flat_union_Interp usedPIDsExp_Interp l
+| EApp (exp0, l) ->
+  pids_union (usedPIDsExp_Interp exp0)
+    (flat_union_Interp usedPIDsExp_Interp l)
+| ECase (e, l) ->
+  pids_union (usedPIDsExp_Interp e)
+    (flat_union_Interp (fun x ->
+      pids_union
+        (pids_union (flat_union_Interp usedPIDsPat_Interp (fst (fst x)))
+          (usedPIDsExp_Interp (snd (fst x))))
+        (usedPIDsExp_Interp (snd x)))
+      l)
+| ELet (_, e1, e2) ->
+  pids_union (usedPIDsExp_Interp e1) (usedPIDsExp_Interp e2)
+| ESeq (e1, e2) -> pids_union (usedPIDsExp_Interp e1) (usedPIDsExp_Interp e2)
+| ELetRec (l, e) ->
+  pids_union (usedPIDsExp_Interp e)
+    (flat_union_Interp (fun x -> usedPIDsExp_Interp (snd x)) l)
+| ETry (e1, _, e2, _, e3) ->
+  pids_union (usedPIDsExp_Interp e1)
+    (pids_union (usedPIDsExp_Interp e2) (usedPIDsExp_Interp e3))
+| EBin l -> flat_union_Interp usedPIDsExp_Interp l
+| ESeg seg ->
+  pids_union (usedPIDsExp_Interp seg.seg_val)
+    (usedPIDsExp_Interp seg.seg_size)
+
+(** val usedPIDsPat_Interp : pat -> pID gset **)
+
+and usedPIDsPat_Interp = function
+| PCons (hd, tl) -> pids_union (usedPIDsPat_Interp hd) (usedPIDsPat_Interp tl)
+| PTuple l -> flat_union_Interp usedPIDsPat_Interp l
+| PMap l ->
+  flat_union_Interp (fun x ->
+    pids_union (usedPIDsPat_Interp (fst x)) (usedPIDsPat_Interp (snd x))) l
+| PBin segments ->
+  flat_union_Interp (fun x ->
+    pids_union (usedPIDsPat_Interp x.seg_val) (usedPIDsVal_Interp x.seg_size))
+    segments
+| _ -> pids_empty
+
+(** val usedPIDsRed_Interp : redex -> pID gset **)
+
+let usedPIDsRed_Interp = function
+| RExp e -> usedPIDsExp_Interp e
+| RValSeq vs -> flat_union_Interp usedPIDsVal_Interp vs
+| RExc e ->
+  pids_union (usedPIDsVal_Interp (snd (fst e))) (usedPIDsVal_Interp (snd e))
+| RBox -> pids_empty
+
+(** val usedPIDsFrameId_Interp : frameIdent -> pID gset **)
+
+let usedPIDsFrameId_Interp = function
+| ICall (m, f) -> pids_union (usedPIDsVal_Interp m) (usedPIDsVal_Interp f)
+| IApp v -> usedPIDsVal_Interp v
+| _ -> pids_empty
+
+(** val usedPIDsFrame_Interp : frame -> pID gset **)
+
+let usedPIDsFrame_Interp = function
+| FCons1 hd -> usedPIDsExp_Interp hd
+| FCons2 tl -> usedPIDsVal_Interp tl
+| FParams (ident, vl, el) ->
+  pids_union (usedPIDsFrameId_Interp ident)
+    (pids_union (flat_union_Interp usedPIDsVal_Interp vl)
+      (flat_union_Interp usedPIDsExp_Interp el))
+| FApp1 l -> flat_union_Interp usedPIDsExp_Interp l
+| FCallMod (f0, l) ->
+  pids_union (usedPIDsExp_Interp f0) (flat_union_Interp usedPIDsExp_Interp l)
+| FCallFun (m, l) ->
+  pids_union (usedPIDsVal_Interp m) (flat_union_Interp usedPIDsExp_Interp l)
+| FCase1 l ->
+  flat_union_Interp (fun x ->
+    pids_union
+      (pids_union (flat_union_Interp usedPIDsPat_Interp (fst (fst x)))
+        (usedPIDsExp_Interp (snd (fst x))))
+      (usedPIDsExp_Interp (snd x)))
+    l
+| FCase2 (lv, ex, le) ->
+  pids_union (usedPIDsExp_Interp ex)
+    (pids_union (flat_union_Interp usedPIDsVal_Interp lv)
+      (flat_union_Interp (fun x ->
+        pids_union
+          (pids_union (flat_union_Interp usedPIDsPat_Interp (fst (fst x)))
+            (usedPIDsExp_Interp (snd (fst x))))
+          (usedPIDsExp_Interp (snd x)))
+        le))
+| FLet (_, e) -> usedPIDsExp_Interp e
+| FSeq e -> usedPIDsExp_Interp e
+| FTry (_, e2, _, e3) ->
+  pids_union (usedPIDsExp_Interp e2) (usedPIDsExp_Interp e3)
+| FSeg1 (s, _, _, _, _) -> usedPIDsExp_Interp s
+| FSeg2 (v, _, _, _, _) -> usedPIDsVal_Interp v
+
+(** val usedPIDsStack_Interp : frameStack -> pID gset **)
+
+let usedPIDsStack_Interp fs =
+  flat_union_Interp usedPIDsFrame_Interp fs
+
+(** val usedPIDsProc_Interp : process -> pID gset **)
+
+let usedPIDsProc_Interp = function
+| Inl l ->
+  let (p0, _) = l in
+  let (p1, links) = p0 in
+  let (p2, mb) = p1 in
+  let (fs, r) = p2 in
+  pids_union (usedPIDsStack_Interp fs)
+    (pids_union (usedPIDsRed_Interp r)
+      (pids_union links
+        (pids_union (flat_union_Interp usedPIDsVal_Interp (fst mb))
+          (flat_union_Interp usedPIDsVal_Interp (snd mb)))))
+| Inr links ->
+  (fun _ l -> pids_foldWithKey (fun k x acc -> 
+    pids_union (pids_insert k (usedPIDsVal_Interp x)) acc) pids_empty l)
+    (fun k x -> pids_insert k (usedPIDsVal_Interp x)) links
+
+(** val allPIDsPool_Interp : processPool -> pID gset **)
+
+let allPIDsPool_Interp _UU03a0_ =
+  flat_union_Interp (fun pat0 ->
+    let (_UU03b9_, proc) = pat0 in
+    pids_insert _UU03b9_ (usedPIDsProc_Interp proc))
+    ((PIDMap.bindings) _UU03a0_)
+
+(** val usedPIDsSignal_Interp : signal -> pID gset **)
+
+let usedPIDsSignal_Interp = function
+| SMessage e -> usedPIDsVal_Interp e
+| SExit (r, _) -> usedPIDsVal_Interp r
+| _ -> pids_empty
+
+(** val allPIDsEther_Interp : ether -> pID gset **)
+
+let allPIDsEther_Interp eth =
+  flat_union_Interp (fun pat0 ->
+    let (y, sigs) = pat0 in
+    let (_UU03b9_s, _UU03b9_d) = y in
+    pids_union (pids_insert _UU03b9_s (pids_singleton _UU03b9_d))
+      (flat_union_Interp usedPIDsSignal_Interp sigs))
+    ((PIDPIDMap.bindings) eth)
+
+(** val usedInPool_Interp : pID -> processPool -> bool **)
+
+let usedInPool_Interp pid prs =
+  pids_member pid (allPIDsPool_Interp prs)
+
+(** val usedInEther_Interp : pID -> ether -> bool **)
+
+let usedInEther_Interp pid eth =
+  pids_member pid (allPIDsEther_Interp eth)
+
+(** val eval_logical_Interp : char list -> char list -> val0 list -> redex **)
+
+let eval_logical_Interp mname fname params =
+  match convert_string_to_code (mname, fname) with
+  | BAnd ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | a :: l ->
+       (match l with
+        | [] -> RExc (undef (VLit (Atom fname)))
+        | b :: l0 ->
+          (match l0 with
+           | [] ->
+             if (=) a (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
+             then if (=) b (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
+                  then RValSeq ((VLit (Atom
+                         ('t'::('r'::('u'::('e'::[])))))) :: [])
+                  else if (=) b (VLit (Atom
+                            ('f'::('a'::('l'::('s'::('e'::[])))))))
+                       then RValSeq ((VLit (Atom
+                              ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+                       else RExc
+                              (badarg (VTuple ((VLit (Atom
+                                fname)) :: (a :: (b :: [])))))
+             else if (=) a (VLit (Atom ('f'::('a'::('l'::('s'::('e'::[])))))))
+                  then if (=) b (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
+                       then RValSeq ((VLit (Atom
+                              ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+                       else if (=) b (VLit (Atom
+                                 ('f'::('a'::('l'::('s'::('e'::[])))))))
+                            then RValSeq ((VLit (Atom
+                                   ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+                            else RExc
+                                   (badarg (VTuple ((VLit (Atom
+                                     fname)) :: (a :: (b :: [])))))
+                  else RExc
+                         (badarg (VTuple ((VLit (Atom
+                           fname)) :: (a :: (b :: [])))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BOr ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | a :: l ->
+       (match l with
+        | [] -> RExc (undef (VLit (Atom fname)))
+        | b :: l0 ->
+          (match l0 with
+           | [] ->
+             if (=) a (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
+             then if (=) b (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
+                  then RValSeq ((VLit (Atom
+                         ('t'::('r'::('u'::('e'::[])))))) :: [])
+                  else if (=) b (VLit (Atom
+                            ('f'::('a'::('l'::('s'::('e'::[])))))))
+                       then RValSeq ((VLit (Atom
+                              ('t'::('r'::('u'::('e'::[])))))) :: [])
+                       else RExc
+                              (badarg (VTuple ((VLit (Atom
+                                fname)) :: (a :: (b :: [])))))
+             else if (=) a (VLit (Atom ('f'::('a'::('l'::('s'::('e'::[])))))))
+                  then if (=) b (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
+                       then RValSeq ((VLit (Atom
+                              ('t'::('r'::('u'::('e'::[])))))) :: [])
+                       else if (=) b (VLit (Atom
+                                 ('f'::('a'::('l'::('s'::('e'::[])))))))
+                            then RValSeq ((VLit (Atom
+                                   ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+                            else RExc
+                                   (badarg (VTuple ((VLit (Atom
+                                     fname)) :: (a :: (b :: [])))))
+                  else RExc
+                         (badarg (VTuple ((VLit (Atom
+                           fname)) :: (a :: (b :: [])))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BNot ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | a :: l ->
+       (match l with
+        | [] ->
+          if (=) a (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
+          then RValSeq ((VLit (Atom
+                 ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+          else if (=) a (VLit (Atom ('f'::('a'::('l'::('s'::('e'::[])))))))
+               then RValSeq ((VLit (Atom
+                      ('t'::('r'::('u'::('e'::[])))))) :: [])
+               else RExc (badarg (VTuple ((VLit (Atom fname)) :: (a :: []))))
+        | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+  | BXor ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | a :: l ->
+       (match l with
+        | [] -> RExc (undef (VLit (Atom fname)))
+        | b :: l0 ->
+          (match l0 with
+           | [] ->
+             if (=) a (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
+             then if (=) b (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
+                  then RValSeq ((VLit (Atom
+                         ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+                  else if (=) b (VLit (Atom
+                            ('f'::('a'::('l'::('s'::('e'::[])))))))
+                       then RValSeq ((VLit (Atom
+                              ('t'::('r'::('u'::('e'::[])))))) :: [])
+                       else RExc
+                              (badarg (VTuple ((VLit (Atom
+                                fname)) :: (a :: (b :: [])))))
+             else if (=) a (VLit (Atom ('f'::('a'::('l'::('s'::('e'::[])))))))
+                  then if (=) b (VLit (Atom ('t'::('r'::('u'::('e'::[]))))))
+                       then RValSeq ((VLit (Atom
+                              ('t'::('r'::('u'::('e'::[])))))) :: [])
+                       else if (=) b (VLit (Atom
+                                 ('f'::('a'::('l'::('s'::('e'::[])))))))
+                            then RValSeq ((VLit (Atom
+                                   ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+                            else RExc
+                                   (badarg (VTuple ((VLit (Atom
+                                     fname)) :: (a :: (b :: [])))))
+                  else RExc
+                         (badarg (VTuple ((VLit (Atom
+                           fname)) :: (a :: (b :: [])))))
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | _ -> RExc (undef (VLit (Atom fname)))
+
 (** val eval_check_Interp : char list -> char list -> val0 list -> redex **)
 
 let eval_check_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
+  match convert_string_to_code (mname, fname) with
   | BIsNumber ->
     (match params with
      | [] -> RExc (undef (VLit (Atom fname)))
@@ -5340,44 +8916,465 @@ let eval_check_Interp mname fname params =
           else RValSeq ((VLit (Atom
                  ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
         | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+  | BIsBinary ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v :: l ->
+       (match v with
+        | VLit _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VTuple _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VMap _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VBitstring b ->
+          (match l with
+           | [] ->
+             if Coq_N.eqb
+                  (Coq_N.modulo b.bvn_n ((fun p->2*p) ((fun p->2*p)
+                    ((fun p->2*p) 1))))
+                  0
+             then RValSeq ((VLit (Atom ('t'::('r'::('u'::('e'::[])))))) :: [])
+             else RValSeq ((VLit (Atom
+                    ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BIsBitstring ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v :: l ->
+       (match v with
+        | VLit _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VTuple _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VMap _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VBitstring _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom ('t'::('r'::('u'::('e'::[])))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BIsList ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v :: l ->
+       (match v with
+        | VNil ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom ('t'::('r'::('u'::('e'::[])))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VLit _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VCons (_, _) ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom ('t'::('r'::('u'::('e'::[])))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VTuple _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VMap _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BIsTuple ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v :: l ->
+       (match v with
+        | VLit _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VTuple _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom ('t'::('r'::('u'::('e'::[])))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VMap _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BIsFunction ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v1 :: l ->
+       (match v1 with
+        | VLit _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | v2 :: l1 ->
+             (match v2 with
+              | VLit l2 ->
+                (match l2 with
+                 | Atom _ ->
+                   (match l1 with
+                    | [] ->
+                      RExc
+                        (badarg (VTuple ((VLit (Atom
+                          fname)) :: (v1 :: (v2 :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | Integer n0 ->
+                   (match l1 with
+                    | [] ->
+                      if Z.ltb n0 0
+                      then RExc
+                             (badarg (VTuple ((VLit (Atom
+                               fname)) :: (v1 :: ((VLit (Integer
+                               n0)) :: [])))))
+                      else RValSeq ((VLit (Atom
+                             ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+                    | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+              | VTuple _ ->
+                (match l1 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))
+              | VMap _ ->
+                (match l1 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))
+              | _ ->
+                (match l1 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+        | VTuple _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | v2 :: l1 ->
+             (match v2 with
+              | VLit l2 ->
+                (match l2 with
+                 | Atom _ ->
+                   (match l1 with
+                    | [] ->
+                      RExc
+                        (badarg (VTuple ((VLit (Atom
+                          fname)) :: (v1 :: (v2 :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | Integer n0 ->
+                   (match l1 with
+                    | [] ->
+                      if Z.ltb n0 0
+                      then RExc
+                             (badarg (VTuple ((VLit (Atom
+                               fname)) :: (v1 :: ((VLit (Integer
+                               n0)) :: [])))))
+                      else RValSeq ((VLit (Atom
+                             ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+                    | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+              | VTuple _ ->
+                (match l1 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))
+              | VMap _ ->
+                (match l1 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))
+              | _ ->
+                (match l1 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+        | VMap _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | v2 :: l1 ->
+             (match v2 with
+              | VLit l2 ->
+                (match l2 with
+                 | Atom _ ->
+                   (match l1 with
+                    | [] ->
+                      RExc
+                        (badarg (VTuple ((VLit (Atom
+                          fname)) :: (v1 :: (v2 :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | Integer n0 ->
+                   (match l1 with
+                    | [] ->
+                      if Z.ltb n0 0
+                      then RExc
+                             (badarg (VTuple ((VLit (Atom
+                               fname)) :: (v1 :: ((VLit (Integer
+                               n0)) :: [])))))
+                      else RValSeq ((VLit (Atom
+                             ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+                    | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+              | VTuple _ ->
+                (match l1 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))
+              | VMap _ ->
+                (match l1 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))
+              | _ ->
+                (match l1 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+        | VClos (ext, id0, params0, e) ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom ('t'::('r'::('u'::('e'::[])))))) :: [])
+           | v2 :: l0 ->
+             (match v2 with
+              | VLit l1 ->
+                (match l1 with
+                 | Atom _ ->
+                   (match l0 with
+                    | [] ->
+                      RExc
+                        (badarg (VTuple ((VLit (Atom
+                          fname)) :: (v1 :: (v2 :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | Integer n0 ->
+                   (match l0 with
+                    | [] ->
+                      if Z.ltb n0 0
+                      then RExc
+                             (badarg (VTuple ((VLit (Atom fname)) :: ((VClos
+                               (ext, id0, params0, e)) :: ((VLit (Integer
+                               n0)) :: [])))))
+                      else if Z.eqb (Z.of_nat params0) n0
+                           then RValSeq ((VLit (Atom
+                                  ('t'::('r'::('u'::('e'::[])))))) :: [])
+                           else RValSeq ((VLit (Atom
+                                  ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+                    | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+              | VTuple _ ->
+                (match l0 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))
+              | VMap _ ->
+                (match l0 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))
+              | _ ->
+                (match l0 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+        | _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | v2 :: l0 ->
+             (match v2 with
+              | VLit l1 ->
+                (match l1 with
+                 | Atom _ ->
+                   (match l0 with
+                    | [] ->
+                      RExc
+                        (badarg (VTuple ((VLit (Atom
+                          fname)) :: (v1 :: (v2 :: [])))))
+                    | _ :: _ -> RExc (undef (VLit (Atom fname))))
+                 | Integer n0 ->
+                   (match l0 with
+                    | [] ->
+                      if Z.ltb n0 0
+                      then RExc
+                             (badarg (VTuple ((VLit (Atom
+                               fname)) :: (v1 :: ((VLit (Integer
+                               n0)) :: [])))))
+                      else RValSeq ((VLit (Atom
+                             ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+                    | _ :: _ -> RExc (undef (VLit (Atom fname)))))
+              | VTuple _ ->
+                (match l0 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))
+              | VMap _ ->
+                (match l0 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))
+              | _ ->
+                (match l0 with
+                 | [] ->
+                   RExc
+                     (badarg (VTuple ((VLit (Atom
+                       fname)) :: (v1 :: (v2 :: [])))))
+                 | _ :: _ -> RExc (undef (VLit (Atom fname))))))))
+  | BIsMap ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v :: l ->
+       (match v with
+        | VLit _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VTuple _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VMap _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom ('t'::('r'::('u'::('e'::[])))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BIsPid ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | v :: l ->
+       (match v with
+        | VLit _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VPid _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom ('t'::('r'::('u'::('e'::[])))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VTuple _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | VMap _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))
+        | _ ->
+          (match l with
+           | [] ->
+             RValSeq ((VLit (Atom
+               ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+           | _ :: _ -> RExc (undef (VLit (Atom fname))))))
+  | BIsPort ->
+    (match params with
+     | [] -> RExc (undef (VLit (Atom fname)))
+     | _ :: l ->
+       (match l with
+        | [] ->
+          RValSeq ((VLit (Atom ('f'::('a'::('l'::('s'::('e'::[]))))))) :: [])
+        | _ :: _ -> RExc (undef (VLit (Atom fname)))))
   | _ -> RExc (undef (VLit (Atom fname)))
-
-(** val eval_error_Interp :
-    char list -> char list -> val0 list -> exception0 option **)
-
-let eval_error_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
-  | BError ->
-    (match params with
-     | [] -> Some (undef (VLit (Atom fname)))
-     | reason :: l ->
-       (match l with
-        | [] -> Some ((Error, reason), VNil)
-        | args :: l0 ->
-          (match l0 with
-           | [] -> Some ((Error, reason), args)
-           | _ :: l1 ->
-             (match l1 with
-              | [] -> Some ((Error, reason), args)
-              | _ :: _ -> Some (undef (VLit (Atom fname)))))))
-  | BExit ->
-    (match params with
-     | [] -> Some (undef (VLit (Atom fname)))
-     | reason :: l ->
-       (match l with
-        | [] -> Some ((Exit, reason), VNil)
-        | _ :: l0 ->
-          (match l0 with
-           | [] -> None
-           | _ :: _ -> Some (undef (VLit (Atom fname))))))
-  | BThrow ->
-    (match params with
-     | [] -> Some (undef (VLit (Atom fname)))
-     | reason :: l ->
-       (match l with
-        | [] -> Some ((Throw, reason), VNil)
-        | _ :: _ -> Some (undef (VLit (Atom fname)))))
-  | _ -> Some (undef (VLit (Atom fname)))
 
 (** val eval_funinfo_Interp : val0 list -> redex **)
 
@@ -5436,7 +9433,7 @@ let eval_funinfo_Interp = function
            RExc
              (undef (VLit (Atom
                ('f'::('u'::('n'::('_'::('i'::('n'::('f'::('o'::[])))))))))))))
-   | VClos (ext, id0, params0, e) ->
+   | VClos (ext, id0, arity, e) ->
      (match l with
       | [] ->
         RExc
@@ -5446,11 +9443,11 @@ let eval_funinfo_Interp = function
         (match l0 with
          | [] ->
            if (=) v2 (VLit (Atom ('a'::('r'::('i'::('t'::('y'::[])))))))
-           then RValSeq ((VLit (Integer (Z.of_nat params0))) :: [])
+           then RValSeq ((VLit (Integer (Z.of_nat arity))) :: [])
            else RExc
                   (badarg (VTuple ((VLit (Atom
                     ('f'::('u'::('n'::('_'::('i'::('n'::('f'::('o'::[])))))))))) :: ((VClos
-                    (ext, id0, params0, e)) :: (v2 :: [])))))
+                    (ext, id0, arity, e)) :: (v2 :: [])))))
          | _ :: _ ->
            RExc
              (undef (VLit (Atom
@@ -5472,183 +9469,119 @@ let eval_funinfo_Interp = function
              (undef (VLit (Atom
                ('f'::('u'::('n'::('_'::('i'::('n'::('f'::('o'::[]))))))))))))))
 
-(** val eval_concurrent_Interp :
-    char list -> char list -> val0 list -> exception0 option **)
-
-let eval_concurrent_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
-  | BSend ->
-    (match params with
-     | [] -> Some (undef (VLit (Atom fname)))
-     | _ :: l ->
-       (match l with
-        | [] -> Some (undef (VLit (Atom fname)))
-        | _ :: _ -> None))
-  | BSpawn ->
-    (match params with
-     | [] -> Some (undef (VLit (Atom fname)))
-     | _ :: l ->
-       (match l with
-        | [] -> Some (undef (VLit (Atom fname)))
-        | _ :: _ -> None))
-  | BSpawnLink ->
-    (match params with
-     | [] -> Some (undef (VLit (Atom fname)))
-     | _ :: l ->
-       (match l with
-        | [] -> Some (undef (VLit (Atom fname)))
-        | _ :: _ -> None))
-  | BProcessFlag ->
-    (match params with
-     | [] -> Some (undef (VLit (Atom fname)))
-     | _ :: _ -> None)
-  | BSelf ->
-    (match params with
-     | [] -> None
-     | _ :: _ -> Some (undef (VLit (Atom fname))))
-  | BLink ->
-    (match params with
-     | [] -> Some (undef (VLit (Atom fname)))
-     | _ :: _ -> None)
-  | BUnLink ->
-    (match params with
-     | [] -> Some (undef (VLit (Atom fname)))
-     | _ :: _ -> None)
-  | _ -> Some (undef (VLit (Atom fname)))
-
-(** val eval_map_bifs_Interp :
-    char list -> char list -> val0 list -> redex **)
-
-let eval_map_bifs_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
-  | BGet ->
-    (match params with
-     | [] -> RExc (undef (VLit (Atom fname)))
-     | key :: l ->
-       (match l with
-        | [] -> RExc (undef (VLit (Atom fname)))
-        | map0 :: l0 ->
-          (match l0 with
-           | [] ->
-             (match map0 with
-              | VMap contents ->
-                (match map_get key contents with
-                 | Some v -> RValSeq (v :: [])
-                 | None -> RExc (badkey key))
-              | _ -> RExc (badmap map0))
-           | default :: l1 ->
-             (match l1 with
-              | [] ->
-                (match map0 with
-                 | VMap contents ->
-                   (match map_get key contents with
-                    | Some v -> RValSeq (v :: [])
-                    | None -> RValSeq (default :: []))
-                 | _ -> RExc (badmap map0))
-              | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
-  | BPut ->
-    (match params with
-     | [] -> RExc (undef (VLit (Atom fname)))
-     | key :: l ->
-       (match l with
-        | [] -> RExc (undef (VLit (Atom fname)))
-        | value :: l0 ->
-          (match l0 with
-           | [] -> RExc (undef (VLit (Atom fname)))
-           | map0 :: l1 ->
-             (match l1 with
-              | [] ->
-                (match map0 with
-                 | VMap contents ->
-                   RValSeq ((VMap (map_put key value contents)) :: [])
-                 | _ ->
-                   RExc
-                     (badmap (VTuple ((VLit (Atom
-                       ('p'::('u'::('t'::[]))))) :: (key :: (value :: (map0 :: [])))))))
-              | _ :: _ -> RExc (undef (VLit (Atom fname)))))))
-  | _ -> RExc (undef (VLit (Atom fname)))
-
 (** val eval_Interp :
     char list -> char list -> val0 list -> (redex * sideEffect option) option **)
 
 let eval_Interp mname fname params =
-  match convert_string_to_code_Interp (mname, fname) with
-  | BFwrite -> Some (eval_io_Interp mname fname params)
-  | BFread -> Some (eval_io_Interp mname fname params)
+  match convert_string_to_code (mname, fname) with
+  | BFwrite -> Some (eval_io mname fname params)
+  | BFread -> Some (eval_io mname fname params)
   | BAnd -> Some ((eval_logical_Interp mname fname params), None)
   | BOr -> Some ((eval_logical_Interp mname fname params), None)
   | BNot -> Some ((eval_logical_Interp mname fname params), None)
-  | BEq -> Some ((eval_equality_Interp mname fname params), None)
-  | BTypeEq -> Some ((eval_equality_Interp mname fname params), None)
-  | BNeq -> Some ((eval_equality_Interp mname fname params), None)
-  | BTypeNeq -> Some ((eval_equality_Interp mname fname params), None)
-  | BApp -> Some ((eval_transform_list_Interp mname fname params), None)
-  | BMinusMinus ->
-    Some ((eval_transform_list_Interp mname fname params), None)
-  | BSplit -> Some ((eval_transform_list_Interp mname fname params), None)
-  | BTupleToList -> Some ((eval_list_tuple_Interp mname fname params), None)
-  | BListToTuple -> Some ((eval_list_tuple_Interp mname fname params), None)
-  | BListToAtom -> Some (eval_convert_Interp mname fname params)
-  | BIntegerToList -> Some (eval_convert_Interp mname fname params)
-  | BLt -> Some ((eval_cmp_Interp mname fname params), None)
-  | BLe -> Some ((eval_cmp_Interp mname fname params), None)
-  | BGt -> Some ((eval_cmp_Interp mname fname params), None)
-  | BGe -> Some ((eval_cmp_Interp mname fname params), None)
+  | BXor -> Some ((eval_logical_Interp mname fname params), None)
+  | BEq -> Some ((eval_equality mname fname params), None)
+  | BTypeEq -> Some ((eval_equality mname fname params), None)
+  | BNeq -> Some ((eval_equality mname fname params), None)
+  | BTypeNeq -> Some ((eval_equality mname fname params), None)
+  | BApp -> Some ((eval_transform_list mname fname params), None)
+  | BMinusMinus -> Some ((eval_transform_list mname fname params), None)
+  | BSplit -> Some ((eval_transform_list mname fname params), None)
+  | BMember -> Some ((eval_lists_bifs mname fname params), None)
+  | BKeyfind -> Some ((eval_lists_bifs mname fname params), None)
+  | BKeymember -> Some ((eval_lists_bifs mname fname params), None)
+  | BReverse -> Some ((eval_lists_bifs mname fname params), None)
+  | BTupleToList -> Some ((eval_list_tuple mname fname params), None)
+  | BListToTuple -> Some ((eval_list_tuple mname fname params), None)
+  | BListToAtom -> Some (eval_convert mname fname params)
+  | BIntegerToList -> Some (eval_convert mname fname params)
+  | BListToInteger -> Some (eval_conversion mname fname params)
+  | BBinaryToInteger -> Some (eval_conversion mname fname params)
+  | BAtomToList -> Some (eval_conversion mname fname params)
+  | BBinaryToAtom -> Some (eval_conversion mname fname params)
+  | BListToBinary -> Some (eval_conversion mname fname params)
+  | BIolistToBinary -> Some (eval_conversion mname fname params)
+  | BIolistSize -> Some (eval_conversion mname fname params)
+  | BLt -> Some ((eval_cmp mname fname params), None)
+  | BLe -> Some ((eval_cmp mname fname params), None)
+  | BGt -> Some ((eval_cmp mname fname params), None)
+  | BGe -> Some ((eval_cmp mname fname params), None)
   | BLength -> Some ((eval_length params), None)
   | BTupleSize -> Some ((eval_tuple_size params), None)
-  | BTl -> Some ((eval_hd_tl_Interp mname fname params), None)
-  | BHd -> Some ((eval_hd_tl_Interp mname fname params), None)
-  | BElement -> Some ((eval_elem_tuple_Interp mname fname params), None)
-  | BSetElement -> Some ((eval_elem_tuple_Interp mname fname params), None)
+  | BTl -> Some ((eval_hd_tl mname fname params), None)
+  | BHd -> Some ((eval_hd_tl mname fname params), None)
+  | BElement -> Some ((eval_elem_tuple mname fname params), None)
+  | BSetElement -> Some ((eval_elem_tuple mname fname params), None)
   | BIsNumber -> Some ((eval_check_Interp mname fname params), None)
   | BIsInteger -> Some ((eval_check_Interp mname fname params), None)
   | BIsAtom -> Some ((eval_check_Interp mname fname params), None)
   | BIsBoolean -> Some ((eval_check_Interp mname fname params), None)
+  | BIsBinary -> Some ((eval_check_Interp mname fname params), None)
+  | BIsBitstring -> Some ((eval_check_Interp mname fname params), None)
+  | BIsList -> Some ((eval_check_Interp mname fname params), None)
+  | BIsTuple -> Some ((eval_check_Interp mname fname params), None)
+  | BIsFunction -> Some ((eval_check_Interp mname fname params), None)
+  | BIsMap -> Some ((eval_check_Interp mname fname params), None)
+  | BIsPid -> Some ((eval_check_Interp mname fname params), None)
+  | BIsPort -> Some ((eval_check_Interp mname fname params), None)
   | BError ->
-    (match eval_error_Interp mname fname params with
+    (match eval_error mname fname params with
      | Some exc -> Some ((RExc exc), None)
      | None -> None)
   | BExit ->
-    (match eval_error_Interp mname fname params with
+    (match eval_error mname fname params with
      | Some exc -> Some ((RExc exc), None)
      | None -> None)
   | BThrow ->
-    (match eval_error_Interp mname fname params with
+    (match eval_error mname fname params with
      | Some exc -> Some ((RExc exc), None)
      | None -> None)
   | BSend ->
-    (match eval_concurrent_Interp mname fname params with
+    (match eval_concurrent mname fname params with
      | Some exc -> Some ((RExc exc), None)
      | None -> None)
   | BSpawn ->
-    (match eval_concurrent_Interp mname fname params with
+    (match eval_concurrent mname fname params with
      | Some exc -> Some ((RExc exc), None)
      | None -> None)
   | BSpawnLink ->
-    (match eval_concurrent_Interp mname fname params with
+    (match eval_concurrent mname fname params with
      | Some exc -> Some ((RExc exc), None)
      | None -> None)
   | BProcessFlag ->
-    (match eval_concurrent_Interp mname fname params with
+    (match eval_concurrent mname fname params with
      | Some exc -> Some ((RExc exc), None)
      | None -> None)
   | BSelf ->
-    (match eval_concurrent_Interp mname fname params with
+    (match eval_concurrent mname fname params with
      | Some exc -> Some ((RExc exc), None)
      | None -> None)
   | BLink ->
-    (match eval_concurrent_Interp mname fname params with
+    (match eval_concurrent mname fname params with
      | Some exc -> Some ((RExc exc), None)
      | None -> None)
   | BUnLink ->
-    (match eval_concurrent_Interp mname fname params with
+    (match eval_concurrent mname fname params with
      | Some exc -> Some ((RExc exc), None)
      | None -> None)
   | BNothing -> Some ((RExc (undef (VLit (Atom fname)))), None)
   | BFunInfo -> Some ((eval_funinfo_Interp params), None)
-  | BGet -> Some ((eval_map_bifs_Interp mname fname params), None)
-  | BPut -> Some ((eval_map_bifs_Interp mname fname params), None)
-  | _ -> Some ((eval_arith_Interp mname fname params), None)
+  | BGet -> Some ((eval_map_bifs mname fname params), None)
+  | BPut -> Some ((eval_map_bifs mname fname params), None)
+  | BByteSize -> Some ((eval_bin_size mname fname params), None)
+  | BBitSize -> Some ((eval_bin_size mname fname params), None)
+  | BBinaryToList -> Some ((eval_bin_to_list mname fname params), None)
+  | BBitstringToList -> Some ((eval_bin_to_list mname fname params), None)
+  | BDeleteElement -> Some ((eval_tuple_bifs mname fname params), None)
+  | BInsertElement -> Some ((eval_tuple_bifs mname fname params), None)
+  | BMakeTuple -> Some ((eval_tuple_bifs mname fname params), None)
+  | BSize -> Some ((eval_tuple_bifs mname fname params), None)
+  | BMapSize -> Some ((eval_map_bifs mname fname params), None)
+  | BFromKeys -> Some ((eval_map_bifs mname fname params), None)
+  | BMax -> Some ((eval_cmp mname fname params), None)
+  | BMin -> Some ((eval_cmp mname fname params), None)
+  | BSplitBinary -> Some ((eval_split_binary mname fname params), None)
+  | _ -> Some ((eval_arith mname fname params), None)
 
 (** val create_result_Interp :
     frameIdent -> val0 list -> (redex * sideEffect option) option **)
@@ -5659,6 +9592,15 @@ let create_result_Interp ident vl =
   | ITuple -> Some ((RValSeq ((VTuple vl) :: [])), None)
   | IMap ->
     Some ((RValSeq ((VMap (make_val_map (deflatten_list vl))) :: [])), None)
+  | IBin ->
+    (match construct_bitstring vl with
+     | Some val1 -> Some ((RValSeq ((VBitstring val1) :: [])), None)
+     | None ->
+       Some ((RExc
+         (badarg (VTuple ((VLit (Atom
+           ('e'::('v'::('a'::('l'::('_'::('b'::('i'::('t'::('s'::[]))))))))))) :: ((VTuple
+           vl) :: []))))),
+         None))
   | ICall (m, f) ->
     (match m with
      | VLit l ->
@@ -5669,11 +9611,30 @@ let create_result_Interp ident vl =
              (match l0 with
               | Atom func -> eval_Interp module0 func vl
               | Integer _ ->
-                Some ((RExc (badfun (VTuple (m :: (f :: []))))), None))
-           | _ -> Some ((RExc (badfun (VTuple (m :: (f :: []))))), None))
-        | Integer _ -> Some ((RExc (badfun (VTuple (m :: (f :: []))))), None))
-     | _ -> Some ((RExc (badfun (VTuple (m :: (f :: []))))), None))
-  | IPrimOp f -> primop_eval_Interp f vl
+                Some ((RExc
+                  (badarg (VTuple ((VLit (Atom
+                    ('a'::('p'::('p'::('l'::('y'::[]))))))) :: (m :: (f :: (
+                    (meta_to_cons vl) :: []))))))),
+                  None))
+           | _ ->
+             Some ((RExc
+               (badarg (VTuple ((VLit (Atom
+                 ('a'::('p'::('p'::('l'::('y'::[]))))))) :: (m :: (f :: (
+                 (meta_to_cons vl) :: []))))))),
+               None))
+        | Integer _ ->
+          Some ((RExc
+            (badarg (VTuple ((VLit (Atom
+              ('a'::('p'::('p'::('l'::('y'::[]))))))) :: (m :: (f :: (
+              (meta_to_cons vl) :: []))))))),
+            None))
+     | _ ->
+       Some ((RExc
+         (badarg (VTuple ((VLit (Atom
+           ('a'::('p'::('p'::('l'::('y'::[]))))))) :: (m :: (f :: ((meta_to_cons
+                                                                    vl) :: []))))))),
+         None))
+  | IPrimOp f -> primop_eval f vl
   | IApp v ->
     (match v with
      | VClos (ext, id0, vars, e) ->
@@ -5682,7 +9643,8 @@ let create_result_Interp ident vl =
               (subst (list_subst (app (convert_to_closlist ext) vl) idsubst)
                 e)),
               None)
-       else Some ((RExc (badarity (VClos (ext, id0, vars, e)))), None)
+       else Some ((RExc
+              (badarity (VClos (ext, id0, vars, e)) (meta_to_cons vl))), None)
      | _ -> Some ((RExc (badfun v)), None))
 
 (** val sequentialStepFunc :
@@ -5719,7 +9681,11 @@ let sequentialStepFunc fs = function
         in
         Some (fs, (RExp (subst (list_subst lc idsubst) e)))
       | ETry (e1, vl1, e2, vl2, e3) ->
-        Some (((FTry (vl1, e2, vl2, e3)) :: fs), (RExp e1))))
+        Some (((FTry (vl1, e2, vl2, e3)) :: fs), (RExp e1))
+      | EBin el -> Some (((FParams (IBin, [], el)) :: fs), RBox)
+      | ESeg seg ->
+        Some (((FSeg1 (seg.seg_size, seg.seg_unit, seg.seg_type,
+          seg.seg_sign, seg.seg_endian)) :: fs), (RExp seg.seg_val))))
 | RValSeq vs ->
   (match fs with
    | [] -> None
@@ -5788,10 +9754,11 @@ let sequentialStepFunc fs = function
            let (p0, e2) = p in
            let (lp, e1) = p0 in
            (match match_pattern_list lp vs with
-            | Some vs' ->
+            | Matches vs' ->
               Some (((FCase2 (vs, (subst (list_subst vs' idsubst) e2),
                 l)) :: xs), (RExp (subst (list_subst vs' idsubst) e1)))
-            | None -> Some (((FCase1 l) :: xs), (RValSeq vs))))
+            | NotMatches -> Some (((FCase1 l) :: xs), (RValSeq vs))
+            | NotSupported -> None))
       | FCase2 (vs', e', l) ->
         (match vs with
          | [] -> None
@@ -5804,12 +9771,24 @@ let sequentialStepFunc fs = function
                   | [] ->
                     if eqb0 str ('t'::('r'::('u'::('e'::[]))))
                     then Some (xs, (RExp e'))
-                    else if eqb0 str ('f'::('a'::('l'::('s'::('e'::[])))))
-                         then Some (((FCase1 l) :: xs), (RValSeq vs'))
-                         else None
+                    else Some (((FCase1 l) :: xs), (RValSeq vs'))
                   | _ :: _ -> None)
-               | Integer _ -> None)
-            | _ -> None))
+               | Integer _ ->
+                 (match l0 with
+                  | [] -> Some (((FCase1 l) :: xs), (RValSeq vs'))
+                  | _ :: _ -> None))
+            | VTuple _ ->
+              (match l0 with
+               | [] -> Some (((FCase1 l) :: xs), (RValSeq vs'))
+               | _ :: _ -> None)
+            | VMap _ ->
+              (match l0 with
+               | [] -> Some (((FCase1 l) :: xs), (RValSeq vs'))
+               | _ :: _ -> None)
+            | _ ->
+              (match l0 with
+               | [] -> Some (((FCase1 l) :: xs), (RValSeq vs'))
+               | _ :: _ -> None)))
       | FLet (l, e2) ->
         if (=) (length vs) l
         then Some (xs, (RExp (subst (list_subst vs idsubst) e2)))
@@ -5824,7 +9803,26 @@ let sequentialStepFunc fs = function
       | FTry (vl1, e2, _, _) ->
         if (=) vl1 (length vs)
         then Some (xs, (RExp (subst (list_subst vs idsubst) e2)))
-        else None))
+        else None
+      | FSeg1 (size1, unit1, type0, sign, endian) ->
+        (match vs with
+         | [] -> None
+         | v :: l ->
+           (match l with
+            | [] ->
+              Some (((FSeg2 (v, unit1, type0, sign, endian)) :: xs), (RExp
+                size1))
+            | _ :: _ -> None))
+      | FSeg2 (v, unit1, type0, _, endian) ->
+        (match vs with
+         | [] -> None
+         | vsize :: l ->
+           (match l with
+            | [] ->
+              (match segment_to_bitstring v vsize unit1 type0 endian with
+               | Some r0 -> Some (xs, r0)
+               | None -> None)
+            | _ :: _ -> None))))
 | RExc e ->
   let (p, details) = e in
   let (class0, reason) = p in
@@ -6083,7 +10081,7 @@ let processLocalStepASend _UU03b9_ msg p =
                                                    then Some (Inl ((((fs,
                                                           (RValSeq ((VLit
                                                           (Atom
-                                                          ('o'::('k'::[])))) :: []))),
+                                                          ('t'::('r'::('u'::('e'::[])))))) :: []))),
                                                           mb),
                                                           (pids_insert
                                                             _UU03b9_ links)),
@@ -6146,7 +10144,7 @@ let processLocalStepASend _UU03b9_ msg p =
                                                    then Some (Inl ((((fs,
                                                           (RValSeq ((VLit
                                                           (Atom
-                                                          ('o'::('k'::[])))) :: []))),
+                                                          ('t'::('r'::('u'::('e'::[])))))) :: []))),
                                                           mb),
                                                           (pids_delete
                                                             _UU03b9_ links)),
@@ -6651,7 +10649,7 @@ let processLocalStepEps = function
                 (pids_set_to_map (VLit (Atom
                   ('n'::('o'::('r'::('m'::('a'::('l'::[])))))))) links))
             | _ :: _ -> None))
-      | RExc exc -> Some (Inr (pids_set_to_map (snd (fst exc)) links))
+      | RExc exc -> Some (Inr (pids_set_to_map (make_exit_signal exc) links))
       | _ -> None)
    | f0 :: fs ->
      (match f0 with

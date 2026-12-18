@@ -7,8 +7,8 @@
 %%
 %% PURPOSE:
 %%   This erlang module runs the Erlang functions given in the tests section against a specific target module 
-%%   (configured below) and outputs the results in Coq format.
-%%   It generates "Goal" and "Proof" statements verifying that the Coq 
+%%   (configured below) and outputs the results in Rocq format.
+%%   It generates "Goal" and "Proof" statements verifying that the Rocq
 %%   implementation behaves identically to the Erlang implementation.
 %%
 %% CONFIGURATION:

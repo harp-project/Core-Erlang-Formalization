@@ -3,16 +3,18 @@
   and the termination relation of Core Erlang.
  *)
 From CoreErlang.FrameStack Require Export
-  SubstSemantics
   SubstSemanticsLabeledLemmas
-  Termination
-  LabeledTermination.
+  SubstSemantics
+  LabeledTermination
+  Termination.
 Import ListNotations.
 
 (**
   Equivalence between labeled and unlabeled semantics
   *)
-Corollary step_unlabeled_to_labeled:
+
+(** Every unlabeled step is a labeled step with some label, and vice versa. *)
+Lemma step_unlabeled_to_labeled:
   forall Fs r Fs' r',
   ⟨ Fs, r ⟩ --> ⟨Fs', r'⟩ ->
   exists l, ⟨ Fs, r ⟩ -⌊l⌋->ₗ ⟨Fs', r'⟩.
@@ -21,7 +23,7 @@ Proof.
   inv H; eexists; constructor; try destruct ident; try apply H0; try assumption; try apply H1; reflexivity.
 Qed.
 
-Corollary step_labeled_to_unlabeled:
+Lemma step_labeled_to_unlabeled:
   forall Fs r Fs' r' l,
   ⟨ Fs, r ⟩ -⌊l⌋->ₗ ⟨Fs', r'⟩ ->
   ⟨ Fs, r ⟩ --> ⟨Fs', r'⟩.
@@ -30,19 +32,18 @@ Proof.
   inv H; econstructor; try destruct ident; try apply H1; try apply H0; try assumption; reflexivity.
 Qed.
 
+(** The same for `k`-step evaluations (the labels form a trace). *)
 Corollary step_rt_unlabeled_to_labeled :
   forall Fs r Fs' r' k,
     ⟨Fs, r⟩ -[k]-> ⟨Fs', r'⟩ ->
       exists l, ⟨Fs, r⟩ -[k, l]->ₗ ⟨Fs', r'⟩.
 Proof.
-  intros. induction H.
+  intros Fs r Fs' r' k Hsteps.
+  induction Hsteps as [fs e | fs e fs' e' fs'' e'' k Hstep Hrest IHrest].
   * exists []. constructor.
-  * destruct IHstep_rt as [ls D2].
-    apply step_unlabeled_to_labeled in H as [l1 D1].
-    exists (match l1 with
-            | None => ls
-            | Some x => x :: ls
-            end).
+  * destruct IHrest as [ls D2].
+    apply step_unlabeled_to_labeled in Hstep as [l1 D1].
+    exists (option_cons l1 ls).
     econstructor; try eassumption.
     reflexivity.
 Qed.
@@ -52,12 +53,15 @@ Corollary step_rt_labeled_to_unlabeled :
     ⟨Fs, r⟩ -[k, l]->ₗ ⟨Fs', r'⟩ ->
       ⟨Fs, r⟩ -[k]-> ⟨Fs', r'⟩.
 Proof.
-  intros. induction H.
+  intros Fs r Fs' r' k l Hsteps.
+  induction Hsteps as [fs e | fs e fs' e' fs'' e'' k l l' s Hstep Hrest IHrest Hl].
   * constructor.
-  * apply step_labeled_to_unlabeled in H.
+  * apply step_labeled_to_unlabeled in Hstep.
     econstructor; eassumption.
 Qed.
 
+(** An unlabeled and a labeled step (or evaluation) from the same
+    configuration reach the same configuration. *)
 Corollary step_unlabeled_labeled_determinism_one_step :
   forall Fs e Fs' v l Fs'' v',
   ⟨ Fs, e ⟩ --> ⟨Fs', v⟩ ->
@@ -75,47 +79,50 @@ Corollary step_unlabeled_labeled_determinism_all_step :
   ⟨ Fs, e ⟩ -[k]-> ⟨Fs', v⟩ ->
   ⟨ Fs, e ⟩ -[k , l]->ₗ ⟨Fs'', v'⟩ -> Fs' = Fs'' /\ v = v'.
 Proof.
-  intros.
-  apply step_rt_unlabeled_to_labeled in H as [l0 H].
-  epose proof (step_rt_determinism_labeled H H0). firstorder.
+  intros k Fs e Fs' v l Fs'' v' Hsteps Hsteps'.
+  apply step_rt_unlabeled_to_labeled in Hsteps as [l0 Hsteps].
+  epose proof (step_rt_determinism_labeled Hsteps Hsteps'). firstorder.
 Qed.
 
-Corollary termination_unlabeled_to_labeled :
+(** The equivalence of the two termination relations (in `k` steps, and in any
+    number of steps), and of the two semantic termination definitions. *)
+Lemma termination_unlabeled_to_labeled :
   forall Fs r k,
-    | Fs, r | k ↓ ->
-      exists l, | Fs, r | l – k ↓ .
+    ⟨ Fs, r ⟩ k ↓ ->
+      exists l, ⟨ Fs, r ⟩ l – k ↓ .
 Proof.
   intros. induction H; try destruct IHterminates_in_k; try (eexists; constructor; eassumption).
   1-2: destruct ident; inv H0; eexists; econstructor; try eassumption; try reflexivity.
   * eexists. eapply LabeledTermination.step_case_match; eassumption.
+  * eexists. eapply LabeledTermination.cool_seg_size; eassumption.
   * eexists. eapply LabeledTermination.heat_letrec; eassumption.
 Qed.
 
 Corollary termination_labeled_to_unlabeled :
   forall Fs r k l,
-    | Fs, r | l – k ↓ ->
-      | Fs, r | k ↓ .
+    ⟨ Fs, r ⟩ l – k ↓ ->
+      ⟨ Fs, r ⟩ k ↓ .
 Proof.
   intros. induction H; econstructor; eassumption.
 Qed.
 
 Corollary terminates_in_sem_unlabeled_to_labeled :
   forall Fs r ,
-    | Fs , r | ↓ ->
-    exists l , | Fs , r |ₗ l ↓ .
+    ⟨ Fs , r ⟩ ↓ ->
+    exists l , ⟨ Fs , r ⟩ₗ l ↓ .
 Proof.
-  intros. destruct H.
-  apply termination_unlabeled_to_labeled in H as [l H1].
-  exists l. cbv. exists x. assumption.
+  intros Fs r [k Hterm].
+  apply termination_unlabeled_to_labeled in Hterm as [l Hterm].
+  exists l. cbv. by exists k.
 Qed.
 
 Corollary terminates_in_sem_labeled_to_unlabeled :
   forall Fs r l,
-    | Fs , r |ₗ l ↓ ->
-    | Fs , r | ↓ .
+    ⟨ Fs , r ⟩ₗ l ↓ ->
+    ⟨ Fs , r ⟩ ↓ .
 Proof.
-  intros. destruct H. apply termination_labeled_to_unlabeled in H.
-  cbv. exists x. eassumption.
+  intros Fs r l [k Hterm]. apply termination_labeled_to_unlabeled in Hterm.
+  cbv. by exists k.
 Qed.
 
 Corollary term_in_sem_unlabeled_to_labeled :
@@ -123,8 +130,8 @@ Corollary term_in_sem_unlabeled_to_labeled :
     terminates_in_k_sem Fs r k ->
     exists l , terminates_in_k_sem_labeled  Fs r k l .
 Proof.
-  intros. destruct H as [red [Hres Hstep]].
-  apply step_rt_unlabeled_to_labeled in Hstep as [l H1].
+  intros Fs r k [red [Hres Hstep]].
+  apply step_rt_unlabeled_to_labeled in Hstep as [l Hstep].
   exists l. cbv. exists red. firstorder.
 Qed.
 
@@ -133,24 +140,31 @@ Corollary term_in_sem_labeled_to_unlabeled :
     terminates_in_k_sem_labeled  Fs r k l ->
     terminates_in_k_sem Fs r k .
 Proof.
-  intros. destruct H as [red [Hres Hstep]]. apply step_rt_labeled_to_unlabeled in Hstep.
+  intros Fs r l k [red [Hres Hstep]]. apply step_rt_labeled_to_unlabeled in Hstep.
   cbv. exists red. firstorder.
 Qed.
 
 
 (**
-  Tactics to collected to use labeled lemmas/corollaries
+  `translate_to_labeled` translates the unlabeled step, evaluation and
+  termination hypotheses into their labeled counterparts, so that the labeled
+  lemmas can be used on them.
 *)
 Ltac translate_to_labeled :=
 repeat match goal with
 | [H : ⟨ _, _ ⟩ --> ⟨_, _⟩ |- _] => apply step_unlabeled_to_labeled in H as [? ?]
 | [H : ⟨ _, _ ⟩ -[_]-> ⟨_, _⟩ |- _] => apply step_rt_unlabeled_to_labeled in H as [? ?]
-| [H : | _, _ | _ ↓ |- _] => apply termination_unlabeled_to_labeled in H as [? ?]
-| [H : | _, _ | ↓ |- _] => apply terminates_in_sem_unlabeled_to_labeled in H as [? ?]
+| [H : ⟨ _, _ ⟩ _ ↓ |- _] => apply termination_unlabeled_to_labeled in H as [? ?]
+| [H : ⟨ _, _ ⟩ ↓ |- _] => apply terminates_in_sem_unlabeled_to_labeled in H as [? ?]
 | [H : terminates_in_k_sem _ _ _ |- _] => apply term_in_sem_unlabeled_to_labeled in H as [? ?]
 end.
 
-(** Properties of the semantics *)
+(** Properties of the semantics.
+    The following corollaries are the unlabeled versions of the lemmas with
+    the same name (and a `_labeled` suffix) in `SubstSemanticsLabeledLemmas.v`;
+    they are proved by translating to the labeled semantics. *)
+
+(** The semantics is deterministic. *)
 Corollary step_determinism {e e' fs fs'} :
   ⟨ fs, e ⟩ --> ⟨fs', e'⟩ ->
   (forall fs'' e'', ⟨fs, e⟩ --> ⟨fs'', e''⟩ -> fs'' = fs' /\ e'' = e').
@@ -214,43 +228,43 @@ Qed.
 
 Corollary terminates_in_k_step :
   forall fs e fs' e' k, ⟨ fs, e ⟩ --> ⟨ fs', e' ⟩ ->
-  | fs', e' | k ↓ ->
-  | fs, e | S k ↓.
+  ⟨ fs', e' ⟩ k ↓ ->
+  ⟨ fs, e ⟩ S k ↓.
 Proof.
   intros.
   translate_to_labeled.
-  epose proof terminates_in_k_step _ _ _ _ _ _ _ H.
+  epose proof terminates_in_k_step_labeled _ _ _ _ _ _ _ H.
   by apply termination_labeled_to_unlabeled in H1.
 Qed.
 
+(** The inductive termination relation (`Termination.v`) is equivalent to
+    termination expressed with the semantics. *)
 Corollary semantic_iff_termination :
-  forall k e fs, terminates_in_k_sem fs e k <-> | fs, e | k ↓.
+  forall k e fs, terminates_in_k_sem fs e k <-> ⟨ fs, e ⟩ k ↓.
 Proof.
   intros.
   split; intros; translate_to_labeled.
-  * epose proof (semantic_iff_termination _ _ _ _) as D.
-    destruct D as [H1 _]. specialize (H1 H).
-    by apply termination_labeled_to_unlabeled in H1.
-  * epose proof (semantic_iff_termination _ _ _ _) as D.
-    destruct D as [_ H1]. specialize (H1 H).
-    by apply term_in_sem_labeled_to_unlabeled in H1.
+  * apply semantic_iff_termination_labeled in H.
+    by apply termination_labeled_to_unlabeled in H.
+  * apply semantic_iff_termination_labeled in H.
+    by apply term_in_sem_labeled_to_unlabeled in H.
 Qed.
 
 Corollary terminates_step :
-  forall n fs e, | fs, e | n ↓ -> forall fs' e', ⟨fs, e⟩ --> ⟨fs', e'⟩
+  forall n fs e, ⟨ fs, e ⟩ n ↓ -> forall fs' e', ⟨fs, e⟩ --> ⟨fs', e'⟩
 ->
-  | fs', e' | n - 1↓.
+  ⟨ fs', e' ⟩ n - 1↓.
 Proof.
   intros.
   translate_to_labeled.
-  epose proof (terminates_step _ _ _ _ H _ _ _ H0).
+  epose proof (terminates_step_labeled _ _ _ _ H _ _ _ H0).
   by apply termination_labeled_to_unlabeled in H1.
 Qed.
 
 Corollary term_step_term :
-  forall k n fs e, | fs, e | n ↓ -> forall fs' e', ⟨fs, e⟩ -[k]-> ⟨fs', e'⟩
+  forall k n fs e, ⟨ fs, e ⟩ n ↓ -> forall fs' e', ⟨fs, e⟩ -[k]-> ⟨fs', e'⟩
 ->
-  | fs', e' | n - k ↓.
+  ⟨ fs', e' ⟩ n - k ↓.
 Proof.
   intros.
   translate_to_labeled.
@@ -260,9 +274,9 @@ Qed.
 
 Corollary step_term_term :
   forall k n fs e fs' e',
-  ⟨fs, e⟩ -[k]-> ⟨fs', e'⟩ -> | fs', e' | n - k ↓ -> n >= k 
+  ⟨fs, e⟩ -[k]-> ⟨fs', e'⟩ -> ⟨ fs', e' ⟩ n - k ↓ -> n >= k 
 ->
-  | fs, e | n ↓.
+  ⟨ fs, e ⟩ n ↓.
 Proof.
   intros.
   translate_to_labeled.
@@ -272,9 +286,9 @@ Qed.
 
 Corollary step_term_term_plus :
   forall k k2 fs e fs' e', 
-  ⟨fs, e⟩ -[k]-> ⟨fs', e'⟩ -> | fs', e' | k2 ↓
+  ⟨fs, e⟩ -[k]-> ⟨fs', e'⟩ -> ⟨ fs', e' ⟩ k2 ↓
 ->
-  | fs, e | k + k2 ↓.
+  ⟨ fs, e ⟩ k + k2 ↓.
 Proof.
   intros.
   translate_to_labeled.
@@ -290,13 +304,17 @@ Corollary transitive_eval_rev : forall Fs Fs' e e' k1,
   ⟨ Fs', e' ⟩ -[k2]-> ⟨ Fs'', e'' ⟩.
 Proof.
   (* this theorem is not simply a consequence of equivalence between labeled and unlabeled semantics *)
-  intros Fs Fs' e e' k1 IH. induction IH; intros.
-  * simpl in H. auto.
-  * simpl in H0. inversion H0; subst. eapply step_determinism in H.
-    2: exact H2. destruct H; subst.
-    apply IHIH in H5. auto.
+  intros Fs Fs' e e' k1 Hsteps.
+  induction Hsteps as [fs e | fs e fs' e' fs'' e'' k Hstep Hrest IHrest];
+    intros Fs''' e''' k2 Hsteps'.
+  * by simpl in Hsteps'.
+  * simpl in Hsteps'. inversion Hsteps' as [| ? ? fs0 e0 ? ? ? Hstep' Hrest']; subst.
+    eapply step_determinism in Hstep. 2: exact Hstep'. destruct Hstep; subst.
+    by apply IHrest in Hrest'.
 Qed.
 
+(** Frame independence: evaluations do not depend on the bottom of the frame
+    stack. *)
 Corollary frame_indep_step : forall e F F' Fs e',
   ⟨ F :: Fs, e ⟩ --> ⟨ F' :: Fs, e' ⟩
 ->
@@ -359,16 +377,17 @@ Corollary params_eval_create :
 Proof.
   intros.
   eapply step_rt_labeled_to_unlabeled.
-  by apply params_eval_create.
+  by apply params_eval_create_labeled.
 Qed.
 
+(** If an expression terminates in a frame stack, then it also terminates in
+    the empty frame stack, in at most as many steps. *)
 Corollary term_empty : forall x Fs (e : Exp),
-  | Fs, e | x ↓ ->
-  exists k, | [], e | k ↓ /\ k <= x.
+  ⟨ Fs, e ⟩ x ↓ ->
+  exists k, ⟨ [], e ⟩ k ↓ /\ k <= x.
 Proof.
   intros. translate_to_labeled.
-  epose proof (term_empty_labeled x Fs e x0 H).
-  destruct H0 as [k [l' [Hterm [Hlt _]]]].
+  apply term_empty_labeled in H as [k [l' [Hterm [Hlt _]]]].
   eexists. split. 2: eassumption. by apply termination_labeled_to_unlabeled in Hterm.
 Qed.
 
@@ -377,7 +396,7 @@ Qed.
    exceptions terminate in 0/1 step by definition in the
    empty stack (and RBox does not terminate!). *)
 Corollary term_eval_empty : forall x Fs (e : Exp),
-  | Fs, e | x ↓ ->
+  ⟨ Fs, e ⟩ x ↓ ->
   exists res k, is_result res /\ ⟨ [], e ⟩ -[k]-> ⟨ [], res ⟩ /\ k <= x.
 Proof.
   intros. translate_to_labeled.
@@ -386,7 +405,7 @@ Proof.
   eexists res. exists k. apply step_rt_labeled_to_unlabeled in Hstep. firstorder.
 Qed.
 
-Corollary term_eval : forall x Fs (e : Exp), | Fs, e | x ↓ ->
+Corollary term_eval : forall x Fs (e : Exp), ⟨ Fs, e ⟩ x ↓ ->
   exists v k, is_result v /\ ⟨ Fs, e ⟩ -[k]-> ⟨ Fs, v ⟩ /\ k <= x.
 Proof.
   intros. translate_to_labeled.
@@ -396,7 +415,7 @@ Proof.
   exists v. exists k. firstorder.
 Qed.
 
-Corollary term_eval_both : forall x Fs (e : Exp), | Fs, e | x ↓ ->
+Corollary term_eval_both : forall x Fs (e : Exp), ⟨ Fs, e ⟩ x ↓ ->
   exists v k, is_result v /\
   ⟨ [], e ⟩ -[k]-> ⟨ [], v ⟩ /\
   ⟨ Fs, e ⟩ -[k]-> ⟨ Fs, v ⟩ /\ k <= x.
@@ -434,12 +453,30 @@ Corollary transitive_eval_rev_lt :
     forall {Fs'' r'' k2}, k2 <= k1 -> ⟨Fs, r⟩ -[k2]-> ⟨Fs'', r''⟩ ->
       ⟨Fs'', r''⟩ -[k1 - k2]-> ⟨Fs', r'⟩.
 Proof.
-  intros.
-  replace k1 with (k2 + (k1 - k2)) in H by lia.
-  eapply transitive_eval_rev in H. 2: eassumption.
+  intros Fs r Fs' r' k1 Hsteps1 Fs'' r'' k2 Hle Hsteps2.
+  replace k1 with (k2 + (k1 - k2)) in Hsteps1 by lia.
+  eapply transitive_eval_rev in Hsteps1. 2: eassumption.
   assumption.
 Qed.
 
+Corollary step_rt_split :
+  forall {Fs k res} {e : Exp}, is_result res ->
+    ⟨Fs, e⟩ -[k]-> ⟨[], res⟩ ->
+    exists r k', is_result r /\
+      ⟨[], e⟩ -[k']-> ⟨[], r⟩ /\
+      k' <= k /\
+      ⟨Fs, r⟩ -[k - k']-> ⟨[], res⟩.
+Proof.
+  intros Fs k res e Hres Hsteps. translate_to_labeled.
+  apply step_rt_split_labeled in H as (r & k' & l' & Hr & Hempty & Hle & _ & Hrest);
+    [|assumption].
+  exists r, k'. split_and!; try assumption.
+  all: by eapply step_rt_labeled_to_unlabeled.
+Qed.
+
+(** Putting back a frame: an evaluation in the frame stack `F :: Fs` can be
+    simulated by evaluating the plugged expression `plug_f F e` in `Fs` (and
+    vice versa, `put_back_rev`). *)
 Theorem put_back :
   forall F Fs (e : Exp) r k,
     FrameWf F -> (* required by map frames *)
@@ -454,14 +491,14 @@ Proof.
 Qed.
 
 Corollary put_back_term : forall F (e : Exp) Fs, FrameWf F ->
-  | F :: Fs, e | ↓ -> | Fs, plug_f F e | ↓.
+  ⟨ F :: Fs, e ⟩ ↓ -> ⟨ Fs, plug_f F e ⟩ ↓.
 Proof.
   intros. translate_to_labeled.
   eapply put_back_term_labeled in H0; try assumption.
   by eapply terminates_in_sem_labeled_to_unlabeled.
 Qed.
 
-Theorem put_back_rev :
+Corollary put_back_rev :
   forall F Fs (e : Exp) r k,
     FrameWf F -> (* required by map frames *)
     is_result r -> (* required by special case frames *)
@@ -474,8 +511,8 @@ Proof.
   by eapply step_rt_labeled_to_unlabeled.
 Qed.
 
-Theorem put_back_rev_term : forall F e Fs, FrameWf F ->
-  | Fs, plug_f F e | ↓ -> | F :: Fs, e | ↓.
+Corollary put_back_rev_term : forall F e Fs, FrameWf F ->
+  ⟨ Fs, plug_f F e ⟩ ↓ -> ⟨ F :: Fs, e ⟩ ↓.
 Proof.
   intros. translate_to_labeled.
   eapply put_back_rev_term_labeled in H0 as [j X]; try assumption.

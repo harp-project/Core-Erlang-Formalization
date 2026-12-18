@@ -1,7 +1,7 @@
 From CoreErlang.Interpreter Require Import StepFunctions InterpreterAux.
 From CoreErlang.Concurrent  Require Import NodeSemantics.
 
-(** This file contains some funtions needed by the interpreter.
+(** This file contains some functions needed by the interpreter.
     Some of the things in here were moved to the Haskell side,
     and they should be removed in the future.
     
@@ -10,7 +10,8 @@ From CoreErlang.Concurrent  Require Import NodeSemantics.
     the following will happen:
      * If the process indicated by the PID is living, a non-arrival action
        will be attempted. This action is deterministic for all living processes
-       (proof in "livingNonArrivalDet"). The action is given by "nonArrivalAction".
+       (proof in "livingNonArrivalDet" in "Concurrent/NodeSemanticsLemmas.v").
+       The action is given by "nonArrivalAction".
      * If the process indicated by the PID is dead, one of its links will be informed.
        The link chosen is the first of the linked process set converted into a list.
        Note that in the Interpreter, if a process dies, all of its links will get
@@ -20,12 +21,17 @@ From CoreErlang.Concurrent  Require Import NodeSemantics.
     processes indicated by the PIDs, the first being the source and the second being
     the destination.
     
-    "nodeFullyQualifiedStep" work essentially the same as "nodeSimpleStep", except for
+    "nodeFullyQualifiedStep" works essentially the same as "nodeSimpleStep", except for
     dead processes. For them, the linked process to be informed needs to be specified.
     This is not important to the interpreter, as all links get informed right after one
     another, which makes the order irrelevant.
 *)
 
+(** * Actions *)
+
+(** The only non-arrival action that the live process `selfPID` can take (if
+    it can take any, otherwise `τ`). `freshPID` is used as the PID of spawned
+    processes. *)
 Definition nonArrivalAction : LiveProcess -> PID -> PID -> Action :=
   fun '(fs, e, mb, links, flag) selfPID freshPID => 
     match fs with
@@ -146,26 +152,29 @@ Definition nonArrivalAction : LiveProcess -> PID -> PID -> Action :=
       | _ => τ
     end.
 
+(** The possible arrivals to the process `destPID`: the first signal from
+    each source. *)
 Definition arrivalActions : (* LiveProcess -> *) PID -> Ether -> list Action :=
   fun destPID eth =>
-    let msgs := elements (dom eth)
-    in (fix f l := 
+    let msgs := ether_domain_toList eth
+    in (fix f l :=
       match l with
         | [] => []
-        | (src, dst) :: l' => 
+        | (src, dst) :: l' =>
           if dst =? destPID
-          then match eth !! (src, dst) with
+          then match ether_lookup (src, dst) eth with
                  | None => f l' (* shouldn't be possible, since (src, dst) is in the domain *)
-                 | Some signals => ((fix g sl :=
-                                      match sl with
-                                        | [] => []
-                                        | s :: _ => [AArrive src dst s]
-                                      end
-                                   ) signals) ++ f l'
+                 | Some signals =>
+                     match signals with
+                     | [] => []
+                     | s :: _ => [AArrive src dst s]
+                     end ++ f l'
                end
           else f l'
       end) msgs.
 
+(** The possible actions of the dead process `selfPID`: notifying one of
+    its links. *)
 Definition deadActions : DeadProcess -> PID -> list Action :=
   fun p selfPID =>
     let links := pids_toList (dead_domain p)
@@ -179,6 +188,7 @@ Definition deadActions : DeadProcess -> PID -> list Action :=
       end
     ) links.
 
+(** The possible actions of the process `selfPID`. *)
 Definition possibleActions : Process -> Ether -> PID -> PID -> list Action :=
   fun p eth selfPID freshPID =>
     match p with
@@ -186,6 +196,9 @@ Definition possibleActions : Process -> Ether -> PID -> PID -> list Action :=
       | inr p' => deadActions p' selfPID
     end.
 
+(** * Round-robin configurations (used by the OCaml interpreter) *)
+
+(** Non-empty lists. *)
 Inductive ne_list (A : Type) : Type :=
 | ne_single : A → ne_list A
 | ne_cons : A → ne_list A → ne_list A.
@@ -193,6 +206,7 @@ Inductive ne_list (A : Type) : Type :=
 Arguments ne_single {A} _.
 Arguments ne_cons {A} _ _.
 
+(** The `n`th element of a non-empty list. *)
 Fixpoint nth_error_ne {A : Type} (l : ne_list A) (n : nat) : option A :=
   match n with
   | 0 => match l with
@@ -205,12 +219,15 @@ Fixpoint nth_error_ne {A : Type} (l : ne_list A) (n : nat) : option A :=
             end
   end.
 
+(** The length of a non-empty list. *)
 Fixpoint length_ne {A : Type} (l : ne_list A) : nat :=
   match l with
   | ne_single _ => 1
   | ne_cons _ l' => S (length_ne l')
   end.
 
+(** Deletes the `n`th element of a non-empty list (`None`, if the result
+    would be empty, or `n` is out of range). *)
 Fixpoint delete_nth_ne {A : Type} (l : ne_list A) (n : nat) : option (ne_list A) :=
   match n with
   | 0 => match l with
@@ -235,16 +252,20 @@ Fixpoint delete_nth_ne {A : Type} (l : ne_list A) (n : nat) : option (ne_list A)
             end
   end.
 
+(** Round-robin configurations: the scheduled PIDs, and the index of the
+    current one. *)
 Inductive RRConfig : Type :=
   | RREmpty : RRConfig
   | RRConf : ne_list PID -> nat -> RRConfig.
 
+(** The current PID. *)
 Definition currPID (conf : RRConfig) : option PID :=
   match conf with
   | RRConf l n => nth_error_ne l n
   | RREmpty => None
   end.
 
+(** Steps to the next PID (cyclically). *)
 Definition nextConf (conf : RRConfig) : RRConfig :=
   match conf with
   | RREmpty => RREmpty
@@ -254,12 +275,14 @@ Definition nextConf (conf : RRConfig) : RRConfig :=
       else RRConf l 0
   end.
 
+(** Inserts a PID at the beginning, without changing the current PID. *)
 Definition insertToConf (conf : RRConfig) (p : PID) : RRConfig :=
   match conf with
   | RREmpty => RRConf (ne_single p) 0
   | RRConf l n => RRConf (ne_cons p l) (S n)
   end.
 
+(** Inserts the spawned PID after a spawn action. *)
 Definition newConfByAction: RRConfig -> Action -> RRConfig :=
   fun conf a =>
     match a with
@@ -267,6 +290,8 @@ Definition newConfByAction: RRConfig -> Action -> RRConfig :=
     | _ => conf
     end.
 
+(** Deletes the current PID; the previous one (cyclically) becomes the
+    current, so that `nextConf` steps to the one after the deleted PID. *)
 Definition delCurrFromConf: RRConfig -> RRConfig :=
   fun conf =>
     match conf with
@@ -282,22 +307,31 @@ Definition delCurrFromConf: RRConfig -> RRConfig :=
       end
     end.
 
+(** * Initial nodes *)
+
+(** The PIDs used in a node (these cannot be spawned). *)
 Definition unavailablePIDs: Node -> gset PID :=
   fun '(eth, prs) =>
     pids_union (allPIDsEther_Interp eth) (allPIDsPool_Interp prs).
 
+(** The node with a single process evaluating the given redex. *)
 Definition makeInitialNode: Redex -> Node :=
   fun r =>
     let p := inl ([], r, emptyBox, pids_empty, false) in
     let initPID := pids_fresh (usedPIDsProc_Interp p) in
     (ether_empty, pool_singleton initPID p).
 
+(** The initial node with its round-robin configuration, an upper bound of
+    the used PIDs (for `interProcessStepFuncFast`) and the (empty) list of
+    source-destination pairs with signals in transit (used by the OCaml
+    interpreter). *)
 Definition makeInitialNodeConf: Redex -> Node * RRConfig * PID * list (PID * PID) :=
   fun r =>
     let p := inl ([], r, emptyBox, pids_empty, false) in
     let initPID := pids_fresh (usedPIDsProc_Interp p) in
     ((ether_empty, pool_singleton initPID p), RRConf (ne_single initPID) 0, S initPID, []).
 
+(** The initial node with the PID of its only process. *)
 Definition makeInitialConfig: Redex -> Node * PID :=
   fun r =>
     let p := inl ([], r, emptyBox, pids_empty, false) in
@@ -306,6 +340,7 @@ Definition makeInitialConfig: Redex -> Node * PID :=
 
 Open Scope string_scope.
 
+(** An example program: the factorial of 30, computed recursively. *)
 Definition ex_Redex : Redex :=
 ° ELetRec
     [(1,
@@ -320,35 +355,42 @@ Definition ex_Redex : Redex :=
 
 Close Scope string_scope.
 
+(** A process evaluating `ex_Redex`. *)
 Definition ex_Process : Process :=
   inl ([], ex_Redex, emptyBox, pids_empty, false).
+
+(** * Steps of nodes *)
 
 (** TODO: This way of doing things in inefficient.
           To make these 2 function more efficient, take out
           the functions constructing the actions and the interProcessStepFunc
           and incorporate everything they do in these functions. *)
 
+(** The steps of `nodeFullyQualifiedStep`: a non-arrival action of a live
+    process, an arrival from `srcPID` to `dstPID`, or the notification of
+    the link `dstPID` of the dead process `srcPID`. *)
 Inductive Operation :=
   | LiveNonArrival (selfPID : PID) : Operation
   | LiveArrival (srcPID : PID) (dstPID : PID) : Operation
   | DeadSending (srcPID : PID) (dstPID : PID) : Operation
   .
 
+(** A step of the node, given by an `Operation` (see the header). *)
 Definition nodeFullyQualifiedStep: Node -> Operation -> option (Node * Action) :=
   fun '(eth, prs) op =>
     match op with
-    | LiveNonArrival selfPID => 
-      match prs !! selfPID with
-      | Some (inl p) => 
-        let a := nonArrivalAction p selfPID (fresh (unavailablePIDs (eth, prs))) in
+    | LiveNonArrival selfPID =>
+      match pool_lookup selfPID prs with
+      | Some (inl p) =>
+        let a := nonArrivalAction p selfPID (pids_fresh (unavailablePIDs (eth, prs))) in
         match interProcessStepFunc (eth, prs) a selfPID with
         | Some node' => Some (node', a)
         | _ => None
         end
       | _ => None
       end
-    | LiveArrival srcPID dstPID => 
-      match eth !! (srcPID, dstPID) with
+    | LiveArrival srcPID dstPID =>
+      match ether_lookup (srcPID, dstPID) eth with
       | Some (v :: vs) =>
         let a := AArrive srcPID dstPID v in
         match interProcessStepFunc (eth, prs) a dstPID with
@@ -357,10 +399,10 @@ Definition nodeFullyQualifiedStep: Node -> Operation -> option (Node * Action) :
         end
       | _ => None
       end
-    | DeadSending srcPID dstPID => 
-      match prs !! srcPID with
-      | Some (inr p) => 
-        match p !! dstPID with
+    | DeadSending srcPID dstPID =>
+      match pool_lookup srcPID prs with
+      | Some (inr p) =>
+        match dead_lookup dstPID p with
         | Some reason =>
           let a := ASend srcPID dstPID (SExit reason true) in
           match interProcessStepFunc (eth, prs) a srcPID with
@@ -373,6 +415,10 @@ Definition nodeFullyQualifiedStep: Node -> Operation -> option (Node * Action) :
       end
     end.
 
+(** A step of the node: for a single PID, the non-arrival action of a live
+    process, or notifying the first link of a dead process; for a pair of
+    PIDs, the arrival of the first signal from the source to the
+    destination (see the header). *)
 Definition nodeSimpleStep: Node -> PID + (PID * PID) -> option (Node * Action) :=
   fun '(eth, prs) op =>
     match op with
@@ -407,6 +453,16 @@ Definition nodeSimpleStep: Node -> PID + (PID * PID) -> option (Node * Action) :
       end
     end.
 
+(** A faster variant of `nodeSimpleStep` (used by the OCaml interpreter),
+    which inlines the parts of `interProcessStepFunc` it needs. The second
+    parameter is an upper bound of the PIDs used so far: `S hiPID` is used as
+    the spawned PID, and the result contains the new upper bound.
+
+    NOTE: unlike `interProcessStepFunc`, this function does not check that
+    the spawned PID is unused (`usedInPool_Interp`/`usedInEther_Interp`): it
+    relies on the caller maintaining that `hiPID` is at least as large as
+    every PID of the node. Its equivalence with `interProcessStepFunc` has not
+    been proved. *)
 Definition interProcessStepFuncFast : Node -> PID -> PID + (PID * PID) -> option (Node * Action * PID) :=
   fun '(eth, prs) hiPID op =>
     match op with
@@ -494,14 +550,15 @@ Definition interProcessStepFuncFast : Node -> PID -> PID + (PID * PID) -> option
       end
     end.
 
-(* Attempts to make a Tau step first.
-   If doesn't succeed, then figures out the proper action
-   and return the unchanged node with the list of actions to execute.
-   
-   Params:
-   node:    Node config
-   pid:     Self PID
-   Returns: Node config and the action list
+(** Attempts to make a τ step with the process `pid` first.
+    If this does not succeed, it figures out the proper actions,
+    and returns the unchanged node with the list of actions to execute
+    (used by the evaluation-tree builder).
+
+    Params:
+    node:    Node config
+    pid:     Self PID
+    Returns: Node config and the action list
 *)
 Definition nodeTauFirstStep: Node -> PID -> option (Node * list Action) :=
   fun '(eth, prs) pid =>
@@ -519,60 +576,9 @@ Definition nodeTauFirstStep: Node -> PID -> option (Node * list Action) :=
     | _ => None
     end.
 
+(** * Queries *)
 
-(* Node ->
-   Highest available PID ->
-   Options (SelfPID or SelfPID * DestPID) ->
-   Maybe (Node * Action * Highest available PID)*)
-
-(*
-Definition nodeSimpleStepExperimental: Node -> PID -> PID + (PID * PID) -> option (Node * Action * PID) :=
-  fun '(eth, prs) haPID op =>
-    match op with
-    | inl selfPID => 
-      match prs !! selfPID with
-      | Some (inl p) => 
-        let a := nonArrivalAction p selfPID haPID in
-        match interProcessStepFunc (eth, prs) a selfPID with
-        | Some (eth', prs') =>
-          match a with
-          | (ASpawn _ v1  v2 _) =>
-            match prs' !! haPID with
-            | Some (inl newP) => let haPID' := (fresh ({[haPID]} ∪ (usedPIDsProcNew (inl newP)))) in
-              Some((eth', prs'), a, haPID')
-            | _ => None (* Impossible case though *)
-            end
-          | (ASend _ destPID _) => if haPID <=? destPID
-                                 then Some ((eth', prs'), a, (S destPID) : PID)
-                                 else Some ((eth', prs'), a, haPID)
-          | _ => Some ((eth', prs'), a, haPID)
-          end
-        | _ => None
-        end
-      | Some (inr p) =>
-        match deadActions p selfPID with
-        | a :: _ =>
-          match interProcessStepFunc (eth, prs) a selfPID with
-          | Some node' => Some (node', a, haPID)
-          | _ => None
-          end
-        | _ => None
-        end
-      | _ => None
-      end
-    | inr (srcPID, dstPID) => 
-      match eth !! (srcPID, dstPID) with
-      | Some (v :: vs) =>
-        let a := AArrive srcPID dstPID v in
-        match interProcessStepFunc (eth, prs) a dstPID with
-        | Some node' => Some (node', a, haPID)
-        | _ => None
-        end
-      | _ => None
-      end
-    end.
-*)
-
+(** Decides whether the process `pid` is dead. *)
 Definition isDead: Node -> PID -> bool :=
   fun '(eth, prs) pid =>
     match pool_lookup pid prs with
@@ -580,6 +586,8 @@ Definition isDead: Node -> PID -> bool :=
     | _ => false
     end.
 
+(** Decides whether the process `pid` is dead, and it has already notified
+    all of its links. *)
 Definition isTotallyDead: Node -> PID -> bool :=
   fun '(eth, prs) pid =>
     match pool_lookup pid prs with
@@ -587,6 +595,7 @@ Definition isTotallyDead: Node -> PID -> bool :=
     | _ => false
     end.
 
+(** The source-destination pairs with signals in transit. *)
 Definition etherNonEmpty: Node -> list (PID * PID) :=
   fun '(eth, prs) =>
     List.filter
@@ -596,92 +605,7 @@ Definition etherNonEmpty: Node -> list (PID * PID) :=
                 end)
       (ether_domain_toList eth).
 
+(** The PIDs of the processes of the node. *)
 Definition currentProcessList: Node -> list PID :=
   fun '(eth, prs) =>
     pids_toList (pool_domain prs).
-
-Require Import CoreErlang.Concurrent.NodeSemanticsLemmas.
-
-Theorem livingNonArrivalDet: forall eth pp n' n'' a a' pid O,
-  (forall src dst sig, a  <> AArrive src dst sig) ->
-  (forall src dst sig, a' <> AArrive src dst sig) ->
-  (eth, pp) -[a | pid]ₙ-> n'  with O ->
-  (eth, pp) -[a'| pid]ₙ-> n'' with O ->
-  (forall src dst sig p, a = ASend src dst sig -> pp !! src <> Some (inr p)) ->
-  (forall fpid fpid' v1 v1' v2 v2' b b', 
-      a = ASpawn fpid v1 v2 b -> a' = ASpawn fpid' v1' v2' b' -> fpid = fpid') ->
-  a = a'.
-Proof.
-  intros. revert H4. intros Hsp.
-  inv H1.
-  * inv H2.
-    + clear H H0.
-      apply insert_eq in H5. subst.
-      inv H9; inv H8; try reflexivity.
-      specialize (H3 pid ι' (SExit reason true) links eq_refl).
-      setoid_rewrite lookup_insert_eq in H3. congruence.
-    + specialize (H0 ι0 pid t0). congruence.
-    + clear H H0.
-      apply insert_eq in H4. subst.
-      destruct H10.
-      - subst.
-        inv H9; inv H5; inv H7.
-      - destruct H.
-        ** subst. inv H9; inv H5.
-        ** subst. inv H9; inv H5.
-    + clear H H0.
-      apply insert_eq in H4. subst.
-      inv H9; inv H14.
-  * specialize (H ι0 pid t). congruence.
-  * inv H2.
-    + clear H H0.
-      apply insert_eq in H5. subst.
-      destruct H10.
-      - subst. inv H6; inv H9;inv H.
-      - destruct H.
-        ** subst. inv H6; inv H9.
-        ** subst. inv H6; inv H9.
-    + specialize (H0 ι0 pid t). congruence. 
-    + clear H H0.
-      apply insert_eq in H4. subst.
-      destruct H10.
-      - subst. destruct H11.
-        ** subst. reflexivity.
-        ** destruct H.
-           ++ subst. inv H6; inv H5; inv H.
-           ++ subst. inv H6; inv H5; inv H. rewrite <- H8 in H1. discriminate.
-      - destruct H.
-        ** subst. destruct H11.
-           ++ subst. inv H6; inv H5; inv H7.
-           ++ destruct H.
-              -- subst. reflexivity.
-              -- subst. inv H6; inv H5.
-        ** destruct H11.
-           ++ subst. inv H6; inv H5;[inv H8|inv H8| |inv H7|inv H7]. rewrite <- H8 in H. discriminate.
-           ++ destruct H0.
-              -- subst. inv H6; inv H5.
-              -- subst. reflexivity.
-    + clear H H0.
-      apply insert_eq in H4. subst.
-      destruct H10.
-      - subst. inv H6; inv H15; inv H.
-      - destruct H.
-        ** subst. inv H6; inv H15.
-        ** subst. inv H6; inv H15.
-  * inv H2.
-    + clear H H0.
-      apply insert_eq in H5. subst.
-      inv H13; inv H14.
-    + specialize (H0 ι0 pid t). congruence.
-    + clear H H0.
-      apply insert_eq in H4. subst.
-      destruct H15.
-      - subst. inv H5; inv H14; inv H.
-      - destruct H.
-        ** subst. inv H5; inv H14.
-        ** subst. inv H5; inv H14.
-    + clear H H0.
-      apply insert_eq in H4. subst.
-      specialize (Hsp ι' ι'0 v1 v0 v2 v3 link_flag link_flag0 eq_refl eq_refl). subst.
-      inv H19; inv H14; try reflexivity.
-Qed.

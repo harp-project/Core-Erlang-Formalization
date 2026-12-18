@@ -55,6 +55,8 @@ let rec string_of_val v =
   | VVar var_id -> Printf.sprintf "VVar(x%d)" var_id
   | VFunId (i, j) -> Printf.sprintf "VFunId(%d, %d)" i j
   | VClos _ -> "VClos(<fun>)"
+  | VBitstring b ->
+      Printf.sprintf "VBitstring(%d bits, value %d)" b.bvn_n (bvn_unsigned b)
 
 let string_of_signal s =
   match s with
