@@ -387,18 +387,19 @@ Inductive processLocalStep : Process -> Action -> Process -> Prop :=
   inl (fs, RValSeq [ffalse], (oldmb, msg :: newmb), links, flag)
 
 (* This rule is also confluent *)
-| p_recv_wait_timeout_0 fs mb links flag:
+| p_recv_wait_timeout_0 fs scanned remaining links flag:
   (* 0 timeout is reached *)
-  inl (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs, RValSeq [VLit 0%Z], mb, links, flag) -⌈τ⌉->
-  inl (fs, RValSeq [ttrue], mb, links, flag)
+  inl (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs, RValSeq [VLit 0%Z], (scanned, remaining), links, flag) -⌈τ⌉->
+  inl (fs, RValSeq [ttrue], ([], scanned ++ remaining), links, flag)
 
 (* This rule is also confluent *)
 (* NOTE: time is not modelled, thus finite, non-zero timeouts are not
    supported: they raise `timeout_value` too, while in Erlang, they are valid
    (e.g., `receive ... after 1000 -> ...`). *)
-| p_recv_wait_timeout_invalid fs mb links flag v:
+| p_recv_wait_timeout_invalid fs scanned remaining links flag v:
   v <> VLit 0%Z -> v <> infinity ->
-  inl (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs, RValSeq [v], mb, links, flag) -⌈τ⌉-> inl (fs, RExc (timeout_value v), mb, links, flag)
+  inl (FParams (IPrimOp "recv_wait_timeout") [] [] :: fs, RValSeq [v], (scanned, remaining), links, flag) -⌈τ⌉->
+  inl (fs, RExc (timeout_value v), ([], scanned ++ remaining), links, flag)
 
 (********** PROCESS FLAG **********)
 (* Replace process flags *)
