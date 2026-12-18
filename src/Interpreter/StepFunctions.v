@@ -516,11 +516,11 @@ Definition processLocalStepTau : Process -> option Process :=
                   | _ => None
                   end
                 (* p_recv_wait_timeout_invalid *)
-                else Some (inl (fs', RExc (timeout_value v), mb, links, flag))
+                else Some (inl (fs', RExc (timeout_value v), ([], mb.1 ++ mb.2), links, flag))
               (* p_recv_wait_timeout_0 *)
-              | VLit 0%Z => Some (inl (fs', RValSeq [ttrue], mb, links, flag))
+              | VLit 0%Z => Some (inl (fs', RValSeq [ttrue], ([], mb.1 ++ mb.2), links, flag))
               (* p_recv_wait_timeout_invalid *)
-              | _ => Some (inl (fs', RExc (timeout_value v), mb, links, flag))
+              | _ => Some (inl (fs', RExc (timeout_value v), ([], mb.1 ++ mb.2), links, flag))
               end
             | _ => None
             end

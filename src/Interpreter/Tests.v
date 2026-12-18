@@ -407,28 +407,28 @@ Proof. reflexivity. Qed.
 (* p_recv_wait_timeout_0 *)
 Definition test_process_48 : Process := (inl ([FParams (IPrimOp "recv_wait_timeout") [] []], RValSeq [VLit 0%Z], ([ex_msg], [ex_msg_2; ex_msg_3]), ∅, true)).
 Definition test_action_48  : Action  := τ.
-Definition test_result_48  : option Process := Some (inl ([], RValSeq [ttrue], ([ex_msg], [ex_msg_2; ex_msg_3]), ∅, true)).
+Definition test_result_48  : option Process := Some (inl ([], RValSeq [ttrue], ([], [ex_msg; ex_msg_2; ex_msg_3]), ∅, true)).
 Goal processLocalStepFunc test_process_48 test_action_48 = test_result_48.
 Proof. reflexivity. Qed.
 
 (* p_recv_wait_timeout_invalid string *)
 Definition test_process_49 : Process := (inl ([FParams (IPrimOp "recv_wait_timeout") [] []], RValSeq [VLit "This is invalid"%string], ([ex_msg], [ex_msg_2; ex_msg_3]), ∅, true)).
 Definition test_action_49  : Action  := τ.
-Definition test_result_49  : option Process := Some (inl ([], RExc (Error, VLit "timeout_value"%string, VLit "This is invalid"%string), ([ex_msg], [ex_msg_2; ex_msg_3]), ∅, true)).
+Definition test_result_49  : option Process := Some (inl ([], RExc (Error, VLit "timeout_value"%string, VLit "This is invalid"%string), ([], [ex_msg; ex_msg_2; ex_msg_3]), ∅, true)).
 Goal processLocalStepFunc test_process_49 test_action_49 = test_result_49.
 Proof. reflexivity. Qed.
 
 (* p_recv_wait_timeout_invalid number *)
 Definition test_process_50 : Process := (inl ([FParams (IPrimOp "recv_wait_timeout") [] []], RValSeq [VLit 21%Z], ([ex_msg], [ex_msg_2; ex_msg_3]), ∅, true)).
 Definition test_action_50  : Action  := τ.
-Definition test_result_50  : option Process := Some (inl ([], RExc (Error, VLit "timeout_value"%string, VLit 21%Z), ([ex_msg], [ex_msg_2; ex_msg_3]), ∅, true)).
+Definition test_result_50  : option Process := Some (inl ([], RExc (Error, VLit "timeout_value"%string, VLit 21%Z), ([], [ex_msg; ex_msg_2; ex_msg_3]), ∅, true)).
 Goal processLocalStepFunc test_process_50 test_action_50 = test_result_50.
 Proof. reflexivity. Qed.
 
 (* p_recv_wait_timeout_invalid nonliteral *)
 Definition test_process_51 : Process := (inl ([FParams (IPrimOp "recv_wait_timeout") [] []], RValSeq [VNil], ([ex_msg], [ex_msg_2; ex_msg_3]), ∅, true)).
 Definition test_action_51  : Action  := τ.
-Definition test_result_51  : option Process := Some (inl ([], RExc (Error, VLit "timeout_value"%string, VNil), ([ex_msg], [ex_msg_2; ex_msg_3]), ∅, true)).
+Definition test_result_51  : option Process := Some (inl ([], RExc (Error, VLit "timeout_value"%string, VNil), ([], [ex_msg; ex_msg_2; ex_msg_3]), ∅, true)).
 Goal processLocalStepFunc test_process_51 test_action_51 = test_result_51.
 Proof. reflexivity. Qed.
 

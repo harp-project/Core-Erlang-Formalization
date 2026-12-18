@@ -296,8 +296,10 @@ Proof.
         destruct mb. destruct l0; simpl in *; invSome.
         simpl. by rewrite app_assoc.
       + eexists. split. constructor. left. apply p_recv_wait_timeout_new_message.
-      + eexists. split. constructor. left. apply p_recv_wait_timeout_0.
-      + eexists. split. constructor. left. by apply p_recv_wait_timeout_invalid.
+      + eexists. split. constructor. left.
+        simpl. rewrite <-app_assoc. apply p_recv_wait_timeout_0.
+      + eexists. split. constructor. left.
+        simpl. rewrite <-app_assoc. by apply p_recv_wait_timeout_invalid.
       + eexists. split. constructor. left. now constructor.
     - inv H.
       + eexists. split. constructor. assumption. left. now constructor.
@@ -329,8 +331,8 @@ Proof.
         apply p_remove_message.
         destruct mb, l0; simpl in *; invSome. by rewrite app_assoc.
       + eexists. split. apply p_exit_convert; auto. left. now constructor.
-      + eexists. split. apply p_exit_convert; auto. left. now constructor.
-      + eexists. split. apply p_exit_convert; auto. left. now constructor.
+      + eexists. split. apply p_exit_convert; auto. left. simpl. rewrite <-app_assoc. now constructor.
+      + eexists. split. apply p_exit_convert; auto. left. simpl. rewrite <-app_assoc. now constructor.
       + eexists. split. apply p_exit_convert; auto. left. now constructor.
     - inv H.
       all: eexists; split; [constructor|];left; now constructor.
@@ -2977,8 +2979,8 @@ Proof.
     - destruct mb, l0; simpl in *. set_solver. inv H2. simpl in H.
       rewrite flat_union_app in H. set_solver.
   * simpl in *. set_solver.
-  * simpl in *. set_solver.
-  * simpl in *. set_solver.
+  * simpl in *. rewrite ?flat_union_app in *. set_solver.
+  * simpl in *. rewrite ?flat_union_app in *. set_solver.
   * simpl in *.
     repeat apply elem_of_union in H as [|]; try set_solver.
     destruct flag; set_solver.

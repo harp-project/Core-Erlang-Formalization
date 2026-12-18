@@ -108,7 +108,9 @@ Proof.
     inv H0. induction l.
     + simpl. auto.
     + simpl. inv H. constructor. auto. apply IHl. auto.
+  * simpl in *. destruct Hcl3. split; [constructor | by apply Forall_app].
   * unfold timeout_value. scope_solver. inv Hcl2. inv H2. auto.
+  * simpl in *. destruct Hcl3. split; [constructor | by apply Forall_app].
   * unfold lit_from_bool. destruct flag; scope_solver.
   * unfold badarg. scope_solver. inv Hcl2. inv H1. auto.
   * clear.
